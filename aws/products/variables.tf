@@ -80,12 +80,6 @@ variable "neptune_endpoint_recreate_date" {
   default     = "2026-07-10"
 }
 
-variable "enable_cognee_irsa" {
-  description = "Enable IRSA for the Cognee backend (enterprise-memory-cognee namespace)"
-  type        = bool
-  default     = false
-}
-
 variable "enable_integration_hub" {
   description = "Enable Integration Hub product deployment"
   type        = bool

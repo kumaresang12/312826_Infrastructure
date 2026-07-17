@@ -210,13 +210,3 @@ variable "neptune_endpoint_recreate_date" {
   type        = string
   default     = "2026-07-10"
 }
-
-# =============================================================================
-# Cognee IRSA Configuration
-# =============================================================================
-
-variable "enable_cognee_irsa" {
-  description = "Enable IRSA (IAM Roles for Service Accounts) for the Cognee backend in the enterprise-memory-cognee namespace"
-  type        = bool
-  default     = false
-}

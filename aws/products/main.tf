@@ -270,9 +270,6 @@ module "enterprise_memory" {
   eks_cluster_security_group_id = local.eks_cluster_security_group_id
   neptune_endpoint_recreate_date = var.neptune_endpoint_recreate_date
 
-  # Cognee IRSA
-  enable_cognee_irsa = var.enable_cognee_irsa
-
   # Tags
   tags = local.common_tags
 }
