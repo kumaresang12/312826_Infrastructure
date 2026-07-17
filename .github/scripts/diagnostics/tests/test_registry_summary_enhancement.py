@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 import importlib.util
+import logging
 import os
 from pathlib import Path
 
@@ -148,3 +149,108 @@ def test_registry_summary_sorted_by_risk_then_refs():
     assert rows[0]["registry"] == "123456789012.dkr.ecr.us-east-1.amazonaws.com"
     assert rows[1]["registry"] == "ghcr.io"
     assert rows[2]["registry"] == "quay.io"
+
+
+def test_compact_table_no_records_message(caplog):
+    module = _load_module()
+    test_logger = logging.getLogger("registry-summary-readability-empty")
+    test_logger.handlers = []
+    test_logger.propagate = True
+    caplog.clear()
+
+    original_logger = module.logger
+    module.logger = test_logger
+    try:
+        with caplog.at_level(logging.INFO, logger=test_logger.name):
+            rows = module._print_registry_compact_table([])
+    finally:
+        module.logger = original_logger
+
+    assert rows == []
+    log_lines = [record.getMessage() for record in caplog.records if record.name == test_logger.name]
+    assert any("Registry compact table" in line for line in log_lines)
+    assert any("No image records collected" in line for line in log_lines)
+
+
+def test_compact_table_header_and_separators_are_stable(caplog):
+    module = _load_module()
+    test_logger = logging.getLogger("registry-summary-readability-header")
+    test_logger.handlers = []
+    test_logger.propagate = True
+    caplog.clear()
+
+    original_logger = module.logger
+    module.logger = test_logger
+    try:
+        with caplog.at_level(logging.INFO, logger=test_logger.name):
+            module._print_registry_compact_table(
+                [
+                    {
+                        "registry": "docker.io",
+                        "repository": "library/nginx",
+                        "image": "docker.io/library/nginx:latest",
+                        "mutable": True,
+                        "location_type": "External",
+                        "result_status": "warned",
+                        "result_reasons": ["mutable tag 'latest' used"],
+                        "parse_error": False,
+                    }
+                ]
+            )
+    finally:
+        module.logger = original_logger
+
+    log_lines = [record.getMessage() for record in caplog.records if record.name == test_logger.name]
+    separator = "| " + ("-" * 155)
+
+    assert log_lines.count(separator) == 3
+    header_line = next(line for line in log_lines if "Image location" in line and "Top reason" in line)
+    assert "Image location" in header_line
+    assert "Type" in header_line
+    assert "Refs" in header_line
+    assert "Repos" in header_line
+    assert "Mut" in header_line
+    assert "Pass" in header_line
+    assert "Warn" in header_line
+    assert "Fail" in header_line
+    assert "Top reason" in header_line
+
+
+def test_compact_table_truncates_long_registry_and_reason(caplog):
+    module = _load_module()
+    test_logger = logging.getLogger("registry-summary-readability-truncate")
+    test_logger.handlers = []
+    test_logger.propagate = True
+    caplog.clear()
+
+    long_registry = "very-long-registry-name-that-exceeds-forty-two-characters.example.com"
+    long_reason = "this is a very long reason text that should be truncated in compact table output"
+
+    original_logger = module.logger
+    module.logger = test_logger
+    try:
+        with caplog.at_level(logging.INFO, logger=test_logger.name):
+            module._print_registry_compact_table(
+                [
+                    {
+                        "registry": long_registry,
+                        "repository": "org/app",
+                        "image": f"{long_registry}/org/app:1.0",
+                        "mutable": False,
+                        "location_type": "External",
+                        "result_status": "failed",
+                        "result_reasons": [long_reason],
+                        "parse_error": False,
+                    }
+                ]
+            )
+    finally:
+        module.logger = original_logger
+
+    log_lines = [record.getMessage() for record in caplog.records if record.name == test_logger.name]
+    row_line = next(line for line in log_lines if "org/app" not in line and "Type" not in line and "Registry compact table" not in line and set(line.replace("|", "").strip()) != {"-"})
+
+    assert long_registry[:42] in row_line
+    assert long_registry not in row_line
+    assert long_reason[:36] in row_line
+    assert long_reason not in row_line
