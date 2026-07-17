@@ -31,6 +31,7 @@ codegen_apps_container_insights  = true
 
 enable_canvas = true
 enable_tools = true
+enable_control_plane = true
 enable_control_tower = true
 enable_enterprise_memory = true
 enable_integration_hub = true
