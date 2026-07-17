@@ -475,6 +475,13 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
           fi
 
+          # Keycloak default group mode (controls riai-default-group role assignments)
+          # Set KEYCLOAK_DEFAULT_GROUP_MODE in GitHub environment variables
+          # Values: 'permissive' (all product roles) | 'restricted' (empty, admin assigns manually)
+          if [ -n "${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_default_group_mode=${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}"$'\n'
+          fi
+
           # Optional ALB certificate ARN for codegen-apps
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
@@ -633,6 +640,13 @@ jobs:
 
           if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
+          fi
+
+          # Keycloak default group mode (controls riai-default-group role assignments)
+          # Set KEYCLOAK_DEFAULT_GROUP_MODE in GitHub environment variables
+          # Values: 'permissive' (all product roles) | 'restricted' (empty, admin assigns manually)
+          if [ -n "${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_default_group_mode=${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}"$'\n'
           fi
 
           # Optional ALB certificate ARN for codegen-apps
@@ -822,6 +836,13 @@ jobs:
 
           if [ -n "${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
+          fi
+
+          # Keycloak default group mode (controls riai-default-group role assignments)
+          # Set KEYCLOAK_DEFAULT_GROUP_MODE in GitHub environment variables
+          # Values: 'permissive' (all product roles) | 'restricted' (empty, admin assigns manually)
+          if [ -n "${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_default_group_mode=${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}"$'\n'
           fi
 
           # Optional ALB certificate ARN for codegen-apps

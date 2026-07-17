@@ -62,6 +62,12 @@ variable "enable_oidc_role_mappers" {
   default     = true
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls creation of new generic groups. 'restricted' creates them; 'permissive' skips them."
+  type        = string
+  default     = "restricted"
+}
+
 variable "pkce_code_challenge_method" {
   description = "PKCE code challenge method for canvas-web client (empty or S256)"
   type        = string
@@ -127,6 +133,12 @@ variable "canvas_service_account_name" {
 # =============================================================================
 # Canvas Module Aurora Database Configuration
 # =============================================================================
+
+variable "canvas_db_namespace" {
+  description = "Kubernetes namespace where the Canvas DB runs (used to scope the IRSA trust policy)"
+  type        = string
+  default     = "canvas-db"
+}
 
 variable "canvas_databases" {
   description = "Canvas databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."

@@ -11,8 +11,8 @@
 # Local Values
 # =============================================================================
 
-# authorized_accenture_eso role lookup (temporary)
-data "keycloak_role" "authorized_accenture_eso" {
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -29,11 +29,9 @@ locals {
   canvas_project_owner_role = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owner"
   canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owner"
 
-  # New group: <clientname>-<groupname>-<environment_name>
-  # New group: <clientname>-<groupname> (no env suffix)
-  # Entra Roles claim value: <clientname>-<groupname>-<environment_name> (uses hyphens)
-  canvas_project_owners_new_grp         = "canvas-project_owner"
-  canvas_project_owners_new_entra_claim = "canvas-project-owner-${var.environment_name}"
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  canvas_project_owners_new_grp = "canvas-project_owner"
+
   # S3 bucket for builder agent artifacts
   builder_agent_artifacts_bucket = "riai-${var.environment_name}-builder-agent-artifacts"
   # Module-specific tags
@@ -66,7 +64,6 @@ resource "keycloak_group_roles" "canvas_project_owners_roles" {
     keycloak_role.canvas_project_owner.id,
     keycloak_role.canvas_manager.id,
     keycloak_role.canvas_backend_manager.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -95,46 +92,25 @@ resource "keycloak_custom_identity_provider_mapper" "canvas_project_owners" {
 }
 
 # =============================================================================
-# New Groups for Granular Environment Access
-# Format: <clientname>-<groupname>-<environment_name>
-# Old groups are preserved. The same-name realm role is NOT assigned to new groups.
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
 # =============================================================================
 
 resource "keycloak_group" "canvas_project_owners_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.canvas_project_owners_new_grp
 }
 
 resource "keycloak_group_roles" "canvas_project_owners_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
-  group_id = keycloak_group.canvas_project_owners_new.id
+  group_id = keycloak_group.canvas_project_owners_new[0].id
   role_ids = [
     keycloak_role.canvas_manager.id,
     keycloak_role.canvas_backend_manager.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
-}
-
-resource "keycloak_custom_identity_provider_mapper" "canvas_project_owners_new" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.canvas_project_owners_new_grp}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.canvas_project_owners_new_grp}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.canvas_project_owners_new_entra_claim
-      }
-    ])
-  }
-
-  depends_on = [keycloak_group.canvas_project_owners_new]
 }
 
 # =============================================================================

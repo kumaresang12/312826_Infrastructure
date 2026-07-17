@@ -31,6 +31,7 @@ codegen_apps_container_insights  = true
 
 enable_canvas = true
 enable_tools = true
+enable_control_plane = true
 enable_control_tower = true
 enable_enterprise_memory = true
 enable_integration_hub = true
@@ -38,11 +39,12 @@ enable_integration_hub = true
 # These namespaces are intentional DB-init namespaces for admin secrets, configmaps,
 # and one-shot initialization jobs. They are not the runtime namespaces for the apps.
 # Application workloads still run in their own product namespaces such as canvas/tools.
-canvas_namespace = "canvasdb"
-tools_namespace = "toolsdb"
-controltower_namespace = "controltowerdb"
-enterprisememory_namespace = "enterprisememorydb"
-integration_hub_namespace = "integrationhubdb"
+# NOTE: values must be RFC 1123 subdomains (lowercase alphanumeric, '-' or '.'; no underscores).
+canvas_db_namespace           = "canvas-db"
+tools_db_namespace            = "tools-db"
+controltower_db_namespace     = "controltower-db"
+enterprisememory_db_namespace = "enterprisememory-db"
+integration_hub_db_namespace  = "integrationhub-db"
 
 # Shared Aurora/PostgreSQL admin connection for init jobs
 # aurora_endpoint is resolved via SSM lookup (/${environment_name}/riai/aurora/cluster_endpoint)
@@ -76,6 +78,20 @@ notifications = {
 database_name = "notifications"
 db_user = "notifications_user"
 db_schema = "notifications"
+db_password = ""
+}
+
+guardrails = {
+database_name = "guardrails"
+db_user = "guardrails_user"
+db_schema = "guardrails"
+db_password = ""
+}
+
+agent_registry = {
+database_name = "agent_registry"
+db_user = "agent_registry_user"
+db_schema = "agent_registry"
 db_password = ""
 }
 }

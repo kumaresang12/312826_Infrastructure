@@ -9,7 +9,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.0"
+      version = "~> 6.26"  # Previous: ~> 5.0 (upgraded for aws_neptunegraph_graph support)
     }
     keycloak = {
       source  = "keycloak/keycloak"
@@ -23,10 +23,10 @@ terraform {
 }
 
 # =============================================================================
-# authorized_accenture_eso role lookup (temporary)
+# authorized_idp role lookup (temporary)
 # =============================================================================
 
-data "keycloak_role" "authorized_accenture_eso" {
+data "keycloak_role" "authorized_idp" {
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -53,16 +53,11 @@ locals {
   marketplace_user_role        = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-user"
   marketplace_user_group       = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-user"
 
-  # New groups: <clientname>-<groupname> (no env suffix)
-  # Entra Roles claim value: <clientname>-<groupname>-<environment_name>
-  marketplace_admin_new_group             = "marketplace-admin"
-  marketplace_admin_new_entra_claim       = "marketplace-admin-${var.environment_name}"
-  marketplace_contributor_new_group       = "marketplace-contributor"
-  marketplace_contributor_new_entra_claim = "marketplace-contributor-${var.environment_name}"
-  marketplace_reviewer_new_group          = "marketplace-reviewer"
-  marketplace_reviewer_new_entra_claim    = "marketplace-reviewer-${var.environment_name}"
-  marketplace_user_new_group              = "marketplace-user"
-  marketplace_user_new_entra_claim        = "marketplace-user-${var.environment_name}"
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  marketplace_admin_new_group       = "marketplace-admin"
+  marketplace_contributor_new_group = "marketplace-contributor"
+  marketplace_reviewer_new_group    = "marketplace-reviewer"
+  marketplace_user_new_group        = "marketplace-user"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
@@ -88,7 +83,6 @@ resource "keycloak_group_roles" "marketplace_admin" {
     keycloak_role.marketplace_admin.id,
     keycloak_role.marketplace_admin_client.id,
     keycloak_role.marketplace_backend_admin.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -110,7 +104,6 @@ resource "keycloak_group_roles" "marketplace_contributor" {
     keycloak_role.marketplace_contributor.id,
     keycloak_role.marketplace_contributor_client.id,
     keycloak_role.marketplace_backend_contributor.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -132,7 +125,6 @@ resource "keycloak_group_roles" "marketplace_reviewer" {
     keycloak_role.marketplace_reviewer.id,
     keycloak_role.marketplace_reviewer_client.id,
     keycloak_role.marketplace_backend_reviewer.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -154,7 +146,6 @@ resource "keycloak_group_roles" "marketplace_user" {
     keycloak_role.marketplace_user.id,
     keycloak_role.marketplace_user_client.id,
     keycloak_role.marketplace_backend_user.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -255,137 +246,73 @@ resource "keycloak_custom_identity_provider_mapper" "marketplace_user" {
 }
 
 # =============================================================================
-# New Groups for Granular Environment Access
-# Format: <clientname>-<groupname>-<environment_name>
-# Old groups are preserved. The same-name realm role is NOT assigned to new groups.
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
 # =============================================================================
 
 resource "keycloak_group" "marketplace_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.marketplace_admin_new_group
 }
 
 resource "keycloak_group_roles" "marketplace_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
-  group_id = keycloak_group.marketplace_admin_new.id
+  group_id = keycloak_group.marketplace_admin_new[0].id
   role_ids = [
     keycloak_role.marketplace_admin_client.id,
     keycloak_role.marketplace_backend_admin.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "marketplace_admin_new" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.marketplace_admin_new_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.marketplace_admin_new_group}"
-    claims = jsonencode([{ key = "roles", value = local.marketplace_admin_new_entra_claim }])
-  }
-
-  depends_on = [keycloak_group.marketplace_admin_new]
-}
-
 resource "keycloak_group" "marketplace_contributor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.marketplace_contributor_new_group
 }
 
 resource "keycloak_group_roles" "marketplace_contributor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
-  group_id = keycloak_group.marketplace_contributor_new.id
+  group_id = keycloak_group.marketplace_contributor_new[0].id
   role_ids = [
     keycloak_role.marketplace_contributor_client.id,
     keycloak_role.marketplace_backend_contributor.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "marketplace_contributor_new" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.marketplace_contributor_new_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.marketplace_contributor_new_group}"
-    claims = jsonencode([{ key = "roles", value = local.marketplace_contributor_new_entra_claim }])
-  }
-
-  depends_on = [keycloak_group.marketplace_contributor_new]
-}
-
 resource "keycloak_group" "marketplace_reviewer_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.marketplace_reviewer_new_group
 }
 
 resource "keycloak_group_roles" "marketplace_reviewer_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
-  group_id = keycloak_group.marketplace_reviewer_new.id
+  group_id = keycloak_group.marketplace_reviewer_new[0].id
   role_ids = [
     keycloak_role.marketplace_reviewer_client.id,
     keycloak_role.marketplace_backend_reviewer.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "marketplace_reviewer_new" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.marketplace_reviewer_new_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.marketplace_reviewer_new_group}"
-    claims = jsonencode([{ key = "roles", value = local.marketplace_reviewer_new_entra_claim }])
-  }
-
-  depends_on = [keycloak_group.marketplace_reviewer_new]
-}
-
 resource "keycloak_group" "marketplace_user_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.marketplace_user_new_group
 }
 
 resource "keycloak_group_roles" "marketplace_user_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
-  group_id = keycloak_group.marketplace_user_new.id
+  group_id = keycloak_group.marketplace_user_new[0].id
   role_ids = [
     keycloak_role.marketplace_user_client.id,
     keycloak_role.marketplace_backend_user.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
-}
-
-resource "keycloak_custom_identity_provider_mapper" "marketplace_user_new" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.marketplace_user_new_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.marketplace_user_new_group}"
-    claims = jsonencode([{ key = "roles", value = local.marketplace_user_new_entra_claim }])
-  }
-
-  depends_on = [keycloak_group.marketplace_user_new]
 }
 
 # =============================================================================

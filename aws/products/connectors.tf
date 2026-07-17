@@ -8,12 +8,9 @@ locals {
   connector_executor_role  = "${var.keycloak_name_prefix}-connector-${var.keycloak_name_env_code}-conn_executor"
   connector_executor_group = "${var.keycloak_name_prefix}-connector-${var.keycloak_name_env_code}-conn_executor"
 
-  # New groups: <clientname>-<groupname> (no env suffix)
-  # Entra Roles claim value: <clientname>-<groupname>-<environment_name>
-  connector_admin_new_group          = "connector-conn_admin"
-  connector_admin_new_entra_claim    = "connector-conn_admin-${var.environment_name}"
-  connector_executor_new_group       = "connector-conn_executor"
-  connector_executor_new_entra_claim = "connector-conn_executor-${var.environment_name}"
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  connector_admin_new_group    = "connector-conn_admin"
+  connector_executor_new_group = "connector-conn_executor"
 }
 
 resource "keycloak_role" "connector_admin" {
@@ -36,7 +33,6 @@ resource "keycloak_group_roles" "connector_admin" {
   role_ids = [
     keycloak_role.connector_admin[0].id,
     keycloak_role.connectors_backend_manager[0].id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -84,7 +80,6 @@ resource "keycloak_group_roles" "connector_executor" {
   role_ids = [
     keycloak_role.connector_executor[0].id,
     keycloak_role.connectors_backend_viewer[0].id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -113,85 +108,39 @@ resource "keycloak_custom_identity_provider_mapper" "connector_executor" {
 }
 
 # =============================================================================
-# New Groups for Granular Environment Access
-# Format: <clientname>-<groupname>-<environment_name>
-# Old groups are preserved. The same-name realm role is NOT assigned to new groups.
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
 # =============================================================================
 
 resource "keycloak_group" "connector_admin_new" {
-  count    = var.enable_connectors ? 1 : 0
+  count    = var.enable_connectors && var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = local.keycloak_realm_name
   name     = local.connector_admin_new_group
 }
 
 resource "keycloak_group_roles" "connector_admin_new" {
-  count    = var.enable_connectors ? 1 : 0
+  count    = var.enable_connectors && var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = local.keycloak_realm_name
   group_id = keycloak_group.connector_admin_new[0].id
   role_ids = [
     keycloak_role.connectors_backend_manager[0].id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "connector_admin_new" {
-  count                    = var.enable_connectors && local.keycloak_enable_oidc_mappers ? 1 : 0
-  realm                    = local.keycloak_realm_name
-  name                     = "${local.connector_admin_new_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.connector_admin_new_group}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.connector_admin_new_entra_claim
-      }
-    ])
-  }
-
-  depends_on = [keycloak_group.connector_admin_new]
-}
-
 resource "keycloak_group" "connector_executor_new" {
-  count    = var.enable_connectors ? 1 : 0
+  count    = var.enable_connectors && var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = local.keycloak_realm_name
   name     = local.connector_executor_new_group
 }
 
 resource "keycloak_group_roles" "connector_executor_new" {
-  count    = var.enable_connectors ? 1 : 0
+  count    = var.enable_connectors && var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = local.keycloak_realm_name
   group_id = keycloak_group.connector_executor_new[0].id
   role_ids = [
     keycloak_role.connectors_backend_viewer[0].id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
-}
-
-resource "keycloak_custom_identity_provider_mapper" "connector_executor_new" {
-  count                    = var.enable_connectors && local.keycloak_enable_oidc_mappers ? 1 : 0
-  realm                    = local.keycloak_realm_name
-  name                     = "${local.connector_executor_new_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.connector_executor_new_group}"
-    claims = jsonencode([
-      {
-        key   = "roles"
-        value = local.connector_executor_new_entra_claim
-      }
-    ])
-  }
-
-  depends_on = [keycloak_group.connector_executor_new]
 }
 
 # =============================================================================

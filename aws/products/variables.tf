@@ -22,6 +22,17 @@ variable "environment_type" {
   }
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls role assignment for riai-default-group. 'permissive' assigns all product client roles (for dev/test envs); 'restricted' leaves the group empty (for demo/client envs, where admins assign roles manually). Set via GitHub environment variable KEYCLOAK_DEFAULT_GROUP_MODE."
+  type        = string
+  default     = "restricted"
+
+  validation {
+    condition     = contains(["permissive", "restricted"], var.keycloak_default_group_mode)
+    error_message = "keycloak_default_group_mode must be either 'permissive' or 'restricted'."
+  }
+}
+
 variable "aws_region" {
   description = "AWS region for deployment"
   type        = string
@@ -72,6 +83,12 @@ variable "enable_enterprise_memory" {
   description = "Enable Enterprise Memory product deployment"
   type        = bool
   default     = false
+}
+
+variable "neptune_endpoint_recreate_date" {
+  description = "Bump this date (YYYY-MM-DD) to force Neptune private graph endpoint recreation"
+  type        = string
+  default     = "2026-07-10"
 }
 
 variable "enable_integration_hub" {
@@ -149,6 +166,12 @@ variable "use_ssm_domain" {
   description = "Whether to read domain_name from SSM if not provided"
   type        = bool
   default     = true
+}
+
+variable "use_ssm_subdomain" {
+  description = "Whether to read subdomain_name from SSM Parameter Store (for Blue-Green deployments where subdomain differs from environment name). Defaults to false for backward compatibility."
+  type        = bool
+  default     = false
 }
 
 # -----------------------------------------------------------------------------
@@ -273,6 +296,28 @@ variable "codegen_apps_container_insights" {
 }
 
 # -----------------------------------------------------------------------------
+# Control Plane Configuration
+# -----------------------------------------------------------------------------
+
+variable "enable_control_plane" {
+  description = "Enable Control Plane (Super Admin) product deployment"
+  type        = bool
+  default     = false
+}
+
+variable "control_plane_path" {
+  description = "URL path for Control Plane web (e.g., /riai/cp-superadmin-web)"
+  type        = string
+  default     = "/riai/cp-superadmin-web"
+}
+
+variable "control_plane_backend_path" {
+  description = "URL path for Control Plane backend (e.g., /riai/cp-superadmin-backend)"
+  type        = string
+  default     = "/riai/cp-superadmin-backend"
+}
+
+# -----------------------------------------------------------------------------
 # Control Tower Configuration
 # -----------------------------------------------------------------------------
 
@@ -385,8 +430,38 @@ variable "tags" {
 }
 
 # -----------------------------------------------------------------------------
-# Canvas Module Aurora Database Configuration
+# Module Aurora Database Configuration
 # -----------------------------------------------------------------------------
+
+variable "canvas_db_namespace" {
+  description = "Kubernetes namespace for canvasdb"
+  type        = string
+  default     = "canvas-db"
+}
+
+variable "tools_db_namespace" {
+  description = "Kubernetes namespace for toolsdb"
+  type        = string
+  default     = "tools-db"
+}
+
+variable "controltower_db_namespace" {
+  description = "Kubernetes namespace for controltowerdb"
+  type        = string
+  default     = "controltower-db"
+}
+
+variable "enterprisememory_db_namespace" {
+  description = "Kubernetes namespace for enterprisememorydb"
+  type        = string
+  default     = "enterprisememory-db"
+}
+
+variable "integration_hub_db_namespace" {
+  description = "Kubernetes namespace for integrationhubdb"
+  type        = string
+  default     = "integrationhub-db"
+}
 
 variable "canvas_databases" {
   description = "Canvas databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."

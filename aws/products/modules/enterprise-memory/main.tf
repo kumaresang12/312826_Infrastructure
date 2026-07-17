@@ -9,8 +9,8 @@
 # Local Values
 # =============================================================================
 
-# authorized_accenture_eso role lookup (temporary)
-data "keycloak_role" "authorized_accenture_eso" {
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -29,12 +29,9 @@ locals {
   enterprise_memory_executor_role  = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_executor"
   enterprise_memory_executor_group = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_executor"
 
-  # New groups: <clientname>-<groupname> (no env suffix)
-  # Entra Roles claim value: <clientname>-<groupname>-<environment_name>
-  enterprise_memory_admin_new_group          = "enterprise_memory-em_admin"
-  enterprise_memory_admin_new_entra_claim    = "enterprise_memory-em_admin-${var.environment_name}"
-  enterprise_memory_executor_new_group       = "enterprise_memory-em_executor"
-  enterprise_memory_executor_new_entra_claim = "enterprise_memory-em_executor-${var.environment_name}"
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  enterprise_memory_admin_new_group    = "enterprise_memory-em_admin"
+  enterprise_memory_executor_new_group = "enterprise_memory-em_executor"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
@@ -60,7 +57,6 @@ resource "keycloak_group_roles" "enterprise_memory_admin" {
     keycloak_role.enterprise_memory_admin.id,
     keycloak_role.enterprise_memory_manager.id,
     keycloak_role.enterprise_memory_backend_manager.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -82,7 +78,6 @@ resource "keycloak_group_roles" "enterprise_memory_executor" {
     keycloak_role.enterprise_memory_executor.id,
     keycloak_role.enterprise_memory_viewer.id,
     keycloak_role.enterprise_memory_backend_viewer.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
@@ -135,73 +130,41 @@ resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_executor"
 }
 
 # =============================================================================
-# New Groups for Granular Environment Access
-# Format: <clientname>-<groupname>-<environment_name>
-# Old groups are preserved. The same-name realm role is NOT assigned to new groups.
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
 # =============================================================================
 
 resource "keycloak_group" "enterprise_memory_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.enterprise_memory_admin_new_group
 }
 
 resource "keycloak_group_roles" "enterprise_memory_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
-  group_id = keycloak_group.enterprise_memory_admin_new.id
+  group_id = keycloak_group.enterprise_memory_admin_new[0].id
   role_ids = [
     keycloak_role.enterprise_memory_manager.id,
     keycloak_role.enterprise_memory_backend_manager.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
 }
 
-resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_admin_new" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.enterprise_memory_admin_new_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.enterprise_memory_admin_new_group}"
-    claims = jsonencode([{ key = "roles", value = local.enterprise_memory_admin_new_entra_claim }])
-  }
-
-  depends_on = [keycloak_group.enterprise_memory_admin_new]
-}
-
 resource "keycloak_group" "enterprise_memory_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.enterprise_memory_executor_new_group
 }
 
 resource "keycloak_group_roles" "enterprise_memory_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
   realm_id = var.keycloak_realm_name
-  group_id = keycloak_group.enterprise_memory_executor_new.id
+  group_id = keycloak_group.enterprise_memory_executor_new[0].id
   role_ids = [
     keycloak_role.enterprise_memory_viewer.id,
     keycloak_role.enterprise_memory_backend_viewer.id,
-    data.keycloak_role.authorized_accenture_eso.id,
   ]
-}
-
-resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_executor_new" {
-  count                    = var.enable_oidc_role_mappers ? 1 : 0
-  realm                    = var.keycloak_realm_name
-  name                     = "${local.enterprise_memory_executor_new_group}-group-mapper"
-  identity_provider_alias  = var.oidc_identity_provider_alias
-  identity_provider_mapper = "oidc-advanced-group-idp-mapper"
-
-  extra_config = {
-    syncMode                 = var.oidc_identity_provider_mapper_sync_mode
-    "are.claim.values.regex" = "false"
-    group                    = "/${local.enterprise_memory_executor_new_group}"
-    claims = jsonencode([{ key = "roles", value = local.enterprise_memory_executor_new_entra_claim }])
-  }
-
-  depends_on = [keycloak_group.enterprise_memory_executor_new]
 }
 
 # =============================================================================
