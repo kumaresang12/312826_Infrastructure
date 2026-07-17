@@ -75,7 +75,7 @@ Usage
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 import json
 import logging
 import os
@@ -598,6 +598,33 @@ def _canonical_registry_for_grouping(registry: str) -> str:
     return normalized
 
 
+def _status_rank(status: str) -> int:
+    """Return severity rank for registry rollups."""
+    normalized = status.strip().lower()
+    if normalized == "failed":
+        return 3
+    if normalized == "warned":
+        return 2
+    if normalized == "passed":
+        return 1
+    return 0
+
+
+def _merge_record_status(record: dict[str, Any], status: str, reason: str | None = None) -> None:
+    """Merge one check outcome into a per-image analysis record.
+
+    Status is merged using worst-case precedence: failed > warned > passed.
+    """
+    current = str(record.get("result_status", "passed"))
+    if _status_rank(status) > _status_rank(current):
+        record["result_status"] = status
+
+    if reason:
+        reasons = record.setdefault("result_reasons", [])
+        if isinstance(reasons, list) and reason not in reasons:
+            reasons.append(reason)
+
+
 def _summarize_by_registry(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Build grouped registry summary rows from per-image analysis records."""
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -606,7 +633,12 @@ def _summarize_by_registry(records: list[dict[str, Any]]) -> list[dict[str, Any]
 
     rows: list[dict[str, Any]] = []
     for registry, group in grouped.items():
-        location_type = "ECR" if any(str(g.get("location_type", "")) == "ECR" for g in group) else "External"
+        location_type = "External"
+        if any(str(g.get("location_type", "")) == "ECR" for g in group):
+            location_type = "ECR"
+        elif any(str(g.get("location_type", "")) == "Unknown" for g in group):
+            location_type = "Unknown"
+
         unique_repos = sorted({str(g.get("repository", "")) for g in group if g.get("repository")})
         mutable_images = sorted(
             {
@@ -616,6 +648,19 @@ def _summarize_by_registry(records: list[dict[str, Any]]) -> list[dict[str, Any]
             }
         )
         examples = ", ".join(unique_repos[:4])
+        passed_refs = sum(1 for g in group if str(g.get("result_status", "passed")) == "passed")
+        warned_refs = sum(1 for g in group if str(g.get("result_status", "passed")) == "warned")
+        failed_refs = sum(1 for g in group if str(g.get("result_status", "passed")) == "failed")
+        parse_error_refs = sum(1 for g in group if bool(g.get("parse_error", False)))
+
+        reasons_counter: Counter[str] = Counter()
+        for g in group:
+            reasons = g.get("result_reasons", [])
+            if isinstance(reasons, list):
+                for reason in reasons:
+                    if reason:
+                        reasons_counter[str(reason)] += 1
+        top_reasons = [reason for reason, _ in reasons_counter.most_common(3)]
 
         rows.append(
             {
@@ -625,11 +670,24 @@ def _summarize_by_registry(records: list[dict[str, Any]]) -> list[dict[str, Any]
                 "unique_repos": len(unique_repos),
                 "mutable_refs": sum(1 for g in group if bool(g.get("mutable", False))),
                 "mutable_images": mutable_images,
+                "passed_refs": passed_refs,
+                "warned_refs": warned_refs,
+                "failed_refs": failed_refs,
+                "parse_error_refs": parse_error_refs,
+                "top_reasons": top_reasons,
                 "examples": examples,
             }
         )
 
-    rows.sort(key=lambda row: (row["location_type"] != "ECR", -int(row["image_refs"]), str(row["registry"])))
+    rows.sort(
+        key=lambda row: (
+            -int(row["failed_refs"]),
+            -int(row["warned_refs"]),
+            row["location_type"] != "ECR",
+            -int(row["image_refs"]),
+            str(row["registry"]),
+        )
+    )
     return rows
 
 
@@ -639,29 +697,43 @@ def _print_registry_compact_table(records: list[dict[str, Any]]) -> list[dict[st
     Returns the rows so callers can reuse them in JSON output.
     """
     if not records:
-        logger.info("| Registry compact table                                                                                             -> INFO   [No image records collected.]")
+        logger.info("| Registry compact table                                                                                                                           -> INFO   [No image records collected.]")
         return []
 
     rows = _summarize_by_registry(records)
 
-    logger.info("| %s", "-" * 121)
-    logger.info("| Registry compact table                                                                                             -> INFO   [Grouped by image location]")
-    logger.info("| %-42s | %-8s | %5s | %5s | %6s | %-32s", "Image location", "Type", "Refs", "Repos", "Mut", "Mutable (short)")
-    logger.info("| %s", "-" * 121)
+    logger.info("| %s", "-" * 155)
+    logger.info("| Registry compact table                                                                                                                           -> INFO   [Grouped by image location + risk]")
+    logger.info(
+        "| %-42s | %-8s | %5s | %5s | %6s | %5s | %5s | %5s | %-36s",
+        "Image location",
+        "Type",
+        "Refs",
+        "Repos",
+        "Mut",
+        "Pass",
+        "Warn",
+        "Fail",
+        "Top reason",
+    )
+    logger.info("| %s", "-" * 155)
 
     for row in rows:
-        mutable_short = ", ".join(row["mutable_images"][:2]) if row["mutable_images"] else "-"
+        top_reason = row["top_reasons"][0] if row.get("top_reasons") else "-"
         logger.info(
-            "| %-42s | %-8s | %5d | %5d | %6d | %-32s",
+            "| %-42s | %-8s | %5d | %5d | %6d | %5d | %5d | %5d | %-36s",
             row["registry"][:42],
             row["location_type"],
             int(row["image_refs"]),
             int(row["unique_repos"]),
             int(row["mutable_refs"]),
-            mutable_short[:32],
+            int(row["passed_refs"]),
+            int(row["warned_refs"]),
+            int(row["failed_refs"]),
+            str(top_reason)[:36],
         )
 
-    logger.info("| %s", "-" * 121)
+    logger.info("| %s", "-" * 155)
 
     return rows
 
@@ -903,6 +975,24 @@ def run_checks() -> None:
         digest = parsed["digest"]
 
         if parse_error or not registry or not repository:
+            analysis_records.append(
+                {
+                    "registry": str((registry or "unparsed")).lower(),
+                    "repository": str(repository or ""),
+                    "image": image,
+                    "kind": kind,
+                    "namespace": namespace,
+                    "workload": workload,
+                    "container": container,
+                    "tag": tag,
+                    "digest": digest,
+                    "mutable": bool(tag == "latest"),
+                    "location_type": "Unknown",
+                    "result_status": "failed",
+                    "result_reasons": [f"parse error: {parse_error or 'unknown parse error'}"],
+                    "parse_error": True,
+                }
+            )
             results.add_failed(
                 f"T2: Parse image reference [{container}]",
                 f"Invalid image '{image}': {parse_error or 'unknown parse error'}",
@@ -923,17 +1013,30 @@ def run_checks() -> None:
                 "digest": digest,
                 "mutable": tag == "latest",
                 "location_type": "External",
+                "result_status": "passed",
+                "result_reasons": [],
+                "parse_error": False,
             }
         )
 
         if tag == "latest":
             if FAIL_ON_MUTABLE_TAGS:
+                _merge_record_status(
+                    analysis_records[-1],
+                    "failed",
+                    "mutable tag 'latest' forbidden by policy",
+                )
                 results.add_failed(
                     f"T4: Mutable tag policy [{container}]",
                     f"Image '{image}' uses mutable tag 'latest' and policy is fail-on-mutable-tags.",
                     test_case=test_case,
                 )
             else:
+                _merge_record_status(
+                    analysis_records[-1],
+                    "warned",
+                    "mutable tag 'latest' used",
+                )
                 results.add_warned(
                     f"T4: Mutable tag policy [{container}]",
                     f"Image '{image}' uses mutable tag 'latest'.",
@@ -945,18 +1048,33 @@ def run_checks() -> None:
             # Critical policy branch: non-ECR images do not run AWS lookups,
             # they are evaluated only against configured registry policy.
             if _is_allowed_external_registry(registry):
+                _merge_record_status(
+                    analysis_records[-1],
+                    "warned",
+                    "allowed non-ECR registry",
+                )
                 results.add_warned(
                     f"T4: Non-ECR registry policy [{container}]",
                     f"Image '{image}' uses allowed external registry '{registry}'.",
                     test_case=test_case,
                 )
             elif FAIL_ON_NON_ECR_IMAGE:
+                _merge_record_status(
+                    analysis_records[-1],
+                    "failed",
+                    "non-ECR registry forbidden by policy",
+                )
                 results.add_failed(
                     f"T4: Non-ECR registry policy [{container}]",
                     f"Image '{image}' uses non-ECR registry '{registry}' and policy forbids it.",
                     test_case=test_case,
                 )
             else:
+                _merge_record_status(
+                    analysis_records[-1],
+                    "warned",
+                    "non-ECR registry used",
+                )
                 results.add_warned(
                     f"T4: Non-ECR registry policy [{container}]",
                     f"Image '{image}' uses non-ECR registry '{registry}'.",
@@ -982,6 +1100,7 @@ def run_checks() -> None:
 
         exists, reason = ecr_cache[cache_key]
         if exists:
+            _merge_record_status(analysis_records[-1], "passed", reason)
             details = f"Image exists in ECR: {registry}/{repository} ({'digest=' + digest if digest else 'tag=' + str(tag)})"
             results.add_passed(
                 f"T3: ECR image exists [{container}]",
@@ -989,6 +1108,7 @@ def run_checks() -> None:
                 test_case=test_case,
             )
         else:
+            _merge_record_status(analysis_records[-1], "failed", reason)
             details = f"Image missing/unresolvable in ECR: {registry}/{repository} ({'digest=' + digest if digest else 'tag=' + str(tag)}): {reason}"
             results.add_failed(
                 f"T3: ECR image exists [{container}]",

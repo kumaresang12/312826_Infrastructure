@@ -1,7 +1,7 @@
 """Focused tests for early-exit behavior in ecr_image_tag_existence_sanity.
 
 Run with:
-  python -m pytest .github/scripts/diagnostics/test_ecr_image_tag_existence_sanity.py -v
+  python -m pytest .github/scripts/diagnostics/tests/test_ecr_image_tag_existence_sanity.py -v
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from pathlib import Path
 
 @lru_cache(maxsize=1)
 def _load_module():
-    module_path = Path(__file__).resolve().parent / "ecr_image_tag_existence_sanity.py"
+    module_path = Path(__file__).resolve().parents[1] / "ecr_image_tag_existence_sanity.py"
     module_name = f"ecr_image_tag_existence_sanity_test_{os.getpid()}_{id(module_path)}"
     spec = importlib.util.spec_from_file_location(module_name, module_path)
     if spec is None or spec.loader is None:
