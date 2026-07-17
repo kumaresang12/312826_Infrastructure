@@ -115,11 +115,11 @@ resource "helm_release" "litellm" {
         masterKey = local.litellm_master_key
         envVars = merge(
           {
-            LITELLM_MASTER_KEY                 = local.litellm_master_key
-            UI_USERNAME                        = local.litellm_ui_username
-            UI_PASSWORD                        = local.litellm_ui_password
-            MCP_TOOL_PREFIX_SEPARATOR          = "_-_"
-            LITELLM_MCP_STDIO_EXTRA_COMMANDS   = "skillz"
+            LITELLM_MASTER_KEY               = local.litellm_master_key
+            UI_USERNAME                      = local.litellm_ui_username
+            UI_PASSWORD                      = local.litellm_ui_password
+            MCP_TOOL_PREFIX_SEPARATOR        = "_-_"
+            LITELLM_MCP_STDIO_EXTRA_COMMANDS = "skillz"
           },
           local.effective_database_mode == "external" && local.database_url != "" ? merge(
             {
@@ -172,7 +172,7 @@ resource "helm_release" "litellm" {
 
   # PostgreSQL configuration is in values block AND explicit set blocks
   # Some Helm Charts require both to properly disable sub-charts
-  
+
   # Explicit disable/enable via set blocks with string values
   set {
     name  = "postgresql.enabled"
@@ -184,6 +184,26 @@ resource "helm_release" "litellm" {
     name  = "postgresql.install"
     value = local.use_embedded_postgresql ? "true" : "false"
     #value = "false"
+  }
+
+  # Controls whether the chart emits its own DATABASE_* env vars pointing at the
+  # bundled Bitnami PostgreSQL. When embedded mode is off (external Aurora / none)
+  # this MUST be false, otherwise the chart renders DATABASE_HOST/DATABASE_NAME
+  # (=<release>-postgresql) in addition to the ones we inject via envVars. The
+  # duplicate env entries break the Deployment's strategic-merge $setElementOrder
+  # ("cannot patch litellm with kind Deployment: the order in patch list ... doesn't
+  # match $setElementOrder list").
+  set {
+    name  = "db.deployStandalone"
+    value = local.use_embedded_postgresql ? "true" : "false"
+  }
+
+  # We inject external database connection details via envVars (DATABASE_URL, etc.),
+  # not through the chart's db.useExisting secret path. Keep it disabled so the chart
+  # does not emit a second set of DATABASE_* env vars.
+  set {
+    name  = "db.useExisting"
+    value = "false"
   }
 
   # PostgreSQL resources (only when embedded mode is enabled)
