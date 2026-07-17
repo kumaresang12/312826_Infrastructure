@@ -14,6 +14,9 @@ from pathlib import Path
 
 @lru_cache(maxsize=1)
 def _load_module():
+    # Avoid file-handler creation in SanityBase during module import in tests.
+    os.environ.setdefault("AWS_LAMBDA_FUNCTION_NAME", "pytest")
+
     module_path = Path(__file__).resolve().parents[1] / "ecr_image_tag_existence_sanity.py"
     module_name = f"ecr_image_tag_existence_sanity_summary_test_{os.getpid()}_{id(module_path)}"
     spec = importlib.util.spec_from_file_location(module_name, module_path)
