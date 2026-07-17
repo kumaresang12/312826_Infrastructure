@@ -82,7 +82,7 @@ resource "aws_iam_role" "cognee_backend" {
 resource "aws_ssm_parameter" "cognee_irsa_role_arn" {
   count = var.enable_cognee_irsa ? 1 : 0
 
-  name        = "${local.ssm_prefix}/enterprise-memory/cognee/irsa/role_arn"
+  name        = "${local.ssm_prefix}/enterprise_memory/cognee/irsa/role_arn"
   type        = "String"
   value       = aws_iam_role.cognee_backend[0].arn
   description = "IAM role ARN for Cognee backend IRSA — used by the application pipeline to annotate the Kubernetes ServiceAccount"

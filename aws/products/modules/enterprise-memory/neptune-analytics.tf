@@ -56,7 +56,7 @@ output "neptune_analytics_graph_endpoint" {
 # =============================================================================
 
 resource "aws_ssm_parameter" "neptune_graph_id" {
-  name        = "${local.ssm_prefix}/enterprise-memory/neptune/graph-id"
+  name        = "${local.ssm_prefix}/enterprise_memory/neptune/graph_id"
   type        = "String"
   value       = aws_neptunegraph_graph.enterprise_memory.id
   description = "Neptune Analytics Graph ID for Enterprise Memory (used as GRAPH_DATABASE_URL)"
@@ -67,7 +67,7 @@ resource "aws_ssm_parameter" "neptune_graph_id" {
 }
 
 resource "aws_ssm_parameter" "neptune_graph_database_name" {
-  name        = "${local.ssm_prefix}/enterprise-memory/neptune/graph-database-name"
+  name        = "${local.ssm_prefix}/enterprise_memory/neptune/graph_database_name"
   type        = "String"
   value       = aws_neptunegraph_graph.enterprise_memory.graph_name
   description = "Neptune Analytics Graph database name for Enterprise Memory (GRAPH_DATABASE_NAME)"
@@ -78,7 +78,7 @@ resource "aws_ssm_parameter" "neptune_graph_database_name" {
 }
 
 resource "aws_ssm_parameter" "neptune_graph_endpoint" {
-  name        = "${local.ssm_prefix}/enterprise-memory/neptune/endpoint"
+  name        = "${local.ssm_prefix}/enterprise_memory/neptune/endpoint"
   type        = "String"
   value       = aws_neptunegraph_graph.enterprise_memory.endpoint
   description = "Neptune Analytics Graph endpoint for Enterprise Memory"
