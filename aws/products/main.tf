@@ -447,6 +447,7 @@ module "control_plane" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
   pkce_code_challenge_method              = local.keycloak_pkce_enabled_for_apps ? "S256" : ""
 
   # URL configuration

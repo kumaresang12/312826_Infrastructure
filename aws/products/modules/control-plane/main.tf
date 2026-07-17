@@ -26,6 +26,10 @@ locals {
   control_plane_operator_role = "${var.keycloak_name_prefix}-control_plane-${var.keycloak_name_env_code}-cp_operator"
   control_plane_operator_group = "${var.keycloak_name_prefix}-control_plane-${var.keycloak_name_env_code}-cp_operator"
 
+  # New group names for RIAI-9167 (granular env access, no realm role)
+  control_plane_admin_new_group    = "control_plane-cp_admin"
+  control_plane_operator_new_group = "control_plane-cp_operator"
+
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "control-plane"
@@ -120,6 +124,44 @@ resource "keycloak_custom_identity_provider_mapper" "control_plane_operator" {
   }
 
   depends_on = [keycloak_group.control_plane_operator]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "control_plane_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.control_plane_admin_new_group
+}
+
+resource "keycloak_group_roles" "control_plane_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.control_plane_admin_new[0].id
+  role_ids = [
+    keycloak_role.control_plane_manager.id,
+    keycloak_role.control_plane_backend_manager.id,
+  ]
+}
+
+resource "keycloak_group" "control_plane_operator_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.control_plane_operator_new_group
+}
+
+resource "keycloak_group_roles" "control_plane_operator_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.control_plane_operator_new[0].id
+  role_ids = [
+    keycloak_role.control_plane_viewer.id,
+    keycloak_role.control_plane_backend_viewer.id,
+  ]
 }
 
 # =============================================================================
