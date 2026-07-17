@@ -21,11 +21,11 @@ For each ALB the following tests are executed:
   T9  Attached certificate ARN matches optional expected ARN
   T10 Certificate validity window is healthy (warn/fail before expiry)
   T11 End-to-end HTTPS connectivity (TLS handshake succeeds)
-  T12 ALB: HTTPS listener rules are retrievable and include one default rule
-  T13 ALB: Non-default listener rule priorities are unique
-  T14 ALB: Non-default listener rules include non-empty conditions
-  T15 ALB: Listener rule actions are well-formed and forward target groups exist
-  T16 ALB: Broad path rule precedence does not shadow specific routes (heuristic)
+  T12 Route: HTTPS listener rules are retrievable and include one default rule
+  T13 Route: Non-default listener rule priorities are unique
+  T14 Route: Non-default listener rules include non-empty conditions
+  T15 Route: Listener rule actions are well-formed and forward target groups exist
+  T16 Route: Broad path rule precedence does not shadow specific routes (heuristic)
 
 Environment variables (read via SanityBase):
   ENVIRONMENT_NAME   — env name         (e.g. adobe, demo02)
@@ -634,7 +634,7 @@ def t12_listener_rules_retrievable(
     test_case: str = "",
 ) -> list[dict]:
     """T12: Retrieve HTTPS listener rules and validate default-rule presence."""
-    check_name = "T12: HTTPS listener rules retrievable with exactly one default rule"
+    check_name = "T12 Route: HTTPS listener rules are retrievable with exactly one default rule"
     tc = test_case or cfg.label
     check = f"{tc} [{check_name}]" if tc else check_name
 
@@ -669,7 +669,7 @@ def t13_rule_priorities_unique(
     test_case: str = "",
 ) -> None:
     """T13: Ensure non-default listener priorities are unique."""
-    check_name = "T13: Non-default listener rule priorities are unique"
+    check_name = "T13 Route: Non-default listener rule priorities are unique"
     tc = test_case or cfg.label
     check = f"{tc} [{check_name}]" if tc else check_name
 
@@ -712,7 +712,7 @@ def t14_rules_have_nonempty_conditions(
     test_case: str = "",
 ) -> None:
     """T14: Validate non-default rules have meaningful, non-empty conditions."""
-    check_name = "T14: Non-default listener rules include non-empty conditions"
+    check_name = "T14 Route: Non-default listener rules include non-empty conditions"
     tc = test_case or cfg.label
     check = f"{tc} [{check_name}]" if tc else check_name
 
@@ -771,7 +771,7 @@ def t15_rule_actions_well_formed(
     test_case: str = "",
 ) -> None:
     """T15: Validate action schema and referenced forward target groups."""
-    check_name = "T15: Listener rule actions are well-formed and target groups exist"
+    check_name = "T15 Route: Listener rule actions are well-formed and target groups exist"
     tc = test_case or cfg.label
     check = f"{tc} [{check_name}]" if tc else check_name
 
@@ -844,7 +844,7 @@ def t16_broad_path_shadowing_heuristic(
     test_case: str = "",
 ) -> None:
     """T16: Warn when broad path rules may shadow more specific routes."""
-    check_name = "T16: Broad path rule precedence heuristic"
+    check_name = "T16 Route: Broad path rule precedence heuristic"
     tc = test_case or cfg.label
     check = f"{tc} [{check_name}]" if tc else check_name
 
