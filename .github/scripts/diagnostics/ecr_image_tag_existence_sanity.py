@@ -666,6 +666,74 @@ def _print_registry_compact_table(records: list[dict[str, Any]]) -> list[dict[st
     return rows
 
 
+def _write_outputs(
+    *,
+    ecr_region: str,
+    image_refs_count: int,
+    unique_ecr_refs_count: int,
+    pull_secret_checks: int,
+    inherited_pull_secret_checks: int,
+    registry_rows: list[dict[str, Any]],
+    analysis_records: list[dict[str, Any]],
+    workloads_discovered_total: int,
+    workloads_after_filter: int,
+    early_exit_reason: str | None,
+) -> None:
+    """Write summary/table JSON outputs with deterministic schema.
+
+    This helper is used for both normal completion and early-return paths so
+    machine consumers always receive consistent payload fields.
+    """
+    if JSON_OUTPUT:
+        payload = results.to_dict()
+        payload["env"] = _base.ENVIRONMENT_NAME
+        payload["include_namespaces"] = sorted(INCLUDE_NAMESPACES)
+        payload["exclude_namespaces"] = sorted(EXCLUDE_NAMESPACES)
+        payload["fail_on_non_ecr_image"] = FAIL_ON_NON_ECR_IMAGE
+        payload["fail_on_mutable_tags"] = FAIL_ON_MUTABLE_TAGS
+        payload["allowed_external_registries"] = sorted(ALLOWED_EXTERNAL_REGISTRIES)
+        payload["ecr_region"] = ecr_region
+        payload["workloads_discovered_total"] = workloads_discovered_total
+        payload["workloads_after_filter"] = workloads_after_filter
+        payload["image_references_checked"] = image_refs_count
+        payload["unique_ecr_references_checked"] = unique_ecr_refs_count
+        payload["image_pull_secret_references_checked"] = pull_secret_checks
+        payload["inherited_image_pull_secret_references_checked"] = inherited_pull_secret_checks
+        payload["early_exit_reason"] = early_exit_reason
+        payload["registry_compact_summary"] = registry_rows
+
+        output_path = Path(JSON_OUTPUT)
+        if output_path.parent and str(output_path.parent) != ".":
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        with open(output_path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2)
+
+        logger.info("JSON report written to %s", output_path)
+
+    if TABLE_JSON_OUTPUT:
+        table_payload = {
+            "component": COMPONENT_NAME,
+            "env": _base.ENVIRONMENT_NAME,
+            "ecr_region": ecr_region,
+            "workloads_discovered_total": workloads_discovered_total,
+            "workloads_after_filter": workloads_after_filter,
+            "image_references_checked": image_refs_count,
+            "unique_ecr_references_checked": unique_ecr_refs_count,
+            "image_pull_secret_references_checked": pull_secret_checks,
+            "inherited_image_pull_secret_references_checked": inherited_pull_secret_checks,
+            "early_exit_reason": early_exit_reason,
+            "registry_compact_summary": registry_rows,
+            "image_analysis_records": analysis_records,
+        }
+
+        TABLE_JSON_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+        with open(TABLE_JSON_OUTPUT, "w", encoding="utf-8") as handle:
+            json.dump(table_payload, handle, indent=2)
+
+        logger.info("Table JSON report written to %s", TABLE_JSON_OUTPUT)
+
+
 def run_checks() -> None:
     """Execute end-to-end ECR registry/image validation checks.
 
@@ -679,6 +747,16 @@ def run_checks() -> None:
     a full report from one run instead of failing fast on first error.
     """
     _base.context_info()
+
+    early_exit_reason: str | None = None
+    workloads_discovered_total = 0
+    workloads_after_filter = 0
+    image_refs_count = 0
+    unique_ecr_refs_count = 0
+    pull_secret_checks = 0
+    inherited_pull_secret_checks = 0
+    analysis_records: list[dict[str, Any]] = []
+    registry_rows: list[dict[str, Any]] = []
 
     if not _base.has_environment_name():
         results.add_warned(
@@ -699,9 +777,23 @@ def run_checks() -> None:
             test_case=None,
         )
         results.print_results()
+        early_exit_reason = "missing_ecr_region"
+        _write_outputs(
+            ecr_region=ecr_region,
+            image_refs_count=image_refs_count,
+            unique_ecr_refs_count=unique_ecr_refs_count,
+            pull_secret_checks=pull_secret_checks,
+            inherited_pull_secret_checks=inherited_pull_secret_checks,
+            registry_rows=registry_rows,
+            analysis_records=analysis_records,
+            workloads_discovered_total=workloads_discovered_total,
+            workloads_after_filter=workloads_after_filter,
+            early_exit_reason=early_exit_reason,
+        )
         return
 
     workloads = _kubectl_json("get", "deploy,statefulset,daemonset", "-A", "-o", "json").get("items", [])
+    workloads_discovered_total = len(workloads)
 
     filtered_workloads: list[dict[str, Any]] = []
     for item in workloads:
@@ -709,13 +801,32 @@ def run_checks() -> None:
         if _namespace_selected(namespace):
             filtered_workloads.append(item)
 
+    workloads_after_filter = len(filtered_workloads)
+
     if not filtered_workloads:
         results.add_failed(
             "T1: Workloads discovered",
-            "No workloads found after namespace filtering; cannot run ECR image checks.",
+            (
+                "No workloads found after namespace filtering; cannot run ECR image checks. "
+                f"Discovered={workloads_discovered_total}, after_filter={workloads_after_filter}, "
+                f"include={sorted(INCLUDE_NAMESPACES)}, exclude={sorted(EXCLUDE_NAMESPACES)}"
+            ),
             test_case=None,
         )
         results.print_results()
+        early_exit_reason = "no_workloads_after_filter"
+        _write_outputs(
+            ecr_region=ecr_region,
+            image_refs_count=image_refs_count,
+            unique_ecr_refs_count=unique_ecr_refs_count,
+            pull_secret_checks=pull_secret_checks,
+            inherited_pull_secret_checks=inherited_pull_secret_checks,
+            registry_rows=registry_rows,
+            analysis_records=analysis_records,
+            workloads_discovered_total=workloads_discovered_total,
+            workloads_after_filter=workloads_after_filter,
+            early_exit_reason=early_exit_reason,
+        )
         return
 
     results.add_passed(
@@ -749,6 +860,19 @@ def run_checks() -> None:
             test_case=None,
         )
         results.print_results()
+        early_exit_reason = "no_image_references"
+        _write_outputs(
+            ecr_region=ecr_region,
+            image_refs_count=image_refs_count,
+            unique_ecr_refs_count=unique_ecr_refs_count,
+            pull_secret_checks=pull_secret_checks,
+            inherited_pull_secret_checks=inherited_pull_secret_checks,
+            registry_rows=registry_rows,
+            analysis_records=analysis_records,
+            workloads_discovered_total=workloads_discovered_total,
+            workloads_after_filter=workloads_after_filter,
+            early_exit_reason=early_exit_reason,
+        )
         return
 
     results.add_passed(
@@ -757,9 +881,10 @@ def run_checks() -> None:
         test_case=None,
     )
 
+    image_refs_count = len(image_refs)
+
     # Cache AWS lookups by registry/repository/tag/digest tuple.
     ecr_cache: dict[tuple[str, str, str | None, str | None], tuple[bool, str]] = {}
-    analysis_records: list[dict[str, Any]] = []
 
     for ref in image_refs:
         kind = ref["kind"]
@@ -964,44 +1089,20 @@ def run_checks() -> None:
 
     results.print_results()
     registry_rows = _print_registry_compact_table(analysis_records)
+    unique_ecr_refs_count = len(ecr_cache)
 
-    if JSON_OUTPUT:
-        payload = results.to_dict()
-        payload["env"] = _base.ENVIRONMENT_NAME
-        payload["include_namespaces"] = sorted(INCLUDE_NAMESPACES)
-        payload["exclude_namespaces"] = sorted(EXCLUDE_NAMESPACES)
-        payload["fail_on_non_ecr_image"] = FAIL_ON_NON_ECR_IMAGE
-        payload["fail_on_mutable_tags"] = FAIL_ON_MUTABLE_TAGS
-        payload["allowed_external_registries"] = sorted(ALLOWED_EXTERNAL_REGISTRIES)
-        payload["ecr_region"] = ecr_region
-        payload["image_references_checked"] = len(image_refs)
-        payload["unique_ecr_references_checked"] = len(ecr_cache)
-        payload["image_pull_secret_references_checked"] = pull_secret_checks
-        payload["inherited_image_pull_secret_references_checked"] = inherited_pull_secret_checks
-        payload["registry_compact_summary"] = registry_rows
-
-        with open(JSON_OUTPUT, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2)
-
-        logger.info("JSON report written to %s", JSON_OUTPUT)
-
-    if TABLE_JSON_OUTPUT:
-        table_payload = {
-            "component": COMPONENT_NAME,
-            "env": _base.ENVIRONMENT_NAME,
-            "ecr_region": ecr_region,
-            "image_references_checked": len(image_refs),
-            "image_pull_secret_references_checked": pull_secret_checks,
-            "inherited_image_pull_secret_references_checked": inherited_pull_secret_checks,
-            "registry_compact_summary": registry_rows,
-            "image_analysis_records": analysis_records,
-        }
-
-        TABLE_JSON_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-        with open(TABLE_JSON_OUTPUT, "w", encoding="utf-8") as handle:
-            json.dump(table_payload, handle, indent=2)
-
-        logger.info("Table JSON report written to %s", TABLE_JSON_OUTPUT)
+    _write_outputs(
+        ecr_region=ecr_region,
+        image_refs_count=image_refs_count,
+        unique_ecr_refs_count=unique_ecr_refs_count,
+        pull_secret_checks=pull_secret_checks,
+        inherited_pull_secret_checks=inherited_pull_secret_checks,
+        registry_rows=registry_rows,
+        analysis_records=analysis_records,
+        workloads_discovered_total=workloads_discovered_total,
+        workloads_after_filter=workloads_after_filter,
+        early_exit_reason=early_exit_reason,
+    )
 
 
 if __name__ == "__main__":
