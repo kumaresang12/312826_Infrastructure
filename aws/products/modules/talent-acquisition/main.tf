@@ -5,14 +5,6 @@
 # =============================================================================
 
 # =============================================================================
-# Data Sources - Canvas Client Roles (Talent Acquisition Environments Only)
-# =============================================================================
-# Canvas role IDs are passed in directly from the Canvas module outputs
-# via var.canvas_web_manager_role_id / canvas_web_viewer_role_id /
-# canvas_backend_manager_role_id / canvas_backend_viewer_role_id.
-# No Keycloak API lookups are performed here.
-
-# =============================================================================
 # Local Values
 # =============================================================================
 
@@ -53,9 +45,7 @@ resource "keycloak_group_roles" "talent_acquisition_admin" {
   role_ids = compact([
     keycloak_role.talent_acquisition_admin.id,
     keycloak_role.talent_acquisition_manager.id,
-    keycloak_role.talent_acquisition_backend_manager.id,
-    var.canvas_web_manager_role_id,
-    var.canvas_backend_manager_role_id
+    keycloak_role.talent_acquisition_backend_manager.id
   ])
 }
 
@@ -76,9 +66,7 @@ resource "keycloak_group_roles" "talent_acquisition_executor" {
   role_ids = compact([
     keycloak_role.talent_acquisition_executor.id,
     keycloak_role.talent_acquisition_viewer.id,
-    keycloak_role.talent_acquisition_backend_viewer.id,
-    var.canvas_web_viewer_role_id,
-    var.canvas_backend_viewer_role_id
+    keycloak_role.talent_acquisition_backend_viewer.id
   ])
 }
 
