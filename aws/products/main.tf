@@ -72,9 +72,9 @@ module "marketplace" {
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
 
   # URL configuration
-  domain_name            = var.domain_name
-  marketplace_path       = var.marketplace_path
-  environment_base_url   = local.environment_base_url
+  domain_name          = var.domain_name
+  marketplace_path     = var.marketplace_path
+  environment_base_url = local.environment_base_url
 
   # ALB configuration (for .well-known listener rule)
   alb_https_listener_arn         = local.alb_https_listener_arn
@@ -119,7 +119,7 @@ module "canvas" {
   canvas_service_account_name = var.canvas_service_account_name
 
   # Codegen-apps (ECS Fargate substrate for user-provided apps)
-  enable_codegen_apps      = var.enable_codegen_apps
+  enable_codegen_apps = var.enable_codegen_apps
   codegen_apps_base_domain = (
     var.codegen_apps_base_domain != ""
     ? var.codegen_apps_base_domain
@@ -133,8 +133,8 @@ module "canvas" {
 
   # Canvas Module Aurora Database Configuration
   canvas_db_namespace = var.canvas_db_namespace
-  canvas_databases = var.canvas_databases
-  
+  canvas_databases    = var.canvas_databases
+
   # Canvas Module Aurora/PostgreSQL Configuration
   aurora_endpoint           = local.aurora_endpoint
   postgresql_admin_user     = var.postgresql_admin_user
@@ -197,11 +197,11 @@ module "control_tower" {
 
   # Kubernetes namespace
   controltower_namespace = var.controltower_namespace
-  
+
   # Control Tower Module Aurora Database Configuration
   controltower_db_namespace = var.controltower_db_namespace
-  controltower_databases = var.controltower_databases
-  
+  controltower_databases    = var.controltower_databases
+
   # Control Tower Module Aurora/PostgreSQL Configuration
   aurora_endpoint           = local.aurora_endpoint
   postgresql_admin_user     = var.postgresql_admin_user
@@ -247,12 +247,12 @@ module "enterprise_memory" {
 
   # Kubernetes namespace
   enterprisememory_namespace = var.enterprisememory_namespace
-  
+
 
   # Enterprise Memory Module Aurora Database Configuration
   enterprisememory_db_namespace = var.enterprisememory_db_namespace
-  enterprisememory_databases = var.enterprisememory_databases
-  
+  enterprisememory_databases    = var.enterprisememory_databases
+
   # Enterprise Memory Module Aurora/PostgreSQL Configuration
   aurora_endpoint           = local.aurora_endpoint
   postgresql_admin_user     = var.postgresql_admin_user
@@ -265,9 +265,9 @@ module "enterprise_memory" {
   db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
 
   # VPC and EKS Configuration for Neptune Analytics
-  vpc_id                        = local.vpc_id
-  private_subnet_ids            = local.private_subnet_ids
-  eks_cluster_security_group_id = local.eks_cluster_security_group_id
+  vpc_id                         = local.vpc_id
+  private_subnet_ids             = local.private_subnet_ids
+  eks_cluster_security_group_id  = local.eks_cluster_security_group_id
   neptune_endpoint_recreate_date = var.neptune_endpoint_recreate_date
 
   # Tags
@@ -307,7 +307,7 @@ module "tools" {
 
   # Tools Module Aurora Database Configuration
   tools_db_namespace = var.tools_db_namespace
-  tools_databases = var.tools_databases
+  tools_databases    = var.tools_databases
 
   # Tools Module Aurora/PostgreSQL Configuration
   aurora_endpoint           = local.aurora_endpoint
@@ -364,8 +364,8 @@ module "integration_hub" {
 
   # Integration Hub Module Aurora Database Configuration
   integration_hub_db_namespace = var.integration_hub_db_namespace
-  integrationhub_databases = var.integrationhub_databases
-  
+  integrationhub_databases     = var.integrationhub_databases
+
   # Integration Hub Module Aurora/PostgreSQL Configuration
   aurora_endpoint           = local.aurora_endpoint
   postgresql_admin_user     = var.postgresql_admin_user

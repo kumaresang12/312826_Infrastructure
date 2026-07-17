@@ -15,9 +15,9 @@ locals {
   # Control Tower external URL
   control_tower_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.control_tower_path}" : ""
   # Control Tower Keycloak role/group names
-  control_tower_admin_role    = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_admin"
-  control_tower_admin_group   = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_admin"
-  control_tower_executor_role = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_executor"
+  control_tower_admin_role     = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_admin"
+  control_tower_admin_group    = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_admin"
+  control_tower_executor_role  = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_executor"
   control_tower_executor_group = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_executor"
 
   # Module-specific tags
@@ -308,11 +308,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "control_tower_region
   client_id = keycloak_openid_client.control_tower.id
   name      = "region"
 
-  claim_name       = "region"
+  claim_name = "region"
 
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -325,11 +325,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "control_tower_backen
   client_id = keycloak_openid_client.control_tower_backend.id
   name      = "region"
 
-  claim_name       = "region"
-  
+  claim_name = "region"
+
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true

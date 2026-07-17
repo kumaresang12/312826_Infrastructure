@@ -9,7 +9,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 6.26"  # Previous: ~> 5.0 (upgraded for aws_neptunegraph_graph support)
+      version = "~> 6.26" # Previous: ~> 5.0 (upgraded for aws_neptunegraph_graph support)
     }
     keycloak = {
       source  = "keycloak/keycloak"
@@ -32,14 +32,14 @@ locals {
   # Marketplace external URL
   marketplace_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.marketplace_path}" : ""
   # Marketplace Keycloak role/group names
-  marketplace_admin_role       = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-admin"
-  marketplace_admin_group      = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-admin"
-  marketplace_contributor_role = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-contributor"
+  marketplace_admin_role        = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-admin"
+  marketplace_admin_group       = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-admin"
+  marketplace_contributor_role  = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-contributor"
   marketplace_contributor_group = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-contributor"
-  marketplace_reviewer_role    = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-reviewer"
-  marketplace_reviewer_group   = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-reviewer"
-  marketplace_user_role        = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-user"
-  marketplace_user_group       = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-user"
+  marketplace_reviewer_role     = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-reviewer"
+  marketplace_reviewer_group    = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-reviewer"
+  marketplace_user_role         = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-user"
+  marketplace_user_group        = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-user"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
@@ -346,12 +346,12 @@ resource "keycloak_openid_client" "marketplace_backend" {
   implicit_flow_enabled        = false
   direct_access_grants_enabled = false
   service_accounts_enabled     = true
-  
+
   # Disable full scope, roles are assigned via keycloak_generic_role_mapper
   full_scope_allowed = false
 
   authorization {
-    policy_enforcement_mode          = "ENFORCING"
+    policy_enforcement_mode = "ENFORCING"
   }
 
   # Enable Standard Token Exchange
@@ -502,11 +502,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "marketplace_region" 
   client_id = keycloak_openid_client.marketplace.id
   name      = "region"
 
-  claim_name       = "region"
+  claim_name = "region"
 
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -519,11 +519,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "marketplace_backend_
   client_id = keycloak_openid_client.marketplace_backend.id
   name      = "region"
 
-  claim_name       = "region"
-  
+  claim_name = "region"
+
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true

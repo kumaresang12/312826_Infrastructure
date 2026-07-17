@@ -205,7 +205,7 @@ resource "keycloak_openid_client" "canvas_backend" {
   valid_redirect_uris = [
     "http://localhost:3000/auth/callback"
   ]
-  web_origins         = []
+  web_origins = []
 }
 
 # =============================================================================
@@ -269,11 +269,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "canvas_region" {
   client_id = keycloak_openid_client.canvas.id
   name      = "region"
 
-  claim_name       = "region"
+  claim_name = "region"
 
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -286,11 +286,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "canvas_backend_regio
   client_id = keycloak_openid_client.canvas_backend.id
   name      = "region"
 
-  claim_name       = "region"
-  
+  claim_name = "region"
+
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true

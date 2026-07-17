@@ -28,10 +28,10 @@ resource "keycloak_openid_client_service_account_role" "canvas_has_marketplace_a
 # access tokens include enterprise-memory-backend-core in aud.
 
 resource "keycloak_openid_audience_protocol_mapper" "integration_hub_backend_enterprise_memory_audience" {
-  count                    = var.enable_integration_hub && var.enable_enterprise_memory ? 1 : 0
-  realm_id                 = local.keycloak_realm_name
-  client_id                = module.integration_hub[0].keycloak_backend_client_uuid
-  name                     = "enterprise-memory-backend-core-audience"
+  count     = var.enable_integration_hub && var.enable_enterprise_memory ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  name      = "enterprise-memory-backend-core-audience"
 
   included_client_audience = module.enterprise_memory[0].keycloak_backend_client_id
   add_to_access_token      = true
@@ -105,10 +105,10 @@ resource "keycloak_generic_role_mapper" "integration_hub_backend_marketplace_bac
 # Adds an audience mapper to Canvas Web so access tokens include ump-backend-core in aud.
 
 resource "keycloak_openid_audience_protocol_mapper" "canvas_web_ump_backend_audience" {
-  count                    = var.enable_canvas && var.enable_ump && startswith(var.environment_name, "ump") ? 1 : 0
-  realm_id                 = local.keycloak_realm_name
-  client_id                = module.canvas[0].keycloak_client_uuid
-  name                     = "ump-backend-core-audience"
+  count     = var.enable_canvas && var.enable_ump && startswith(var.environment_name, "ump") ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_client_uuid
+  name      = "ump-backend-core-audience"
 
   included_client_audience = module.ump[0].keycloak_backend_client_id
   add_to_access_token      = true
@@ -119,10 +119,10 @@ resource "keycloak_openid_audience_protocol_mapper" "canvas_web_ump_backend_audi
 # Adds an audience mapper to Canvas Backend so access tokens include control-tower-backend-core in aud.
 
 resource "keycloak_openid_audience_protocol_mapper" "canvas_backend_control_tower_backend_audience" {
-  count                    = var.enable_canvas && var.enable_control_tower ? 1 : 0
-  realm_id                 = local.keycloak_realm_name
-  client_id                = module.canvas[0].keycloak_backend_client_uuid
-  name                     = "control-tower-backend-core-audience"
+  count     = var.enable_canvas && var.enable_control_tower ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  name      = "control-tower-backend-core-audience"
 
   included_client_audience = module.control_tower[0].keycloak_backend_client_id
   add_to_access_token      = true
@@ -169,10 +169,10 @@ resource "keycloak_generic_role_mapper" "construct_backend_construct_web_viewer"
 # client roles to Construct Backend client scope.
 
 resource "keycloak_openid_audience_protocol_mapper" "construct_backend_integration_hub_backend_audience" {
-  count                    = var.enable_construct && var.enable_integration_hub ? 1 : 0
-  realm_id                 = local.keycloak_realm_name
-  client_id                = keycloak_openid_client.construct_backend[0].id
-  name                     = "integration-hub-backend-core-audience"
+  count     = var.enable_construct && var.enable_integration_hub ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = keycloak_openid_client.construct_backend[0].id
+  name      = "integration-hub-backend-core-audience"
 
   included_client_audience = module.integration_hub[0].keycloak_backend_client_id
   add_to_access_token      = true

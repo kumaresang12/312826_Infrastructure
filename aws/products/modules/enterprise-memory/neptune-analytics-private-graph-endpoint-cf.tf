@@ -91,13 +91,13 @@ resource "null_resource" "neptune_private_graph_endpoint" {
     security_group_id = aws_security_group.neptune_vpc_endpoint.id
     aws_region        = var.aws_region
     # Bump this value to force endpoint recreation (format: YYYY-MM-DD)
-    recreate_date     = var.neptune_endpoint_recreate_date
+    recreate_date = var.neptune_endpoint_recreate_date
   }
 
   # Create via Neptune native API
   provisioner "local-exec" {
     interpreter = ["bash", "-c"]
-    command = <<-EOF
+    command     = <<-EOF
       set -e
 
       GRAPH_ID="${self.triggers.graph_id}"
@@ -303,7 +303,7 @@ for e in data.get('Events', []):
   provisioner "local-exec" {
     when        = destroy
     interpreter = ["bash", "-c"]
-    command = <<-EOF
+    command     = <<-EOF
       set -e
 
       GRAPH_ID="${self.triggers.graph_id}"

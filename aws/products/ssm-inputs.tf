@@ -93,7 +93,7 @@ data "aws_ssm_parameter" "eks_cluster_security_group_id" {
 locals {
   # EKS Configuration
   eks_cluster_name = data.aws_ssm_parameter.eks_cluster_name.value
-  
+
   # Network Configuration (for Enterprise Memory Neptune Analytics)
   vpc_id                        = var.enable_enterprise_memory ? data.aws_ssm_parameter.vpc_id[0].value : ""
   private_subnet_ids            = var.enable_enterprise_memory ? split(",", data.aws_ssm_parameter.eks_subnet_ids[0].value) : []
@@ -113,7 +113,7 @@ locals {
   aurora_endpoint = var.aurora_endpoint != "" ? var.aurora_endpoint : try(data.aws_ssm_parameter.aurora_cluster_endpoint[0].value, "")
 
   # ALB Configuration (for marketplace .well-known listener rule)
-  alb_https_listener_arn      = try(data.aws_ssm_parameter.alb_https_listener_arn[0].value, "")
+  alb_https_listener_arn         = try(data.aws_ssm_parameter.alb_https_listener_arn[0].value, "")
   nginx_ingress_target_group_arn = try(data.aws_ssm_parameter.nginx_ingress_target_group_arn[0].value, "")
 }
 

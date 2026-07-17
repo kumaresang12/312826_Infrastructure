@@ -208,7 +208,7 @@ resource "aws_iam_role_policy" "ih_agents_task_execution_secrets" {
             "kms:ViaService" = "ssm.${data.aws_region.ih_agents[0].name}.amazonaws.com"
           }
         }
-      }]
+    }]
   })
 }
 
