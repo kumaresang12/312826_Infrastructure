@@ -14,11 +14,13 @@ For each ALB the following tests are executed:
   T2  CNAME resolves in DNS (not NXDOMAIN)
   T3  CNAME target matches SSM alb_dns_name
   T4  ALB exists in AWS and scheme is reported
-  T5  HTTPS listener (port 443) exists
+    T5  HTTPS listener (port 443) exists and uses HTTPS protocol
   T6  HTTP listener (port 80) is a redirect → not a fixed-response
   T7  Certificate is attached to the HTTPS listener
   T8  Certificate SANs cover the CNAME hostname (wildcard depth check)
   T9  End-to-end HTTPS connectivity (TLS handshake succeeds)
+  T10 Attached certificate ARN matches optional expected ARN
+  T11 Certificate validity window is healthy (warn/fail before expiry)
 
 Environment variables (read via SanityBase):
   ENVIRONMENT_NAME   — env name         (e.g. adobe, demo02)
@@ -27,10 +29,15 @@ Environment variables (read via SanityBase):
   REGION_NAME        — AWS region       (e.g. us-east-1)
 
 ALB-specific environment variables:
-  SKIP_ALBS                — comma-separated ALB keys to skip: main,ih-agents,codegen
-  IH_AGENTS_CNAME_OVERRIDE — override the generated ih-agents CNAME
-  CODEGEN_CNAME_OVERRIDE   — override the generated codegen CNAME
-  ALB_SANITY_JSON_OUTPUT   — file path to write JSON report (optional)
+  SKIP_ALBS                 — comma-separated ALB keys to skip: main,ih-agents,codegen
+  IH_AGENTS_CNAME_OVERRIDE  — override the generated ih-agents CNAME
+  CODEGEN_CNAME_OVERRIDE    — override the generated codegen CNAME
+  MAIN_ALB_CERT_ARN         — optional expected ACM certificate ARN for main ALB
+  IH_AGENTS_ALB_CERT_ARN    — optional expected ACM certificate ARN for ih-agents ALB
+  CODEGEN_ALB_CERT_ARN      — optional expected ACM certificate ARN for codegen ALB
+  ALB_CERT_EXPIRY_WARN_DAYS — optional warning threshold in days (default: 30)
+  ALB_CERT_EXPIRY_FAIL_DAYS — optional failure threshold in days (default: 7)
+  ALB_SANITY_JSON_OUTPUT    — file path to write JSON report (optional)
 
 Usage:
     ENVIRONMENT_NAME=adobe SUBDOMAIN_NAME=adobe-bg DOMAIN_NAME=reinventionai.accenture.com \\
@@ -49,6 +56,7 @@ import os
 import socket
 import ssl
 import sys
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -68,6 +76,22 @@ _base: SanityBase = SanityBase(COMPONENT_NAME, "ALB DNS/TLS/Listener Configurati
 logger: logging.Logger = _base.logger
 results: TestResult = _base.results
 
+
+def _int_env(name: str, default: int) -> int:
+    """Parse integer env var with safe fallback."""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        logger.warning("Invalid integer for %s='%s'; using default=%s", name, raw, default)
+        return default
+
+
+ALB_CERT_EXPIRY_WARN_DAYS = _int_env("ALB_CERT_EXPIRY_WARN_DAYS", 30)
+ALB_CERT_EXPIRY_FAIL_DAYS = _int_env("ALB_CERT_EXPIRY_FAIL_DAYS", 7)
+
 # ---------------------------------------------------------------------------
 # ALB-specific config (env vars not covered by SanityBase)
 # ---------------------------------------------------------------------------
@@ -82,6 +106,15 @@ CNAME_OVERRIDES: dict[str, str] = {
 
 JSON_OUTPUT: str = os.getenv("ALB_SANITY_JSON_OUTPUT", "")
 
+if ALB_CERT_EXPIRY_FAIL_DAYS > ALB_CERT_EXPIRY_WARN_DAYS:
+    logger.warning(
+        "ALB_CERT_EXPIRY_FAIL_DAYS (%d) is greater than ALB_CERT_EXPIRY_WARN_DAYS (%d). "
+        "Adjusting warning threshold to match fail threshold.",
+        ALB_CERT_EXPIRY_FAIL_DAYS,
+        ALB_CERT_EXPIRY_WARN_DAYS,
+    )
+    ALB_CERT_EXPIRY_WARN_DAYS = ALB_CERT_EXPIRY_FAIL_DAYS
+
 
 # ---------------------------------------------------------------------------
 # Data model
@@ -95,6 +128,7 @@ class AlbConfig:
     cname: str           # expected FQDN, e.g. "adobe-bg-ih-agents.reinventionai.accenture.com"
     ssm_alb_dns: str     # SSM path for raw ALB DNS name
     ssm_base_domain: str # SSM path for base_domain (empty = not applicable)
+    expected_cert_arn: str = ""  # optional expected ACM cert ARN
 
 
 
@@ -112,6 +146,7 @@ def build_alb_configs(env: str, subdomain: str, domain: str) -> dict[str, AlbCon
             cname=f"{subdomain}.{domain}",
             ssm_alb_dns=f"{ssm_prefix}/alb/dns_name",
             ssm_base_domain="",  # derived directly from subdomain+domain, no SSM override needed
+            expected_cert_arn=os.getenv("MAIN_ALB_CERT_ARN", "").strip(),
         ),
         "ih-agents": AlbConfig(
             label="IH-Agents ALB",
@@ -119,6 +154,7 @@ def build_alb_configs(env: str, subdomain: str, domain: str) -> dict[str, AlbCon
             cname=f"{subdomain}-ih-agents.{domain}",
             ssm_alb_dns=f"{ssm_prefix}/integration_hub/ih-agents/alb_dns_name",
             ssm_base_domain=f"{ssm_prefix}/integration_hub/ih-agents/base_domain",
+            expected_cert_arn=os.getenv("IH_AGENTS_ALB_CERT_ARN", "").strip(),
         ),
         "codegen": AlbConfig(
             label="Canvas Codegen ALB",
@@ -126,6 +162,7 @@ def build_alb_configs(env: str, subdomain: str, domain: str) -> dict[str, AlbCon
             cname=f"{subdomain}-codegen-apps.{domain}",
             ssm_alb_dns=f"{ssm_prefix}/canvas/codegen-apps/alb_dns_name",
             ssm_base_domain=f"{ssm_prefix}/canvas/codegen-apps/base_domain",
+            expected_cert_arn=os.getenv("CODEGEN_ALB_CERT_ARN", "").strip(),
         ),
     }
     # Apply env-var CNAME overrides
@@ -278,7 +315,10 @@ def t5_https_listener_exists(
     run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> Optional[str]:
-    """T5: HTTPS listener (port 443) exists. Returns listener ARN or None."""
+    """T5: HTTPS listener (port 443) exists with HTTPS protocol.
+
+    Returns listener ARN or None on failure.
+    """
     check_name = "T5: HTTPS listener (port 443) exists on ALB"
     tc = test_case or cfg.label
     check = f"{tc} [{check_name}]" if tc else check_name
@@ -290,8 +330,17 @@ def t5_https_listener_exists(
         listeners = elb.describe_listeners(LoadBalancerArn=alb_arn)["Listeners"]
         https = [ln for ln in listeners if ln["Port"] == 443]
         if https:
-            run_results.add_passed(check, f"HTTPS listener ARN: {https[0]['ListenerArn']}", test_case=None)
-            return https[0]["ListenerArn"]
+            listener = https[0]
+            protocol = str(listener.get("Protocol", "")).upper()
+            if protocol != "HTTPS":
+                run_results.add_failed(
+                    check,
+                    f"Port 443 listener uses protocol '{protocol}' (expected 'HTTPS').",
+                    test_case=None,
+                )
+                return None
+            run_results.add_passed(check, f"HTTPS listener ARN: {listener['ListenerArn']}", test_case=None)
+            return listener["ListenerArn"]
         ports = [str(ln["Port"]) for ln in listeners]
         run_results.add_failed(check,
             f"No port 443 listener found. Existing ports: {', '.join(ports)}. "
@@ -461,6 +510,108 @@ def t9_end_to_end_https(
         run_results.add_failed(check, f"Connection failed: {e}", test_case=None)
 
 
+def t10_certificate_expected_arn(
+    cfg: AlbConfig,
+    cert_arn: Optional[str],
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T10: Validate attached cert ARN against optional expected ARN config."""
+    check_name = "T10: Attached certificate ARN matches expected configuration"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not cfg.expected_cert_arn:
+        run_results.add_skipped(check, "No expected certificate ARN configured for this ALB.", test_case=None)
+        return
+    if not cert_arn:
+        run_results.add_skipped(check, "Skipped — certificate ARN not available (T7 failed)", test_case=None)
+        return
+
+    if cert_arn == cfg.expected_cert_arn:
+        run_results.add_passed(check, f"Attached certificate matches expected ARN: {cert_arn}", test_case=None)
+    else:
+        run_results.add_failed(
+            check,
+            f"Attached certificate ARN '{cert_arn}' does not match expected '{cfg.expected_cert_arn}'.",
+            test_case=None,
+        )
+
+
+def t11_certificate_expiry_window(
+    cfg: AlbConfig,
+    cert_arn: Optional[str],
+    acm: boto3.client,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T11: Validate certificate expiry against warning/failure windows."""
+    check_name = "T11: Certificate validity window is healthy"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not cert_arn:
+        run_results.add_skipped(check, "Skipped — certificate ARN not available (T7 failed)", test_case=None)
+        return
+
+    try:
+        cert = acm.describe_certificate(CertificateArn=cert_arn)["Certificate"]
+    except ClientError as e:
+        run_results.add_failed(check, f"Failed to describe certificate: {e}", test_case=None)
+        return
+
+    not_after = cert.get("NotAfter")
+    if not not_after:
+        run_results.add_failed(check, "Certificate has no NotAfter field in ACM response.", test_case=None)
+        return
+
+    if not isinstance(not_after, datetime):
+        run_results.add_failed(check, f"Unexpected NotAfter type: {type(not_after).__name__}", test_case=None)
+        return
+
+    expiry_utc = not_after if not_after.tzinfo else not_after.replace(tzinfo=timezone.utc)
+    now_utc = datetime.now(timezone.utc)
+    remaining_days = int((expiry_utc - now_utc).total_seconds() // 86400)
+
+    if remaining_days < 0:
+        run_results.add_failed(
+            check,
+            f"Certificate expired {-remaining_days} day(s) ago on {expiry_utc.isoformat()}.",
+            test_case=None,
+        )
+        return
+
+    if remaining_days <= ALB_CERT_EXPIRY_FAIL_DAYS:
+        run_results.add_failed(
+            check,
+            (
+                f"Certificate expires in {remaining_days} day(s) on {expiry_utc.isoformat()} "
+                f"(<= fail threshold {ALB_CERT_EXPIRY_FAIL_DAYS} days)."
+            ),
+            test_case=None,
+        )
+    elif remaining_days <= ALB_CERT_EXPIRY_WARN_DAYS:
+        run_results.add_warned(
+            check,
+            (
+                f"Certificate expires in {remaining_days} day(s) on {expiry_utc.isoformat()} "
+                f"(<= warning threshold {ALB_CERT_EXPIRY_WARN_DAYS} days)."
+            ),
+            test_case=None,
+        )
+    else:
+        run_results.add_passed(
+            check,
+            (
+                f"Certificate expires in {remaining_days} day(s) on {expiry_utc.isoformat()} "
+                f"(thresholds: warn<={ALB_CERT_EXPIRY_WARN_DAYS}, fail<={ALB_CERT_EXPIRY_FAIL_DAYS})."
+            ),
+            test_case=None,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Per-ALB runner — chains all tests for one ALB config
 # ---------------------------------------------------------------------------
@@ -492,6 +643,8 @@ def run_alb_tests(
 
     cert_arn = t7_certificate_attached(cfg, https_listener_arn, elb, run_results, run_logger, tc)
     t8_certificate_covers_hostname(cfg, cert_arn, acm, run_results, run_logger, tc)
+    t10_certificate_expected_arn(cfg, cert_arn, run_results, run_logger, tc)
+    t11_certificate_expiry_window(cfg, cert_arn, acm, run_results, run_logger, tc)
 
     t9_end_to_end_https(cfg, run_results, run_logger, tc)
 
