@@ -145,7 +145,7 @@ data "aws_iam_policy_document" "talent_acquisition_access" {
       "s3:ListBucket"
     ]
     resources = [
-      "arn:aws:s3:::riai-ta-${var.environment_name}"
+      aws_s3_bucket.talent_acquisition.arn
     ]
   }
 }
