@@ -45,6 +45,7 @@ tools_db_namespace            = "tools-db"
 controltower_db_namespace     = "controltower-db"
 enterprisememory_db_namespace = "enterprisememory-db"
 integration_hub_db_namespace  = "integrationhub-db"
+controlplane_db_namespace     = "controlplane-db"
 
 # Shared Aurora/PostgreSQL admin connection for init jobs
 # aurora_endpoint is resolved via SSM lookup (/${environment_name}/riai/aurora/cluster_endpoint)
@@ -107,6 +108,17 @@ controltower_databases = {
   }
 }
 
+# Database definition for Control Plane
+
+controlplane_databases = {
+  controlplane = {
+    database_name = "controlplane"
+    db_user       = "controlplane_user"
+    db_schema     = "controlplane"
+    db_password   = ""
+  }
+}
+
 # Database definition for Enterprise Memory
 
 enterprisememory_databases = {
@@ -117,11 +129,14 @@ enterprisememory_databases = {
     db_password   = ""
   }
 
+  # Since there is a password restriction, new parameter has been added
+
   cognee = {
-    database_name = "cognee"
-    db_user       = "cognee_user"
-    db_schema     = "cognee"
-    db_password   = ""
+    database_name     = "cognee"
+    db_user           = "cognee_user"
+    db_schema         = "cognee"
+    db_password       = ""
+    url_safe_password = true
   }
 }
 

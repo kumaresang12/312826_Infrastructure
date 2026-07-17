@@ -448,6 +448,21 @@ module "control_plane" {
   control_plane_backend_path = var.control_plane_backend_path
   environment_base_url       = local.environment_base_url
 
+  # Control Plane Module Aurora Database Configuration
+  controlplane_db_namespace = var.controlplane_db_namespace
+  controlplane_databases    = var.controlplane_databases
+
+  # Control Plane Module Aurora/PostgreSQL Configuration
+  aurora_endpoint           = local.aurora_endpoint
+  postgresql_admin_user     = var.postgresql_admin_user
+  postgresql_admin_password = var.postgresql_admin_password
+  postgresql_port           = var.postgresql_port
+  postgresql_ssl_mode       = var.postgresql_ssl_mode
+
+  # Control Plane Module Aurora Database Init Job Configuration
+  db_init_image           = var.db_init_image
+  db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+
   # Tags
   tags = local.common_tags
 }

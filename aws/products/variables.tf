@@ -446,6 +446,12 @@ variable "integration_hub_db_namespace" {
   default     = "integrationhub-db"
 }
 
+variable "controlplane_db_namespace" {
+  description = "Kubernetes namespace for controlplanedb"
+  type        = string
+  default     = "controlplane-db"
+}
+
 variable "canvas_databases" {
   description = <<-EOT
     Canvas databases to initialize. Key is a logical identifier; value defines
@@ -618,6 +624,41 @@ variable "tools_databases" {
       can(regex("^[A-Za-z0-9_-]+$", db.db_password))
     ])
     error_message = "tools_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
+  }
+}
+
+variable "controlplane_databases" {
+  description = <<-EOT
+    Control Plane databases to initialize. Key is a logical identifier; value
+    defines database, user, schema, and optional password.
+
+    Set url_safe_password = true for any database whose downstream consumer
+    cannot handle URL-encoded characters in the connection string. When true,
+    an auto-generated password will contain only [A-Za-z0-9_-]. Any explicit
+    db_password supplied for such an entry must also stay inside that charset.
+  EOT
+  type = map(object({
+    database_name     = string
+    db_user           = string
+    db_schema         = string
+    db_password       = optional(string, "")
+    url_safe_password = optional(bool, false)
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.controlplane_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "controlplane_databases db_password values must not contain single quotes."
+  }
+
+  validation {
+    condition = alltrue([
+      for db in values(var.controlplane_databases) :
+      !try(db.url_safe_password, false) ||
+      try(db.db_password, "") == "" ||
+      can(regex("^[A-Za-z0-9_-]+$", db.db_password))
+    ])
+    error_message = "controlplane_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
   }
 }
 
