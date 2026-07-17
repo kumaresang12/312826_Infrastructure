@@ -974,6 +974,52 @@ jobs:
               ;;
           esac
 
+      - name: EKS Diagnostics Combined Summary
+        if: always() && inputs.run_eks_diagnostics == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          # Map EKS runtime diagnostics exit code to status used in aggregated reporting.
+          case "${{ steps.eks-diagnostics.outputs.exit_code }}" in
+            0) EKS_RUNTIME_STATUS="success" ;;
+            1) EKS_RUNTIME_STATUS="warning" ;;
+            *) EKS_RUNTIME_STATUS="${{ steps.eks-diagnostics.outcome }}" ;;
+          esac
+
+          ECR_IMAGE_TAG_STATUS="$(derive_status "${{ steps.ecr-image-tag-existence-sanity.outcome }}" "${{ steps.ecr-image-tag-existence-sanity.outputs.warning }}")"
+
+          # Worst-case aggregate: failure > cancelled > warning > success > skipped
+          EKS_COMBINED_STATUS="success"
+          for STATUS in "$EKS_RUNTIME_STATUS" "$ECR_IMAGE_TAG_STATUS"; do
+            if [ "$STATUS" = "failure" ]; then
+              EKS_COMBINED_STATUS="failure"
+              break
+            elif [ "$STATUS" = "cancelled" ] && [ "$EKS_COMBINED_STATUS" != "failure" ]; then
+              EKS_COMBINED_STATUS="cancelled"
+            elif [ "$STATUS" = "warning" ] && [ "$EKS_COMBINED_STATUS" != "failure" ] && [ "$EKS_COMBINED_STATUS" != "cancelled" ]; then
+              EKS_COMBINED_STATUS="warning"
+            fi
+          done
+
+          EKS_RUNTIME_DURATION="${{ steps.eks-diagnostics.outputs.duration }}"
+          ECR_IMAGE_TAG_DURATION="${{ steps.ecr-image-tag-existence-sanity.outputs.duration }}"
+          EKS_RUNTIME_DURATION_NUM=0
+          ECR_IMAGE_TAG_DURATION_NUM=0
+          [[ "$EKS_RUNTIME_DURATION" =~ ^[0-9]+$ ]] && EKS_RUNTIME_DURATION_NUM="$EKS_RUNTIME_DURATION"
+          [[ "$ECR_IMAGE_TAG_DURATION" =~ ^[0-9]+$ ]] && ECR_IMAGE_TAG_DURATION_NUM="$ECR_IMAGE_TAG_DURATION"
+          EKS_COMBINED_DURATION=$((EKS_RUNTIME_DURATION_NUM + ECR_IMAGE_TAG_DURATION_NUM))
+
+          echo "## EKS Diagnostics (Combined)" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Sub-check | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| EKS Runtime Diagnostics | $(status_badge "$EKS_RUNTIME_STATUS") | ${EKS_RUNTIME_DURATION:-N/A} | Runtime diagnostics report |" >> $GITHUB_STEP_SUMMARY
+          echo "| ECR Image Tag Existence | $(status_badge "$ECR_IMAGE_TAG_STATUS") | ${ECR_IMAGE_TAG_DURATION:-N/A} | Registry/image policy + existence checks |" >> $GITHUB_STEP_SUMMARY
+          echo "| Combined (worst-case) | $(status_badge "$EKS_COMBINED_STATUS") | ${EKS_COMBINED_DURATION} | Aggregated from both diagnostics checks |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "_Rule: Combined status precedence is failure > cancelled > warning > success > skipped._" >> $GITHUB_STEP_SUMMARY
+
       - name: Upload EKS Diagnostics Report
         if: always() && inputs.run_eks_diagnostics == true
         uses: actions/upload-artifact@v4
