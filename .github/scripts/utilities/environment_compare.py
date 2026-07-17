@@ -215,6 +215,9 @@ LITELLM_RUNTIME_NAME_RE: Final[re.Pattern[str]] = re.compile(r"^litellm(?:-v\d+)
 OPA_SAFE_ENV_NAMES: Final[set[str]] = {
     "BUNDLE_S3_URI", "AWS_REGION", "SYNC_INTERVAL_SECONDS",
 }
+STATEFULSET_SAFE_LITERAL_ENV_NAMES: Final[set[str]] = {
+    "PGDATA", "POSTGRES_INITDB_ARGS",
+}
 OPA_SERVICE_ACCOUNT_ANNOTATIONS: Final[set[str]] = {"eks.amazonaws.com/role-arn"}
 _OPA_IRSA_ROLE_RE: Final[re.Pattern[str]] = re.compile(
     r"^arn:aws:iam::\d{12}:role/.+-opa-bundle-reader$",
@@ -377,6 +380,11 @@ def _classify_finding_schema_coverage(
         return
 
     settings = schema.get("settings", {})
+    runtime_rule_ids = {
+        str(rule.get("id", ""))
+        for rule in schema.get("runtime_rules", []) or []
+        if isinstance(rule, dict) and rule.get("id")
+    }
     # Check key-level schema rule
     key = diff.get("key", "") or resource_name
     if key and key in settings:
@@ -389,6 +397,8 @@ def _classify_finding_schema_coverage(
             coverage["by_schema_rule"] += 1
             if rule.get("review_needed", False):
                 coverage["review_needed"] += 1
+    elif key and key in runtime_rule_ids:
+        coverage["by_schema_rule"] += 1
     else:
         # No explicit schema rule -- fallback behavior
         coverage["by_fallback"] += 1
@@ -1029,7 +1039,10 @@ def _safe_probe_metadata(probe: Any) -> dict[str, Any]:
         result["tcp_socket"] = {"port": tcp_socket.get("port", "")}
     if isinstance(probe.get("exec"), dict):
         result["exec_present"] = True
-    for field in ("initialDelaySeconds", "periodSeconds", "timeoutSeconds", "failureThreshold"):
+    for field in (
+        "initialDelaySeconds", "periodSeconds", "timeoutSeconds",
+        "successThreshold", "failureThreshold",
+    ):
         if field in probe:
             result[field] = probe.get(field)
     return result
@@ -1115,9 +1128,75 @@ def _collect_safe_volume_refs(volumes: list[dict[str, Any]]) -> list[dict[str, A
             entry["secret_items"] = [i.get("key", "") for i in secret.get("items", []) or []]
         elif "emptyDir" in volume:
             entry["empty_dir"] = True
+        elif isinstance(volume.get("persistentVolumeClaim"), dict):
+            entry["pvc_claim_name"] = volume["persistentVolumeClaim"].get("claimName", "")
         if len(entry) > 1:
             refs.append(entry)
     return refs
+
+
+def _collect_statefulset_container_specs(
+    containers: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Collect reusable StatefulSet container contract metadata safely.
+
+    Literal environment values are retained only for an explicit structural
+    allow-list. Secret-backed variables retain only the variable name and a
+    presence boolean; Secret names and keys are intentionally discarded.
+    """
+    result: list[dict[str, Any]] = []
+    for container in containers:
+        env_entries: list[dict[str, Any]] = []
+        for env in container.get("env", []) or []:
+            env_name = str(env.get("name", ""))
+            secret_ref = (env.get("valueFrom") or {}).get("secretKeyRef")
+            if isinstance(secret_ref, dict):
+                env_entries.append({"name": env_name, "secret_ref_present": True})
+            elif env_name in STATEFULSET_SAFE_LITERAL_ENV_NAMES and "value" in env:
+                env_entries.append({"name": env_name, "value": str(env.get("value", ""))})
+
+        config_map_refs: list[str] = []
+        for env_from in container.get("envFrom", []) or []:
+            config_map_ref = env_from.get("configMapRef")
+            if isinstance(config_map_ref, dict) and config_map_ref.get("name"):
+                config_map_refs.append(str(config_map_ref["name"]))
+
+        security_context = container.get("securityContext", {}) or {}
+        result.append({
+            "name": container.get("name", ""),
+            "image": container.get("image", ""),
+            "image_pull_policy": container.get("imagePullPolicy", ""),
+            "ports": [
+                {
+                    "name": port.get("name", ""),
+                    "container_port": port.get("containerPort"),
+                    "protocol": port.get("protocol", "TCP"),
+                }
+                for port in container.get("ports", []) or []
+            ],
+            "env": env_entries,
+            "config_map_refs": sorted(config_map_refs),
+            "resources": container.get("resources", {}),
+            # StatefulSet probe shape was already public snapshot data. Keep it
+            # intact for backward compatibility; comparison findings expose
+            # only booleans or timing scalars.
+            "readiness_probe": container.get("readinessProbe", {}),
+            "liveness_probe": container.get("livenessProbe", {}),
+            "volume_mounts": [
+                {
+                    "name": mount.get("name", ""),
+                    "mount_path": mount.get("mountPath", ""),
+                    "sub_path": mount.get("subPath", ""),
+                    "read_only": bool(mount.get("readOnly", False)),
+                }
+                for mount in container.get("volumeMounts", []) or []
+            ],
+            "security_context": {
+                "allow_privilege_escalation": security_context.get("allowPrivilegeEscalation"),
+                "seccomp_profile_type": (security_context.get("seccompProfile") or {}).get("type", ""),
+            },
+        })
+    return result
 
 
 def collect_deployments(namespace: str, *, component: str = "") -> list[dict[str, Any]]:
@@ -1191,30 +1270,32 @@ def collect_statefulsets(namespace: str) -> list[dict[str, Any]]:
         metadata = item.get("metadata", {})
         template_spec = spec.get("template", {}).get("spec", {})
         containers = template_spec.get("containers", [])
-        container_specs: list[dict[str, Any]] = []
-        for c in containers:
-            port_entries = []
-            for p in c.get("ports", []):
-                port_entries.append({
-                    "container_port": p.get("containerPort"),
-                    "protocol": (p.get("protocol") or "TCP"),
-                })
-            container_specs.append({
-                "name": c.get("name", ""),
-                "ports": port_entries,
-                "resources": c.get("resources", {}),
-                "readiness_probe": c.get("readinessProbe"),
-                "liveness_probe": c.get("livenessProbe"),
-            })
+        template = spec.get("template", {})
+        template_metadata = template.get("metadata", {})
+        pod_security_context = template_spec.get("securityContext", {}) or {}
         vcts = spec.get("volumeClaimTemplates", [])
         result.append({
             "name": metadata.get("name", ""),
             "replicas": spec.get("replicas", 0),
             "ready_replicas": status.get("readyReplicas", 0),
             "service_name": spec.get("serviceName", ""),
+            "pod_management_policy": spec.get("podManagementPolicy", "OrderedReady"),
+            "update_strategy_type": (spec.get("updateStrategy") or {}).get("type", "RollingUpdate"),
+            "selector": (spec.get("selector") or {}).get("matchLabels", {}),
+            "template_labels": template_metadata.get("labels", {}),
             "images": [c.get("image", "") for c in containers],
             "container_names": [c.get("name", "") for c in containers],
-            "container_specs": container_specs,
+            "container_specs": _collect_statefulset_container_specs(containers),
+            "volume_refs": _collect_safe_volume_refs(template_spec.get("volumes", [])),
+            "pod_security_context": {
+                "fs_group": pod_security_context.get("fsGroup"),
+                "fs_group_change_policy": pod_security_context.get("fsGroupChangePolicy", ""),
+                "run_as_group": pod_security_context.get("runAsGroup"),
+                "run_as_user": pod_security_context.get("runAsUser"),
+            },
+            "automount_service_account_token": template_spec.get("automountServiceAccountToken"),
+            "termination_grace_period_seconds": template_spec.get("terminationGracePeriodSeconds", 30),
+            "restart_policy": template_spec.get("restartPolicy", "Always"),
             "volume_claim_templates": [
                 {
                     "name": v.get("metadata", {}).get("name", ""),
@@ -1276,7 +1357,10 @@ def collect_services(namespace: str) -> list[dict[str, Any]]:
             "name": metadata.get("name", ""),
             "type": spec.get("type", ""),
             "ports": [
-                {"port": p.get("port"), "protocol": p.get("protocol", "TCP"), "target_port": p.get("targetPort")}
+                {
+                    "name": p.get("name", ""), "port": p.get("port"),
+                    "protocol": p.get("protocol", "TCP"), "target_port": p.get("targetPort"),
+                }
                 for p in spec.get("ports", [])
             ],
             "selector": spec.get("selector", {}),
@@ -1618,11 +1702,14 @@ _RUNTIME_RULE_FIELDS: Final[set[str]] = {
     "key", "containers", "container", "command_tokens", "arg_tokens", "env", "port", "port_name",
     "probe", "path", "volume", "volume_name", "mount_path", "read_only", "service_type", "selector", "target_port",
     "secret_type", "severity", "required", "message", "source_refs", "terraform_references",
+    "protocol", "headless", "tokens", "config_map", "secret_ref_present",
 }
 _RUNTIME_OPERATORS: Final[set[str]] = {
     "resource_exists", "field_matches", "annotation_shape", "key_present",
     "containers_present", "container_tokens", "env_matches", "container_port",
     "http_probe", "container_mount", "volume", "service_contract", "secret_metadata",
+    "field_contains", "container_field_matches", "field_compare", "env_present",
+    "env_from_configmap", "exec_probe", "configmap_value_pattern",
 }
 
 
@@ -2125,6 +2212,7 @@ def _runtime_resource(kubernetes: dict[str, Any], rule: dict[str, Any]) -> dict[
     collection = {
         "Deployment": "deployments", "ServiceAccount": "serviceaccounts",
         "ConfigMap": "configmaps", "Service": "services", "Secret": "secrets",
+        "StatefulSet": "statefulsets", "PVC": "pvc",
     }.get(kind, "")
     if not collection:
         return None
@@ -2145,6 +2233,42 @@ def _runtime_container(resource: dict[str, Any] | None, name: str) -> dict[str, 
     return _find_named_container((resource or {}).get("container_specs", []), name)
 
 
+def _runtime_field(value: Any, field: str) -> Any:
+    """Resolve a dotted field from normalized, schema-safe runtime metadata."""
+    current = value
+    for part in str(field or "").split("."):
+        if not part:
+            continue
+        if not isinstance(current, dict) or part not in current:
+            return None
+        current = current[part]
+    return current
+
+
+def _runtime_rule_value(resource: dict[str, Any] | None, rule: dict[str, Any]) -> Any:
+    selected: Any = resource
+    if rule.get("container"):
+        selected = _runtime_container(resource, str(rule.get("container", "")))
+    return _runtime_field(selected, str(rule.get("field", "")))
+
+
+def _runtime_value_matches(value: Any, rule: dict[str, Any]) -> bool:
+    if "expected" in rule:
+        return value == rule.get("expected")
+    if value is None:
+        return False
+    return bool(re.fullmatch(str(rule.get("pattern", "")), str(value)))
+
+
+def _runtime_configmap_plain_value(resource: dict[str, Any], key: str) -> str | None:
+    value = (resource.get("values") or {}).get(key)
+    if isinstance(value, dict):
+        if value.get("value_redacted"):
+            return None
+        value = value.get("value")
+    return None if value is None else str(value)
+
+
 def _runtime_rule_passes(kubernetes: dict[str, Any], rule: dict[str, Any]) -> bool:
     """Evaluate one declarative structural rule without exposing value data."""
     operator = str(rule.get("operator", ""))
@@ -2154,8 +2278,12 @@ def _runtime_rule_passes(kubernetes: dict[str, Any], rule: dict[str, Any]) -> bo
     if resource is None:
         return False
     if operator == "field_matches":
-        value = str(resource.get(str(rule.get("field", "")), ""))
-        return bool(re.fullmatch(str(rule.get("pattern", "")), value))
+        return _runtime_value_matches(
+            _runtime_field(resource, str(rule.get("field", ""))), rule,
+        )
+    if operator == "field_contains":
+        value = _runtime_field(resource, str(rule.get("field", "")))
+        return isinstance(value, list) and rule.get("expected") in value
     if operator == "annotation_shape":
         annotation = (resource.get("annotations") or {}).get(str(rule.get("annotation", "")), {})
         return isinstance(annotation, dict) and annotation.get("shape") == rule.get("expected")
@@ -2172,14 +2300,46 @@ def _runtime_rule_passes(kubernetes: dict[str, Any], rule: dict[str, Any]) -> bo
         env = _runtime_env(container)
         entry = env.get(str(rule.get("env", "")), {})
         return bool(entry and re.fullmatch(str(rule.get("pattern", "")), str(entry.get("value", ""))))
+    if operator == "env_present":
+        container = _runtime_container(resource, str(rule.get("container", "")))
+        entry = _runtime_env(container).get(str(rule.get("env", "")), {})
+        if not entry:
+            return False
+        if "secret_ref_present" in rule:
+            return bool(entry.get("secret_ref_present")) == bool(rule.get("secret_ref_present"))
+        return True
+    if operator == "env_from_configmap":
+        container = _runtime_container(resource, str(rule.get("container", "")))
+        return str(rule.get("config_map", "")) in ((container or {}).get("config_map_refs", []) or [])
+    if operator == "container_field_matches":
+        return _runtime_value_matches(_runtime_rule_value(resource, rule), rule)
     if operator == "container_port":
         container = _runtime_container(resource, str(rule.get("container", "")))
-        return _container_has_port(container, expected_port=int(rule.get("port", 0)), expected_name=str(rule.get("port_name", "")))
+        if not _container_has_port(
+            container, expected_port=int(rule.get("port", 0)),
+            expected_name=str(rule.get("port_name", "")),
+        ):
+            return False
+        expected_protocol = str(rule.get("protocol", "")).upper()
+        if not expected_protocol:
+            return True
+        return any(
+            _to_int_port(port.get("container_port")) == int(rule.get("port", 0))
+            and (not rule.get("port_name") or port.get("name") == rule.get("port_name"))
+            and str(port.get("protocol", "TCP")).upper() == expected_protocol
+            for port in (container or {}).get("ports", []) or []
+        )
     if operator == "http_probe":
         container = _runtime_container(resource, str(rule.get("container", "")))
         probe = (container or {}).get(str(rule.get("probe", "")), {}) or {}
         http_get = probe.get("http_get", {}) if isinstance(probe, dict) else {}
         return http_get.get("path") == rule.get("path") and _to_int_port(http_get.get("port")) == int(rule.get("port", 0))
+    if operator == "exec_probe":
+        container = _runtime_container(resource, str(rule.get("container", "")))
+        probe = (container or {}).get(str(rule.get("probe", "")), {}) or {}
+        exec_probe = probe.get("exec", {}) if isinstance(probe, dict) else {}
+        command_text = " ".join(str(token) for token in (exec_probe.get("command", []) or []))
+        return bool(command_text) and all(str(token) in command_text for token in (rule.get("tokens", []) or []))
     if operator == "container_mount":
         container = _runtime_container(resource, str(rule.get("container", "")))
         return _runtime_has_mount(container, str(rule.get("volume", "")), str(rule.get("mount_path", "")), read_only=rule.get("read_only"))
@@ -2195,10 +2355,23 @@ def _runtime_rule_passes(kubernetes: dict[str, Any], rule: dict[str, Any]) -> bo
         return (
             resource.get("type") == rule.get("service_type")
             and resource.get("selector") == rule.get("selector")
-            and any(_to_int_port(p.get("port")) == int(rule.get("port", 0)) and _to_int_port(p.get("target_port")) == int(rule.get("target_port", 0)) for p in ports)
+            and ("headless" not in rule or (not bool(resource.get("has_cluster_ip"))) == bool(rule.get("headless")))
+            and any(
+                _to_int_port(p.get("port")) == int(rule.get("port", 0))
+                and _to_int_port(p.get("target_port")) == int(rule.get("target_port", 0))
+                and (not rule.get("port_name") or p.get("name") == rule.get("port_name"))
+                and (not rule.get("protocol") or str(p.get("protocol", "TCP")).upper() == str(rule.get("protocol")).upper())
+                for p in ports
+            )
         )
     if operator == "secret_metadata":
         return resource.get("type") == rule.get("secret_type") and str(rule.get("key", "")) in (resource.get("keys") or [])
+    if operator == "configmap_value_pattern":
+        value = _runtime_configmap_plain_value(resource, str(rule.get("key", "")))
+        return value is not None and bool(re.fullmatch(str(rule.get("pattern", "")), value))
+    if operator == "field_compare":
+        # Evaluated across source and target by evaluate_runtime_rules().
+        return True
     return False
 
 
@@ -2214,14 +2387,27 @@ def evaluate_runtime_rules(
         source_resource = _runtime_resource(source_kubernetes, rule)
         target_resource = _runtime_resource(target_kubernetes, rule)
         required = bool(rule.get("required", True))
-        source_ok = (source_resource is None and not required) or _runtime_rule_passes(source_kubernetes, rule)
-        target_ok = (target_resource is None and not required) or _runtime_rule_passes(target_kubernetes, rule)
-        if source_ok and target_ok:
+        source_value: Any = None
+        target_value: Any = None
+        if rule.get("operator") == "field_compare":
+            source_value = _runtime_rule_value(source_resource, rule)
+            target_value = _runtime_rule_value(target_resource, rule)
+            source_ok = (source_resource is None and not required) or source_value is not None
+            target_ok = (target_resource is None and not required) or target_value is not None
+            values_match = source_ok and target_ok and source_value == target_value
+            if values_match:
+                continue
+        else:
+            source_ok = (source_resource is None and not required) or _runtime_rule_passes(source_kubernetes, rule)
+            target_ok = (target_resource is None and not required) or _runtime_rule_passes(target_kubernetes, rule)
+        if rule.get("operator") != "field_compare" and source_ok and target_ok:
             continue
         finding = _diff_entry(
             str(rule.get("severity", SEVERITY_WARNING)), str(rule.get("kind", "Metadata")),
             str(rule.get("message", rule.get("id", "Runtime contract failed"))),
-            source_val=source_ok, target_val=target_ok, direction="mismatch", difference_type="contract_mismatch",
+            source_val=source_value if rule.get("operator") == "field_compare" else source_ok,
+            target_val=target_value if rule.get("operator") == "field_compare" else target_ok,
+            direction="mismatch", difference_type="contract_mismatch",
             component=component, namespace=namespace, resource_name=str(rule.get("name", "")),
             source_environment=src_env, target_environment=tgt_env, key_path=str(rule.get("id", "runtime_rule")),
             classification_reason="Schema runtime structural contract", compare_mode="exact",
@@ -3101,19 +3287,9 @@ def _compare_single_resource(
                     classification_reason="HPA scaling parameter difference", **ctx,
                 ))
 
-    # PVC comparison
-    if resource_type == "PVC":
-        src_phase = src.get("phase", "")
-        tgt_phase = tgt.get("phase", "")
-        if src_phase and tgt_phase and src_phase != tgt_phase:
-            sev = SEVERITY_CRITICAL if src_phase == "Bound" and tgt_phase != "Bound" else SEVERITY_WARNING
-            diffs.append(_diff_entry(
-                sev, resource_type,
-                f"PVC '{name}' phase differs: source '{src_env}' ({src_phase}), target '{tgt_env}' ({tgt_phase})",
-                source_val=src_phase, target_val=tgt_phase,
-                direction="mismatch", difference_type="value_mismatch",
-                classification_reason="PVC phase difference; critical if target not bound", **ctx,
-            ))
+    # PVC status and binding fields are runtime-generated. Contract comparison
+    # is handled through schema rules for requested storage, class, modes, and
+    # volume wiring only.
 
     # Ingress comparison
     if resource_type == "Ingress" and not (component == "litellm" and name == "litellm"):
@@ -3434,15 +3610,27 @@ def compare_snapshots(
             src_env=src_env, tgt_env=tgt_env,
         ))
 
-    # Pod comparison
+    # Pod comparison. A component schema may ignore generated/ephemeral Pods
+    # with the same resource_rules mechanism used for other resource kinds.
+    source_pods = src_k8s.get("pods", [])
+    target_pods = tgt_k8s.get("pods", [])
+    if resource_rules:
+        source_pods = [
+            pod for pod in source_pods
+            if not _should_ignore_resource("Pod", str(pod.get("name", "")), resource_rules)[0]
+        ]
+        target_pods = [
+            pod for pod in target_pods
+            if not _should_ignore_resource("Pod", str(pod.get("name", "")), resource_rules)[0]
+        ]
     if component == "litellm":
         diffs.extend(_compare_litellm_pods(
-            src_k8s.get("pods", []), tgt_k8s.get("pods", []),
+            source_pods, target_pods,
             src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns,
         ))
     else:
         diffs.extend(_compare_pods(
-            src_k8s.get("pods", []), tgt_k8s.get("pods", []),
+            source_pods, target_pods,
             src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns,
         ))
 
@@ -3577,7 +3765,12 @@ def _apply_schema_to_findings(
     combined schema-vs-environment result matrix.
     """
     settings = schema.get("settings", {})
-    if not settings:
+    runtime_rules = {
+        str(rule.get("id", "")): rule
+        for rule in schema.get("runtime_rules", []) or []
+        if isinstance(rule, dict) and rule.get("id")
+    }
+    if not settings and not runtime_rules:
         return
 
     for f in findings:
@@ -3592,6 +3785,18 @@ def _apply_schema_to_findings(
         if not key:
             continue
         entry = settings.get(key)
+        if entry is None and key in runtime_rules:
+            runtime_entry = runtime_rules[key]
+            f["severity"] = str(runtime_entry.get("severity", SEVERITY_WARNING))
+            f["schema_severity"] = f["severity"]
+            f["schema_required"] = bool(runtime_entry.get("required", True))
+            f["schema_rule_id"] = key
+            f["review_needed"] = False
+            f["schema_notes"] = str(runtime_entry.get("message", "Runtime structural contract"))
+            refs = _normalize_schema_references(runtime_entry)
+            if refs:
+                f["terraform_references"] = refs
+            continue
         if entry is None:
             # No schema entry â€” always fallback to exact mode and surface as warning.
             f["severity"] = SEVERITY_WARNING

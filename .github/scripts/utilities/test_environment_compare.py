@@ -4804,13 +4804,14 @@ class TestCollectorRedisResourceShape:
         assert len(result) == 1
         ss = result[0]
         assert ss["service_name"] == "redis-headless"
-        assert ss["container_specs"] == [{
-            "name": "redis",
-            "ports": [{"container_port": 6379, "protocol": "TCP"}],
-            "resources": {"requests": {"cpu": "100m"}, "limits": {"cpu": "200m"}},
-            "readiness_probe": {"exec": {"command": ["redis-cli", "ping"]}},
-            "liveness_probe": {"exec": {"command": ["redis-cli", "ping"]}},
-        }]
+        container = ss["container_specs"][0]
+        assert container["name"] == "redis"
+        assert container["ports"] == [{"name": "", "container_port": 6379, "protocol": "TCP"}]
+        assert container["resources"] == {"requests": {"cpu": "100m"}, "limits": {"cpu": "200m"}}
+        assert container["readiness_probe"] == {"exec": {"command": ["redis-cli", "ping"]}}
+        assert container["liveness_probe"] == {"exec": {"command": ["redis-cli", "ping"]}}
+        assert container["env"] == []
+        assert container["config_map_refs"] == []
 
     def test_collect_pvcs_includes_volume_mode(self):
         mock_data = {"items": [{
