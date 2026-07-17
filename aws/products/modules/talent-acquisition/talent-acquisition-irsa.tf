@@ -120,7 +120,7 @@ data "aws_iam_policy_document" "talent_acquisition_access" {
     effect = "Allow"
     actions = [
       "s3:GetObject",
-      "s3:PutObject"
+      "s3:PutObject",
       "s3:DeleteObject"
     ]
     resources = [
