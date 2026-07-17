@@ -121,20 +121,10 @@ data "aws_iam_policy_document" "talent_acquisition_access" {
     actions = [
       "s3:GetObject",
       "s3:PutObject"
-    ]
-    resources = [
-      "${aws_s3_bucket.talent_acquisition.arn}/*"
-    ]
-  }
-
-  statement {
-    sid    = "S3AttachmentsDelete"
-    effect = "Allow"
-    actions = [
       "s3:DeleteObject"
     ]
     resources = [
-      "${aws_s3_bucket.talent_acquisition.arn}/attachments/*"
+      "${aws_s3_bucket.talent_acquisition.arn}/*"
     ]
   }
 
