@@ -35,12 +35,13 @@ variable "account_type" {
     - oracle:      Oracle-specific account, deploys to the 'oracle' environment
     - pega:        Pega-specific account, deploys to the 'pega' environment
     - myisp:       MyISP-specific account, deploys to the 'myisp' environment
+    - banking:     Banking-specific account, deploys to the 'banking' environment
   EOT
   type        = string
 
   validation {
-    condition     = contains(["production", "staging", "engineering", "sandbox", "adobe", "adgp", "sap", "oracle", "pega", "myisp"], var.account_type)
-    error_message = "Account type must be one of: production, staging, engineering, sandbox, adobe, adgp, sap, oracle, pega, myisp."
+    condition     = contains(["production", "staging", "engineering", "sandbox", "adobe", "adgp", "sap", "oracle", "pega", "myisp", "banking"], var.account_type)
+    error_message = "Account type must be one of: production, staging, engineering, sandbox, adobe, adgp, sap, oracle, pega, myisp, banking."
   }
 }
 
