@@ -22,7 +22,7 @@ data "keycloak_role" "broker_read_token" {
 
 # authorized_idp role lookup (temporary)
 data "keycloak_role" "authorized_idp" {
-  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  count    = var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -90,12 +90,13 @@ resource "keycloak_group" "integration_hub_admin" {
 resource "keycloak_group_roles" "integration_hub_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.integration_hub_admin.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.integration_hub_admin.id,
     keycloak_role.integration_hub_manager.id,
     keycloak_role.integration_hub_backend_manager.id,
     data.keycloak_role.broker_read_token.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_role" "integration_hub_executor" {
@@ -112,12 +113,13 @@ resource "keycloak_group" "integration_hub_executor" {
 resource "keycloak_group_roles" "integration_hub_executor" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.integration_hub_executor.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.integration_hub_executor.id,
     keycloak_role.integration_hub_viewer.id,
     keycloak_role.integration_hub_backend_viewer.id,
     data.keycloak_role.broker_read_token.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "integration_hub_admin" {
