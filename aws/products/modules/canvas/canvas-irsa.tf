@@ -149,9 +149,9 @@ data "aws_iam_policy_document" "canvas_agent_creation" {
   }
 
   statement {
-    sid    = "BedrockCreateServiceLinkedRole"
-    effect = "Allow"
-    actions = ["iam:CreateServiceLinkedRole"]
+    sid       = "BedrockCreateServiceLinkedRole"
+    effect    = "Allow"
+    actions   = ["iam:CreateServiceLinkedRole"]
     resources = ["*"]
     condition {
       test     = "StringEquals"
@@ -161,9 +161,9 @@ data "aws_iam_policy_document" "canvas_agent_creation" {
   }
 
   statement {
-    sid    = "BedrockPassRole"
-    effect = "Allow"
-    actions = ["iam:PassRole"]
+    sid       = "BedrockPassRole"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
     resources = ["*"]
     condition {
       test     = "StringEquals"
@@ -277,7 +277,7 @@ data "aws_iam_policy_document" "canvas_agent_deployment" {
       "ecr:ListImages",
       "codebuild:StartBuild",
       "codebuild:BatchGetBuilds"
-   ]
+    ]
     resources = ["*"]
   }
 

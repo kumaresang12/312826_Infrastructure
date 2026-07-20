@@ -9,16 +9,29 @@
 # Local Values
 # =============================================================================
 
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Control Tower external URL
   control_tower_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.control_tower_path}" : ""
   # Control Tower Keycloak role/group names
-  control_tower_admin_role    = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_admin"
-  control_tower_admin_group   = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_admin"
-  control_tower_executor_role = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_executor"
+  control_tower_admin_role     = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_admin"
+  control_tower_admin_group    = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_admin"
+  control_tower_executor_role  = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_executor"
   control_tower_executor_group = "${var.keycloak_name_prefix}-control_tower-${var.keycloak_name_env_code}-ct_executor"
+
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  control_tower_admin_new_group    = "control_tower-ct_admin"
+  control_tower_executor_new_group = "control_tower-ct_executor"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
@@ -46,7 +59,7 @@ resource "keycloak_group_roles" "control_tower_admin" {
   role_ids = [
     keycloak_role.control_tower_admin.id,
     keycloak_role.control_tower_manager.id,
-    keycloak_role.control_tower_backend_manager.id
+    keycloak_role.control_tower_backend_manager.id,
   ]
 }
 
@@ -67,7 +80,7 @@ resource "keycloak_group_roles" "control_tower_executor" {
   role_ids = [
     keycloak_role.control_tower_executor.id,
     keycloak_role.control_tower_viewer.id,
-    keycloak_role.control_tower_backend_viewer.id
+    keycloak_role.control_tower_backend_viewer.id,
   ]
 }
 
@@ -116,6 +129,44 @@ resource "keycloak_custom_identity_provider_mapper" "control_tower_executor" {
 
   depends_on = [
     keycloak_group.control_tower_executor
+  ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "control_tower_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.control_tower_admin_new_group
+}
+
+resource "keycloak_group_roles" "control_tower_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.control_tower_admin_new[0].id
+  role_ids = [
+    keycloak_role.control_tower_manager.id,
+    keycloak_role.control_tower_backend_manager.id,
+  ]
+}
+
+resource "keycloak_group" "control_tower_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.control_tower_executor_new_group
+}
+
+resource "keycloak_group_roles" "control_tower_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.control_tower_executor_new[0].id
+  role_ids = [
+    keycloak_role.control_tower_viewer.id,
+    keycloak_role.control_tower_backend_viewer.id,
   ]
 }
 
@@ -308,11 +359,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "control_tower_region
   client_id = keycloak_openid_client.control_tower.id
   name      = "region"
 
-  claim_name       = "region"
+  claim_name = "region"
 
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -325,11 +376,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "control_tower_backen
   client_id = keycloak_openid_client.control_tower_backend.id
   name      = "region"
 
-  claim_name       = "region"
-  
+  claim_name = "region"
+
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true

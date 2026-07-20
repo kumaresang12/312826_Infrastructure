@@ -589,6 +589,7 @@ litellm_mcp_secrets = {
   PINKFISH_SERVER          = { secret_name = "riai/dev/pinkfish", secret_key = "server" }
   PINKFISH_SALESFORCE_PCID = { secret_name = "riai/dev/pinkfish", secret_key = "salesforce_pcid" }
   PINKFISH_EXCEL_PCID      = { secret_name = "riai/dev/pinkfish", secret_key = "excel_pcid" }
+  PARALLEL_AI_SEARCH_KEY   = { secret_name = "riai/dev/parallel.ai/search", secret_key = "api_key" }
 }
 
 litellm_mcp_servers = {
@@ -719,6 +720,14 @@ litellm_mcp_servers = {
       "allow_all_keys" = true
     }
     description = "Pinkfish Sidekick MCP server"
+  },
+  parallel_ai_search = {
+    alias          = "parallel_ai_search"
+    transport      = "http"
+    url            = "https://search.parallel.ai/mcp"
+    auth_type      = "bearer_token"
+    auth_value     = "os.environ/PARALLEL_AI_SEARCH_KEY"
+    description = "Parallel.ai Search MCP server"
   }
 }
 
