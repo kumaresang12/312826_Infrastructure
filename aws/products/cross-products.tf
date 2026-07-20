@@ -157,6 +157,24 @@ data "keycloak_role" "authorized_idp" {
 }
 
 # -----------------------------------------------------------------------------
+# SecGov role lookups (defined in secgov module — separate Terraform root)
+# Looked up via data sources to avoid cross-module resource references.
+# -----------------------------------------------------------------------------
+
+data "keycloak_openid_client" "secgov_backend_core" {
+  count     = var.enable_secgov ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "workspace_admin" {
+  count     = var.enable_secgov ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core[0].id
+  name      = "workspace-admin"
+}
+
+# -----------------------------------------------------------------------------
 # riai-default-group: permissive role assignments (RIAI-8278)
 # -----------------------------------------------------------------------------
 # The riai-default-group is created in the keycloak module and mapped from the
@@ -182,6 +200,9 @@ resource "keycloak_group_roles" "riai_default_group_roles" {
   group_id = data.keycloak_group.riai_default_group.id
 
   role_ids = compact([
+    # --- SecGov Platform Roles ---
+    var.enable_secgov ? data.keycloak_role.workspace_admin[0].id : null,
+
     # --- Canvas ---
     var.enable_canvas ? module.canvas[0].canvas_web_manager_role_id : null,
     var.enable_canvas ? module.canvas[0].canvas_web_viewer_role_id : null,
