@@ -155,6 +155,7 @@ resource "keycloak_generic_role_mapper" "control_plane_backend_canvas_backend_ma
   role_id   = module.canvas[0].canvas_backend_manager_role_id
 }
 
+
 resource "keycloak_generic_role_mapper" "control_plane_backend_canvas_backend_viewer" {
   count     = var.enable_canvas && var.enable_control_plane ? 1 : 0
   realm_id  = local.keycloak_realm_name
