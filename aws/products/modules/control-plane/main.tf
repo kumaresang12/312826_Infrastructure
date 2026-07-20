@@ -21,9 +21,9 @@ locals {
   control_plane_backend_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.control_plane_backend_path}" : ""
 
   # Control Plane Keycloak role/group names
-  control_plane_admin_role    = "${var.keycloak_name_prefix}-control_plane-${var.keycloak_name_env_code}-cp_admin"
-  control_plane_admin_group   = "${var.keycloak_name_prefix}-control_plane-${var.keycloak_name_env_code}-cp_admin"
-  control_plane_operator_role = "${var.keycloak_name_prefix}-control_plane-${var.keycloak_name_env_code}-cp_operator"
+  control_plane_admin_role     = "${var.keycloak_name_prefix}-control_plane-${var.keycloak_name_env_code}-cp_admin"
+  control_plane_admin_group    = "${var.keycloak_name_prefix}-control_plane-${var.keycloak_name_env_code}-cp_admin"
+  control_plane_operator_role  = "${var.keycloak_name_prefix}-control_plane-${var.keycloak_name_env_code}-cp_operator"
   control_plane_operator_group = "${var.keycloak_name_prefix}-control_plane-${var.keycloak_name_env_code}-cp_operator"
 
   # New group names for RIAI-9167 (granular env access, no realm role)

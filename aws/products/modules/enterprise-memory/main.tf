@@ -294,7 +294,7 @@ resource "keycloak_openid_client" "enterprise_memory_backend" {
   valid_redirect_uris = [
     "http://localhost:3000/auth/callback"
   ]
-  web_origins         = []
+  web_origins = []
 }
 
 # =============================================================================
@@ -358,11 +358,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "enterprise_memory_re
   client_id = keycloak_openid_client.enterprise_memory.id
   name      = "region"
 
-  claim_name       = "region"
+  claim_name = "region"
 
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -375,11 +375,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "enterprise_memory_ba
   client_id = keycloak_openid_client.enterprise_memory_backend.id
   name      = "region"
 
-  claim_name       = "region"
-  
+  claim_name = "region"
+
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true

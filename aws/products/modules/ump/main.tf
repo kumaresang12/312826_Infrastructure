@@ -8,7 +8,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 6.26"  # Previous: ~> 5.0 (upgraded for aws_neptunegraph_graph support)
+      version = "~> 6.26" # Previous: ~> 5.0 (upgraded for aws_neptunegraph_graph support)
     }
     keycloak = {
       source  = "keycloak/keycloak"
@@ -43,9 +43,9 @@ locals {
   # UMP external URL
   ump_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.ump_path}" : ""
   # UMP Keycloak role/group names
-  ump_admin_role    = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_admin"
-  ump_admin_group   = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-platform_admin"
-  ump_executor_role = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
+  ump_admin_role     = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_admin"
+  ump_admin_group    = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-platform_admin"
+  ump_executor_role  = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
   ump_executor_group = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-marketeer"
 
   # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
@@ -385,11 +385,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "ump_region" {
   client_id = keycloak_openid_client.ump.id
   name      = "region"
 
-  claim_name       = "region"
+  claim_name = "region"
 
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -402,11 +402,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "ump_backend_region" 
   client_id = keycloak_openid_client.ump_backend.id
   name      = "region"
 
-  claim_name       = "region"
-  
+  claim_name = "region"
+
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true

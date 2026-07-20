@@ -95,3 +95,67 @@ output "ssm_keycloak_url_path" {
   description = "SSM parameter path for Control Plane Keycloak URL"
   value       = aws_ssm_parameter.control_plane_keycloak_url.name
 }
+
+# =============================================================================
+# Control Plane Module Aurora Database Outputs
+# =============================================================================
+
+output "controlplane_db_namespace" {
+  description = "Kubernetes namespace where Control Plane DB is deployed"
+  value       = kubernetes_namespace.controlplane_db.metadata[0].name
+}
+
+output "ssm_controlplane_db_user_paths" {
+  description = "SSM parameter paths for Control Plane database usernames (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.controlplane_db_user : k => v.name }
+}
+
+output "ssm_controlplane_db_password_paths" {
+  description = "SSM parameter paths for Control Plane database passwords (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.controlplane_db_password : k => v.name }
+  sensitive   = true
+}
+
+output "ssm_controlplane_db_name_paths" {
+  description = "SSM parameter paths for Control Plane database names (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.controlplane_db_name : k => v.name }
+}
+
+output "controlplane_database_names" {
+  description = "Control Plane database names by logical key"
+  value       = { for k, v in local.controlplane_databases_resolved : k => v.database_name }
+  sensitive   = true
+}
+
+output "controlplane_database_host" {
+  description = "Control Plane database host (Aurora endpoint)"
+  value       = var.aurora_endpoint
+  sensitive   = true
+}
+
+output "controlplane_database_port" {
+  description = "Control Plane database port"
+  value       = var.postgresql_port
+  sensitive   = true
+}
+
+output "controlplane_database_users" {
+  description = "Control Plane database usernames by logical key"
+  value       = { for k, v in local.controlplane_databases_resolved : k => v.db_user }
+  sensitive   = true
+}
+
+output "controlplane_database_passwords" {
+  description = "Control Plane database passwords by logical key"
+  value       = { for k, v in local.controlplane_databases_resolved : k => v.db_password }
+  sensitive   = true
+}
+
+output "controlplane_database_urls" {
+  description = "Control Plane database connection URLs by logical key"
+  value = {
+    for k, v in local.controlplane_databases_resolved :
+    k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
+  }
+  sensitive = true
+}
