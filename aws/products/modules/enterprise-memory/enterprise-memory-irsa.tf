@@ -20,7 +20,7 @@
 # =============================================================================
 
 # -----------------------------------------------------------------------------
-# SSM Parameters for OIDC (only when IRSA is enabled)
+# SSM Parameters for OIDC
 # -----------------------------------------------------------------------------
 data "aws_ssm_parameter" "cognee_eks_oidc_provider_arn" {
   name = "${local.ssm_prefix}/eks/oidc_provider_arn"
@@ -29,11 +29,6 @@ data "aws_ssm_parameter" "cognee_eks_oidc_provider_arn" {
 data "aws_ssm_parameter" "cognee_eks_oidc_provider_url" {
   name = "${local.ssm_prefix}/eks/oidc_provider_url"
 }
-
-# -----------------------------------------------------------------------------
-# Current AWS context (account ID)
-# -----------------------------------------------------------------------------
-data "aws_caller_identity" "cognee_current" {}
 
 # -----------------------------------------------------------------------------
 # IRSA Locals
@@ -102,7 +97,7 @@ data "aws_iam_policy_document" "cognee_neptune_analytics_access" {
       "neptune-graph:GetGraph",
       "neptune-graph:GetQueryStatus",
     ]
-    resources = ["arn:aws:neptune-graph:${var.aws_region}:*:graph/*"]
+    resources = [aws_neptunegraph_graph.enterprise_memory.arn]
   }
 
   statement {

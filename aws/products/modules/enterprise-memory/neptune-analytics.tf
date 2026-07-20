@@ -59,7 +59,7 @@ resource "aws_ssm_parameter" "neptune_graph_id" {
   name        = "${local.ssm_prefix}/enterprise_memory/neptune/graph_id"
   type        = "String"
   value       = aws_neptunegraph_graph.enterprise_memory.id
-  description = "Neptune Analytics Graph ID for Enterprise Memory (used as GRAPH_DATABASE_URL)"
+  description = "Neptune Analytics Graph ID for Enterprise Memory"
 
   tags = merge(local.module_tags, {
     Name = "${var.environment_name}-enterprise-memory-neptune-graph-id"
