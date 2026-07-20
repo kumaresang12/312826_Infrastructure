@@ -65,7 +65,6 @@ import ssl
 import sys
 from datetime import datetime, timezone
 from dataclasses import dataclass
-from collections import Counter
 from pathlib import Path
 from typing import Optional
 
@@ -139,22 +138,27 @@ class AlbConfig:
     expected_cert_arn: str = ""  # optional expected ACM cert ARN
 
 
-@dataclass(frozen=True)
-class RouteContract:
-    """Expected listener-rule contract on the main ALB for one component."""
-    name: str
-    path_patterns: tuple[str, ...] = ()
-    host_patterns: tuple[str, ...] = ()
-
-
-MAIN_ALB_ROUTE_CONTRACTS: tuple[RouteContract, ...] = (
-    RouteContract(name="keycloak", path_patterns=("/keycloak", "/keycloak/*")),
-    RouteContract(name="temporal", path_patterns=("/temporal", "/temporal/*")),
-    RouteContract(name="litellm", path_patterns=("/litellm", "/litellm/*")),
-    RouteContract(name="minio-console", path_patterns=("/minio-console", "/minio-console/*")),
-    # /minio API path is optionally exposed via path-based rules in some modes.
-    RouteContract(name="minio-api-path", path_patterns=("/minio", "/minio/*")),
-)
+def _main_alb_route_expectations(subdomain: str, domain: str) -> dict[str, list[dict[str, set[str]]]]:
+    """Return main-ALB route contracts. Each route may have alternative match variants."""
+    return {
+        "keycloak": [
+            {"paths": {"/keycloak", "/keycloak/*"}, "hosts": set()},
+        ],
+        "temporal": [
+            {"paths": {"/temporal", "/temporal/*"}, "hosts": set()},
+        ],
+        "litellm": [
+            {"paths": {"/litellm", "/litellm/*"}, "hosts": set()},
+        ],
+        "minio-console": [
+            {"paths": {"/minio-console", "/minio-console/*"}, "hosts": set()},
+        ],
+        # MinIO API can be path-based or host-based depending on deployment mode.
+        "minio-api": [
+            {"paths": {"/minio", "/minio/*"}, "hosts": set()},
+            {"paths": set(), "hosts": {f"{subdomain}-minio.{domain}"}},
+        ],
+    }
 
 
 
@@ -951,21 +955,25 @@ def t17_main_alb_route_contracts(
     run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> dict[str, list[dict]]:
-    """T17: Ensure main ALB contains expected component route contracts."""
-    check_name = "T17 Route: Main ALB includes expected component route contracts"
+    """T17: Ensure main ALB contains expected component route contracts (one row per route)."""
     tc = test_case or cfg.label
-    check = f"{tc} [{check_name}]" if tc else check_name
+    route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
 
     if cfg.label != "Main ALB":
-        run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
+        for route_name in route_expectations:
+            check_name = f"T17 Route({route_name}): Main ALB contract present"
+            check = f"{tc} [{check_name}]" if tc else check_name
+            run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
         return {}
 
     if not rules:
-        run_results.add_skipped(check, "Skipped — listener rules unavailable (T12 failed)", test_case=None)
+        for route_name in route_expectations:
+            check_name = f"T17 Route({route_name}): Main ALB contract present"
+            check = f"{tc} [{check_name}]" if tc else check_name
+            run_results.add_skipped(check, "Skipped — listener rules unavailable (T12 failed)", test_case=None)
         return {}
 
     matched_by_contract: dict[str, list[dict]] = {}
-    missing_contracts: list[str] = []
     observed_paths: set[str] = set()
     observed_hosts: set[str] = set()
 
@@ -974,46 +982,41 @@ def t17_main_alb_route_contracts(
         observed_paths.update(_rule_path_values(rule))
         observed_hosts.update(_rule_host_values(rule))
 
-    for contract in MAIN_ALB_ROUTE_CONTRACTS:
-        expected_paths = set(contract.path_patterns)
-        expected_hosts = set(contract.host_patterns)
-
+    for route_name, variants in route_expectations.items():
+        check_name = f"T17 Route({route_name}): Main ALB contract present"
+        check = f"{tc} [{check_name}]" if tc else check_name
         matched_rules: list[dict] = []
         for rule in non_default_rules:
             paths = _rule_path_values(rule)
             hosts = _rule_host_values(rule)
 
-            paths_ok = (not expected_paths) or expected_paths.issubset(paths)
-            hosts_ok = (not expected_hosts) or expected_hosts.issubset(hosts)
-            if paths_ok and hosts_ok:
-                matched_rules.append(rule)
+            for variant in variants:
+                expected_paths = variant["paths"]
+                expected_hosts = variant["hosts"]
+                paths_ok = (not expected_paths) or expected_paths.issubset(paths)
+                hosts_ok = (not expected_hosts) or expected_hosts.issubset(hosts)
+                if paths_ok and hosts_ok:
+                    matched_rules.append(rule)
+                    break
 
         if matched_rules:
-            matched_by_contract[contract.name] = matched_rules
+            matched_by_contract[route_name] = matched_rules
+            run_results.add_passed(
+                check,
+                f"Found {len(matched_rules)} matching listener rule(s).",
+                test_case=None,
+            )
         else:
-            missing_contracts.append(contract.name)
+            run_results.add_failed(
+                check,
+                (
+                    f"No matching listener rule found. "
+                    f"Observed path patterns: {sorted(observed_paths)}. "
+                    f"Observed host patterns: {sorted(observed_hosts)}"
+                ),
+                test_case=None,
+            )
 
-    if not missing_contracts:
-        matched_summary = ", ".join(
-            f"{name}:{len(matched_by_contract.get(name, []))}"
-            for name in [c.name for c in MAIN_ALB_ROUTE_CONTRACTS]
-        )
-        run_results.add_passed(
-            check,
-            f"All contracts matched. Rule matches per contract => {matched_summary}",
-            test_case=None,
-        )
-        return matched_by_contract
-
-    run_results.add_failed(
-        check,
-        (
-            f"Missing contracts: {missing_contracts}. "
-            f"Observed path patterns: {sorted(observed_paths)}. "
-            f"Observed host patterns: {sorted(observed_hosts)}"
-        ),
-        test_case=None,
-    )
     return matched_by_contract
 
 
@@ -1025,68 +1028,68 @@ def t18_main_alb_route_target_health(
     run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
-    """T18: Ensure all matched main-ALB route contracts have healthy targets."""
-    check_name = "T18 Route: Main ALB route target groups have healthy targets"
+    """T18: Ensure matched main-ALB route contracts have healthy targets (one row per route)."""
     tc = test_case or cfg.label
-    check = f"{tc} [{check_name}]" if tc else check_name
+    route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
 
     if cfg.label != "Main ALB":
-        run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
+        for route_name in route_expectations:
+            check_name = f"T18 Route({route_name}): Target group has healthy targets"
+            check = f"{tc} [{check_name}]" if tc else check_name
+            run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
         return
 
-    if not route_rules:
-        run_results.add_skipped(check, "Skipped — route contracts not satisfied (T17 failed)", test_case=None)
-        return
+    for route_name in route_expectations:
+        check_name = f"T18 Route({route_name}): Target group has healthy targets"
+        check = f"{tc} [{check_name}]" if tc else check_name
 
-    route_state_counts: dict[str, Counter] = {}
-    route_healthy_counts: dict[str, int] = {}
-    route_target_groups: dict[str, set[str]] = {}
-    try:
-        for route_name, matched_rules in route_rules.items():
-            tg_arns: set[str] = set()
-            for rule in matched_rules:
-                for action in rule.get("Actions", []) or []:
-                    if str(action.get("Type", "")).lower() == "forward":
-                        tg_arns.update(_extract_forward_target_group_arns(action))
+        matched_rules = route_rules.get(route_name, [])
+        if not matched_rules:
+            run_results.add_skipped(check, "Skipped — route contract not satisfied (T17 failed)", test_case=None)
+            continue
 
-            route_target_groups[route_name] = tg_arns
-            counts = Counter()
-            healthy = 0
-            for tg_arn in sorted(tg_arns):
+        tg_arns: set[str] = set()
+        for rule in matched_rules:
+            for action in rule.get("Actions", []) or []:
+                if str(action.get("Type", "")).lower() == "forward":
+                    tg_arns.update(_extract_forward_target_group_arns(action))
+
+        if not tg_arns:
+            run_results.add_failed(check, "No forward target groups found for this route.", test_case=None)
+            continue
+
+        state_counts: dict[str, int] = {}
+        total_healthy = 0
+        route_api_error: str = ""
+        for tg_arn in sorted(tg_arns):
+            try:
                 health_descriptions = elb.describe_target_health(TargetGroupArn=tg_arn).get("TargetHealthDescriptions", [])
-                for item in health_descriptions:
-                    state = str((item.get("TargetHealth") or {}).get("State", "unknown"))
-                    counts[state] += 1
-                    if state == "healthy":
-                        healthy += 1
+            except ClientError as e:
+                route_api_error = str(e)
+                break
 
-            route_state_counts[route_name] = counts
-            route_healthy_counts[route_name] = healthy
-    except ClientError as e:
-        run_results.add_failed(check, f"Failed to describe target health: {e}", test_case=None)
-        return
+            for item in health_descriptions:
+                state = str((item.get("TargetHealth") or {}).get("State", "unknown"))
+                state_counts[state] = state_counts.get(state, 0) + 1
+                if state == "healthy":
+                    total_healthy += 1
 
-    issues: list[str] = []
-    details: list[str] = []
-    for route_name in [c.name for c in MAIN_ALB_ROUTE_CONTRACTS if c.name in route_rules]:
-        tg_count = len(route_target_groups.get(route_name, set()))
-        healthy = route_healthy_counts.get(route_name, 0)
-        states = dict(route_state_counts.get(route_name, Counter()))
-        details.append(f"{route_name}: healthy={healthy}, target_groups={tg_count}, states={states}")
+        if route_api_error:
+            run_results.add_failed(check, f"Failed to describe target health: {route_api_error}", test_case=None)
+            continue
 
-        if tg_count == 0:
-            issues.append(f"{route_name} has no forward target groups")
-        elif healthy == 0:
-            issues.append(f"{route_name} has zero healthy targets")
-
-    if issues:
-        run_results.add_failed(check, f"{'; '.join(issues)}. Details => {' | '.join(details)}", test_case=None)
-    else:
-        run_results.add_passed(
-            check,
-            f"All matched route contracts have healthy targets. Details => {' | '.join(details)}",
-            test_case=None,
-        )
+        if total_healthy > 0:
+            run_results.add_passed(
+                check,
+                f"Healthy targets: {total_healthy}. Target groups: {len(tg_arns)}. States: {state_counts}",
+                test_case=None,
+            )
+        else:
+            run_results.add_failed(
+                check,
+                f"No healthy targets found. Target groups: {len(tg_arns)}. States: {state_counts}",
+                test_case=None,
+            )
 
 
 # ---------------------------------------------------------------------------
