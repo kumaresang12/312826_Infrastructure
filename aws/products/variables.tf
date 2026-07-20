@@ -653,16 +653,6 @@ variable "talent_acquisition_databases" {
     condition     = alltrue([for db in values(var.talent_acquisition_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
     error_message = "talent_acquisition_databases db_password values must not contain single quotes."
   }
-
-  validation {
-    condition = alltrue([
-      for db in values(var.integrationhub_databases) :
-      !try(db.url_safe_password, false) ||
-      try(db.db_password, "") == "" ||
-      can(regex("^[A-Za-z0-9_-]+$", db.db_password))
-    ])
-    error_message = "integrationhub_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
-  }
 }
 
 variable "tools_databases" {
