@@ -11,6 +11,7 @@
 
 # authorized_idp role lookup (temporary)
 data "keycloak_role" "authorized_idp" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -136,13 +137,13 @@ resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_executor"
 # =============================================================================
 
 resource "keycloak_group" "enterprise_memory_admin_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.enterprise_memory_admin_new_group
 }
 
 resource "keycloak_group_roles" "enterprise_memory_admin_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.enterprise_memory_admin_new[0].id
   role_ids = [
@@ -152,13 +153,13 @@ resource "keycloak_group_roles" "enterprise_memory_admin_new" {
 }
 
 resource "keycloak_group" "enterprise_memory_executor_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.enterprise_memory_executor_new_group
 }
 
 resource "keycloak_group_roles" "enterprise_memory_executor_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.enterprise_memory_executor_new[0].id
   role_ids = [

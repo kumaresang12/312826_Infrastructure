@@ -152,6 +152,7 @@ resource "keycloak_generic_role_mapper" "ump_backend_canvas_backend_viewer" {
 # -----------------------------------------------------------------------------
 
 data "keycloak_role" "authorized_idp" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = local.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -172,14 +173,15 @@ data "keycloak_role" "authorized_idp" {
 # -----------------------------------------------------------------------------
 
 data "keycloak_group" "riai_default_group" {
+  count    = var.enable_granular_env_access ? 1 : 0
   realm_id = local.keycloak_realm_name
   name     = "riai-default-group"
 }
 
 resource "keycloak_group_roles" "riai_default_group_roles" {
-  count    = var.keycloak_default_group_mode == "permissive" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "permissive" && var.enable_granular_env_access ? 1 : 0
   realm_id = local.keycloak_realm_name
-  group_id = data.keycloak_group.riai_default_group.id
+  group_id = data.keycloak_group.riai_default_group[0].id
 
   role_ids = compact([
     # --- Canvas ---
