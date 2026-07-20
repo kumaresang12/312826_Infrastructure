@@ -26,9 +26,9 @@ For each ALB the following tests are executed:
   T14 Route: Non-default listener rules include non-empty conditions
   T15 Route: Listener rule actions are well-formed and forward target groups exist
   T16 Route: Broad path rule precedence does not shadow specific routes (heuristic)
-    T17 Route: Main ALB contract present (per route)
-    T18 Route: Main ALB target groups have healthy targets (per route)
-    T19 Route: Main ALB lightweight HTTP behavior probe (per route)
+  T17 Route: Main ALB contract present (per route)
+  T18 Route: Main ALB target groups have healthy targets (per route)
+  T19 Route: Main ALB lightweight HTTP behavior probe (per route)
 
 Environment variables (read via SanityBase):
   ENVIRONMENT_NAME   — env name         (e.g. adobe, demo02)
@@ -115,11 +115,11 @@ def _bool_env(name: str, default: bool) -> bool:
     return default
 
 
-ALB_CERT_EXPIRY_WARN_DAYS = _int_env("ALB_CERT_EXPIRY_WARN_DAYS", 30)
-ALB_CERT_EXPIRY_FAIL_DAYS = _int_env("ALB_CERT_EXPIRY_FAIL_DAYS", 7)
-ALB_ROUTE_HTTP_PROBE_ENABLED = _bool_env("ALB_ROUTE_HTTP_PROBE_ENABLED", True)
-ALB_ROUTE_HTTP_STRICT_TLS = _bool_env("ALB_ROUTE_HTTP_STRICT_TLS", True)
-ALB_ROUTE_HTTP_TIMEOUT_SECONDS = max(1, _int_env("ALB_ROUTE_HTTP_TIMEOUT_SECONDS", 8))
+ALB_CERT_EXPIRY_WARN_DAYS = _int_env("ALB_CERT_EXPIRY_WARN_DAYS", 30) # Default: 30 days before expiry is a warning
+ALB_CERT_EXPIRY_FAIL_DAYS = _int_env("ALB_CERT_EXPIRY_FAIL_DAYS", 7) # Default: 7 days before expiry is a failure
+ALB_ROUTE_HTTP_PROBE_ENABLED = _bool_env("ALB_ROUTE_HTTP_PROBE_ENABLED", True) # Default: enable T19 route probes
+ALB_ROUTE_HTTP_STRICT_TLS = _bool_env("ALB_ROUTE_HTTP_STRICT_TLS", True) # Default: verify TLS for T19 route probes
+ALB_ROUTE_HTTP_TIMEOUT_SECONDS = max(1, _int_env("ALB_ROUTE_HTTP_TIMEOUT_SECONDS", 5)) # Default: 5s timeout for T19 route probes
 
 # ---------------------------------------------------------------------------
 # ALB-specific config (env vars not covered by SanityBase)
