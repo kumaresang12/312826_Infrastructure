@@ -374,6 +374,13 @@ resource "keycloak_role" "integration_hub_backend_viewer" {
   description = "Viewer role for Integration Hub Backend application"
 }
 
+resource "keycloak_role" "integration_hub_opa_manager" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.integration_hub_backend.id
+  name        = "hub-opa-manager"
+  description = "OPA Manager role for Integration Hub Backend application"
+}
+
 # =============================================================================
 # Role Mappers - Add Integration Hub Backend roles to Integration Hub Web client scope
 # =============================================================================

@@ -279,6 +279,13 @@ resource "keycloak_role" "canvas_backend_viewer" {
   description = "Viewer role for Canvas Backend application"
 }
 
+resource "keycloak_role" "canvas_opa_manager" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.canvas_backend.id
+  name        = "canvas-opa-manager"
+  description = "OPA Manager role for Canvas Backend application"
+}
+
 # =============================================================================
 # Role Mappers - Add Canvas Backend roles to Canvas Web client scope
 # =============================================================================
