@@ -20,6 +20,7 @@ locals {
   # Aurora PostgreSQL
   aurora_cluster_name              = "${var.environment_name}-${lower(var.client_id)}-sql"
   aurora_instance_name             = "${local.aurora_cluster_name}-01"
+  aurora_reader_instance_name      = "${local.aurora_cluster_name}-02"
   aurora_db_subnet_group_name      = "${var.environment_name}-${lower(var.client_id)}-sql-sng"
   aurora_final_snapshot_id         = "${var.environment_name}-${lower(var.client_id)}-sql-final"
   aurora_cluster_parameter_group   = "${var.environment_name}-${lower(var.client_id)}-sql-aurora-postgresql-cpg"

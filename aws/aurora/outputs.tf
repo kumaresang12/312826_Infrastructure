@@ -111,6 +111,30 @@ output "instance_class" {
 }
 
 # =============================================================================
+# Aurora Reader Instance Outputs
+# =============================================================================
+
+output "reader_instance_id" {
+  description = "The Aurora reader instance identifier"
+  value       = var.create_reader_instance ? aws_rds_cluster_instance.aurora_reader[0].id : null
+}
+
+output "reader_instance_identifier" {
+  description = "The Aurora reader instance identifier"
+  value       = var.create_reader_instance ? aws_rds_cluster_instance.aurora_reader[0].identifier : null
+}
+
+output "reader_instance_endpoint" {
+  description = "The Aurora reader instance endpoint"
+  value       = var.create_reader_instance ? aws_rds_cluster_instance.aurora_reader[0].endpoint : null
+}
+
+output "reader_instance_arn" {
+  description = "The Aurora reader instance ARN"
+  value       = var.create_reader_instance ? aws_rds_cluster_instance.aurora_reader[0].arn : null
+}
+
+# =============================================================================
 # DB Subnet Group Outputs
 # =============================================================================
 

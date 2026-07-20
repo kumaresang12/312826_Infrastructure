@@ -226,3 +226,40 @@ resource "aws_rds_cluster_instance" "aurora_writer" {
     aws_iam_role_policy_attachment.rds_enhanced_monitoring
   ]
 }
+
+# =============================================================================
+# Aurora PostgreSQL Instance (Reader Replica)
+# =============================================================================
+# Provides HA failover capability: if the writer fails, Aurora automatically
+# promotes this reader to writer (~30s failover vs minutes without a reader).
+# Also serves read traffic via the cluster reader endpoint.
+# =============================================================================
+resource "aws_rds_cluster_instance" "aurora_reader" {
+  count = var.create_reader_instance ? 1 : 0
+
+  cluster_identifier              = aws_rds_cluster.aurora.id
+  identifier                     = local.aurora_reader_instance_name
+  instance_class                 = var.use_serverless_v2 ? "db.serverless" : var.instance_class
+  engine                         = aws_rds_cluster.aurora.engine
+  engine_version                 = aws_rds_cluster.aurora.engine_version
+  promotion_tier                 = 1
+
+  # Performance and Monitoring
+  monitoring_interval            = var.monitoring_interval
+  monitoring_role_arn           = var.monitoring_interval > 0 ? (var.monitoring_role_arn != null ? var.monitoring_role_arn : aws_iam_role.rds_enhanced_monitoring[0].arn) : null
+  performance_insights_enabled   = var.performance_insights_enabled
+  performance_insights_retention_period = var.performance_insights_retention_period
+
+  # Configuration
+  apply_immediately             = var.apply_immediately
+
+  tags = merge(local.common_tags, {
+    Name  = local.aurora_reader_instance_name
+    airid = var.airid
+  })
+
+  depends_on = [
+    aws_iam_role_policy_attachment.rds_enhanced_monitoring,
+    aws_rds_cluster_instance.aurora_writer
+  ]
+}

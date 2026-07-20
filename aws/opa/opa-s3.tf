@@ -194,6 +194,7 @@ resource "kubectl_manifest" "opa_deploy_s3_sidecar" {
     SYNC_INTERVAL_SECONDS = var.opa_sync_interval_seconds
     bucket_name           = aws_s3_bucket.opa_s3_configmap.bucket
     region                = var.aws_region
+    opa_replicas          = var.opa_replicas
     opa_requests_cpu      = var.opa_requests_cpu
     opa_requests_memory   = var.opa_requests_memory
     opa_limits_cpu        = var.opa_limits_cpu
@@ -219,5 +220,14 @@ resource "kubectl_manifest" "opa_deployment_cluster_service" {
     kubernetes_namespace.opa,
     kubectl_manifest.opa_deploy_s3_sidecar
   ]
+}
+
+# PodDisruptionBudget — ensures at least 1 OPA pod stays up during node drains/rolling updates
+resource "kubectl_manifest" "opa_pdb" {
+  yaml_body = templatefile("${path.module}/opa-config/opa-pdb.yaml", {
+    namespace = kubernetes_namespace.opa.metadata[0].name
+  })
+
+  depends_on = [kubernetes_namespace.opa]
 }
 

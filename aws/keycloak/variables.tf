@@ -43,9 +43,9 @@ variable "keycloak_service_port" {
 }
 
 variable "keycloak_replicas" {
-  description = "Number of Keycloak replicas"
+  description = "Number of Keycloak pod replicas. Use 2+ for HA with cross-AZ topology spread."
   type        = number
-  default     = 1
+  default     = 2
 }
 
 # =============================================================================

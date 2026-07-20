@@ -8,8 +8,8 @@
 # Environment Type
 environment_type = "development"
 
-# Keycloak Replicas - Single replica for development
-keycloak_replicas = 1
+# Keycloak Replicas - 2 replicas for cross-AZ resilience
+keycloak_replicas = 2
 
 # Resource Configuration - Minimal for development
 keycloak_cpu_request    = "250m"

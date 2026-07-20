@@ -25,3 +25,6 @@ performance_insights_retention_period = 7
 
 # Serverless v2 - disabled for sandbox (use fixed instance instead)
 use_serverless_v2 = false
+
+# High Availability - disabled for sandbox to save cost
+create_reader_instance = false

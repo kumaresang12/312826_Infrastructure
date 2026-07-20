@@ -4,7 +4,7 @@ metadata:
   name: opa
   namespace: ${namespace}
 spec:
-  replicas: 1
+  replicas: ${opa_replicas}
   selector:
     matchLabels:
       app: opa
@@ -14,6 +14,20 @@ spec:
         app: opa
     spec:
       serviceAccountName: ${service_account}
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: opa
+              topologyKey: kubernetes.io/hostname
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: DoNotSchedule
+          labelSelector:
+            matchLabels:
+              app: opa
       volumes:
         - name: bundle-vol
           emptyDir: {}

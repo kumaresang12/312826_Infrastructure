@@ -133,6 +133,16 @@ variable "enable_https" {
 }
 
 # =============================================================================
+# OPA High Availability Configuration
+# =============================================================================
+
+variable "opa_replicas" {
+  description = "Number of OPA pod replicas. Use 2+ for HA with cross-AZ topology spread."
+  type        = number
+  default     = 2
+}
+
+# =============================================================================
 # OPA Resource Configuration
 # =============================================================================
 

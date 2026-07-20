@@ -20,3 +20,6 @@ opa_requests_cpu    = "250m"
 opa_requests_memory = "512Mi"
 opa_limits_cpu      = "500m"
 opa_limits_memory   = "1024Mi"
+
+# High Availability - 2 replicas for cross-AZ resilience
+opa_replicas = 2

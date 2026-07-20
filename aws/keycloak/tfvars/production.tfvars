@@ -7,8 +7,8 @@
 # Environment Type
 environment_type = "production"
 
-# Keycloak Replicas - Single replica for production
-keycloak_replicas = 1
+# Keycloak Replicas - 2 replicas for cross-AZ resilience
+keycloak_replicas = 2
 
 # Resource Configuration - Overprovisioned (r6i.2xlarge = 8 vCPU / 64 GiB)
 keycloak_cpu_request    = "1"

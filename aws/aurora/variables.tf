@@ -213,3 +213,13 @@ variable "performance_insights_retention_period" {
   type        = number
   default     = 7
 }
+
+# =============================================================================
+# High Availability Configuration
+# =============================================================================
+
+variable "create_reader_instance" {
+  description = "Whether to create a reader replica for HA failover (~30s failover vs minutes without)"
+  type        = bool
+  default     = true
+}
