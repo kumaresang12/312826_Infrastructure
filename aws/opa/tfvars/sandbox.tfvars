@@ -21,5 +21,5 @@ opa_requests_memory = "320Mi"
 opa_limits_cpu      = "100m"
 opa_limits_memory   = "384Mi"
 
-# High Availability - single replica for sandbox
-opa_replicas = 1
+# High Availability - 2 replicas for HA testing
+opa_replicas = 2

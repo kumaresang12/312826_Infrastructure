@@ -8,8 +8,8 @@
 # Environment Type
 environment_type = "sandbox"
 
-# Keycloak Replicas - Single replica for dev/sandbox
-keycloak_replicas = 1
+# Keycloak Replicas - 2 replicas for HA testing
+keycloak_replicas = 2
 
 # Resource Configuration - Minimal for sandbox
 keycloak_cpu_request    = "250m"
