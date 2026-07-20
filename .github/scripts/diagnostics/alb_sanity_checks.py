@@ -14,11 +14,18 @@ For each ALB the following tests are executed:
   T2  CNAME resolves in DNS (not NXDOMAIN)
   T3  CNAME target matches SSM alb_dns_name
   T4  ALB exists in AWS and scheme is reported
-  T5  HTTPS listener (port 443) exists
+  T5  HTTPS listener (port 443) exists and uses HTTPS protocol
   T6  HTTP listener (port 80) is a redirect → not a fixed-response
   T7  Certificate is attached to the HTTPS listener
   T8  Certificate SANs cover the CNAME hostname (wildcard depth check)
-  T9  End-to-end HTTPS connectivity (TLS handshake succeeds)
+  T9  Attached certificate ARN matches optional expected ARN
+  T10 Certificate validity window is healthy (warn/fail before expiry)
+  T11 End-to-end HTTPS connectivity (TLS handshake succeeds)
+  T12 Route: HTTPS listener rules are retrievable and include one default rule
+  T13 Route: Non-default listener rule priorities are unique
+  T14 Route: Non-default listener rules include non-empty conditions
+  T15 Route: Listener rule actions are well-formed and forward target groups exist
+  T16 Route: Broad path rule precedence does not shadow specific routes (heuristic)
 
 Environment variables (read via SanityBase):
   ENVIRONMENT_NAME   — env name         (e.g. adobe, demo02)
@@ -27,10 +34,15 @@ Environment variables (read via SanityBase):
   REGION_NAME        — AWS region       (e.g. us-east-1)
 
 ALB-specific environment variables:
-  SKIP_ALBS                — comma-separated ALB keys to skip: main,ih-agents,codegen
-  IH_AGENTS_CNAME_OVERRIDE — override the generated ih-agents CNAME
-  CODEGEN_CNAME_OVERRIDE   — override the generated codegen CNAME
-  ALB_SANITY_JSON_OUTPUT   — file path to write JSON report (optional)
+  SKIP_ALBS                 — comma-separated ALB keys to skip: main,ih-agents,codegen
+  IH_AGENTS_CNAME_OVERRIDE  — override the generated ih-agents CNAME
+  CODEGEN_CNAME_OVERRIDE    — override the generated codegen CNAME
+  MAIN_ALB_CERT_ARN         — optional expected ACM certificate ARN for main ALB
+  IH_AGENTS_ALB_CERT_ARN    — optional expected ACM certificate ARN for ih-agents ALB
+  CODEGEN_ALB_CERT_ARN      — optional expected ACM certificate ARN for codegen ALB
+  ALB_CERT_EXPIRY_WARN_DAYS — optional warning threshold in days (default: 30)
+  ALB_CERT_EXPIRY_FAIL_DAYS — optional failure threshold in days (default: 7)
+  ALB_SANITY_JSON_OUTPUT    — file path to write JSON report (optional)
 
 Usage:
     ENVIRONMENT_NAME=adobe SUBDOMAIN_NAME=adobe-bg DOMAIN_NAME=reinventionai.accenture.com \\
@@ -49,6 +61,7 @@ import os
 import socket
 import ssl
 import sys
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -68,6 +81,22 @@ _base: SanityBase = SanityBase(COMPONENT_NAME, "ALB DNS/TLS/Listener Configurati
 logger: logging.Logger = _base.logger
 results: TestResult = _base.results
 
+
+def _int_env(name: str, default: int) -> int:
+    """Parse integer env var with safe fallback."""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        logger.warning("Invalid integer for %s='%s'; using default=%s", name, raw, default)
+        return default
+
+
+ALB_CERT_EXPIRY_WARN_DAYS = _int_env("ALB_CERT_EXPIRY_WARN_DAYS", 30)
+ALB_CERT_EXPIRY_FAIL_DAYS = _int_env("ALB_CERT_EXPIRY_FAIL_DAYS", 7)
+
 # ---------------------------------------------------------------------------
 # ALB-specific config (env vars not covered by SanityBase)
 # ---------------------------------------------------------------------------
@@ -82,6 +111,15 @@ CNAME_OVERRIDES: dict[str, str] = {
 
 JSON_OUTPUT: str = os.getenv("ALB_SANITY_JSON_OUTPUT", "")
 
+if ALB_CERT_EXPIRY_FAIL_DAYS > ALB_CERT_EXPIRY_WARN_DAYS:
+    logger.warning(
+        "ALB_CERT_EXPIRY_FAIL_DAYS (%d) is greater than ALB_CERT_EXPIRY_WARN_DAYS (%d). "
+        "Adjusting warning threshold to match fail threshold.",
+        ALB_CERT_EXPIRY_FAIL_DAYS,
+        ALB_CERT_EXPIRY_WARN_DAYS,
+    )
+    ALB_CERT_EXPIRY_WARN_DAYS = ALB_CERT_EXPIRY_FAIL_DAYS
+
 
 # ---------------------------------------------------------------------------
 # Data model
@@ -95,6 +133,7 @@ class AlbConfig:
     cname: str           # expected FQDN, e.g. "adobe-bg-ih-agents.reinventionai.accenture.com"
     ssm_alb_dns: str     # SSM path for raw ALB DNS name
     ssm_base_domain: str # SSM path for base_domain (empty = not applicable)
+    expected_cert_arn: str = ""  # optional expected ACM cert ARN
 
 
 
@@ -112,6 +151,7 @@ def build_alb_configs(env: str, subdomain: str, domain: str) -> dict[str, AlbCon
             cname=f"{subdomain}.{domain}",
             ssm_alb_dns=f"{ssm_prefix}/alb/dns_name",
             ssm_base_domain="",  # derived directly from subdomain+domain, no SSM override needed
+            expected_cert_arn=os.getenv("MAIN_ALB_CERT_ARN", "").strip(),
         ),
         "ih-agents": AlbConfig(
             label="IH-Agents ALB",
@@ -119,6 +159,7 @@ def build_alb_configs(env: str, subdomain: str, domain: str) -> dict[str, AlbCon
             cname=f"{subdomain}-ih-agents.{domain}",
             ssm_alb_dns=f"{ssm_prefix}/integration_hub/ih-agents/alb_dns_name",
             ssm_base_domain=f"{ssm_prefix}/integration_hub/ih-agents/base_domain",
+            expected_cert_arn=os.getenv("IH_AGENTS_ALB_CERT_ARN", "").strip(),
         ),
         "codegen": AlbConfig(
             label="Canvas Codegen ALB",
@@ -126,6 +167,7 @@ def build_alb_configs(env: str, subdomain: str, domain: str) -> dict[str, AlbCon
             cname=f"{subdomain}-codegen-apps.{domain}",
             ssm_alb_dns=f"{ssm_prefix}/canvas/codegen-apps/alb_dns_name",
             ssm_base_domain=f"{ssm_prefix}/canvas/codegen-apps/base_domain",
+            expected_cert_arn=os.getenv("CODEGEN_ALB_CERT_ARN", "").strip(),
         ),
     }
     # Apply env-var CNAME overrides
@@ -278,7 +320,10 @@ def t5_https_listener_exists(
     run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> Optional[str]:
-    """T5: HTTPS listener (port 443) exists. Returns listener ARN or None."""
+    """T5: HTTPS listener (port 443) exists with HTTPS protocol.
+
+    Returns listener ARN or None on failure.
+    """
     check_name = "T5: HTTPS listener (port 443) exists on ALB"
     tc = test_case or cfg.label
     check = f"{tc} [{check_name}]" if tc else check_name
@@ -290,8 +335,17 @@ def t5_https_listener_exists(
         listeners = elb.describe_listeners(LoadBalancerArn=alb_arn)["Listeners"]
         https = [ln for ln in listeners if ln["Port"] == 443]
         if https:
-            run_results.add_passed(check, f"HTTPS listener ARN: {https[0]['ListenerArn']}", test_case=None)
-            return https[0]["ListenerArn"]
+            listener = https[0]
+            protocol = str(listener.get("Protocol", "")).upper()
+            if protocol != "HTTPS":
+                run_results.add_failed(
+                    check,
+                    f"Port 443 listener uses protocol '{protocol}' (expected 'HTTPS').",
+                    test_case=None,
+                )
+                return None
+            run_results.add_passed(check, f"HTTPS listener ARN: {listener['ListenerArn']}", test_case=None)
+            return listener["ListenerArn"]
         ports = [str(ln["Port"]) for ln in listeners]
         run_results.add_failed(check,
             f"No port 443 listener found. Existing ports: {', '.join(ports)}. "
@@ -430,14 +484,14 @@ def t8_certificate_covers_hostname(
         run_results.add_failed(check, f"Failed to describe certificate: {e}", test_case=None)
 
 
-def t9_end_to_end_https(
+def t11_end_to_end_https(
     cfg: AlbConfig,
     run_results: TestResult = results,
     run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
-    """T9: End-to-end HTTPS connectivity — TLS handshake succeeds."""
-    check_name = f"T9: End-to-end HTTPS TLS handshake to '{cfg.cname}'"
+    """T11: End-to-end HTTPS connectivity — TLS handshake succeeds."""
+    check_name = f"T11: End-to-end HTTPS TLS handshake to '{cfg.cname}'"
     tc = test_case or cfg.label
     check = f"{tc} [{check_name}]" if tc else check_name
 
@@ -459,6 +513,392 @@ def t9_end_to_end_https(
         run_results.add_failed(check, f"SSL error: {e}", test_case=None)
     except (socket.gaierror, socket.timeout, OSError) as e:
         run_results.add_failed(check, f"Connection failed: {e}", test_case=None)
+
+
+def t9_certificate_expected_arn(
+    cfg: AlbConfig,
+    cert_arn: Optional[str],
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T9: Validate attached cert ARN against optional expected ARN config.
+
+    This check enforces exact ARN pinning only when an expected ARN is
+    provided via environment configuration.
+    """
+    check_name = "T9: Attached certificate ARN matches configured expected ARN (optional pinning)"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not cfg.expected_cert_arn:
+        run_results.add_skipped(
+            check,
+            "No expected certificate ARN configured for this ALB; exact ARN matching check skipped by design.",
+            test_case=None,
+        )
+        return
+    if not cert_arn:
+        run_results.add_skipped(check, "Skipped — certificate ARN not available (T7 failed)", test_case=None)
+        return
+
+    if cert_arn == cfg.expected_cert_arn:
+        run_results.add_passed(check, f"Attached certificate matches expected ARN: {cert_arn}", test_case=None)
+    else:
+        run_results.add_failed(
+            check,
+            f"Attached certificate ARN '{cert_arn}' does not match expected '{cfg.expected_cert_arn}'.",
+            test_case=None,
+        )
+
+
+def t10_certificate_expiry_window(
+    cfg: AlbConfig,
+    cert_arn: Optional[str],
+    acm: boto3.client,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T10: Validate certificate expiry against warning/failure windows."""
+    check_name = "T10: Certificate validity window is healthy"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not cert_arn:
+        run_results.add_skipped(check, "Skipped — certificate ARN not available (T7 failed)", test_case=None)
+        return
+
+    try:
+        cert = acm.describe_certificate(CertificateArn=cert_arn)["Certificate"]
+    except ClientError as e:
+        run_results.add_failed(check, f"Failed to describe certificate: {e}", test_case=None)
+        return
+
+    not_after = cert.get("NotAfter")
+    if not not_after:
+        run_results.add_failed(check, "Certificate has no NotAfter field in ACM response.", test_case=None)
+        return
+
+    if not isinstance(not_after, datetime):
+        run_results.add_failed(check, f"Unexpected NotAfter type: {type(not_after).__name__}", test_case=None)
+        return
+
+    expiry_utc = not_after if not_after.tzinfo else not_after.replace(tzinfo=timezone.utc)
+    now_utc = datetime.now(timezone.utc)
+    remaining_days = int((expiry_utc - now_utc).total_seconds() // 86400)
+
+    if remaining_days < 0:
+        run_results.add_failed(
+            check,
+            f"Certificate expired {-remaining_days} day(s) ago on {expiry_utc.isoformat()}.",
+            test_case=None,
+        )
+        return
+
+    if remaining_days <= ALB_CERT_EXPIRY_FAIL_DAYS:
+        run_results.add_failed(
+            check,
+            (
+                f"Certificate expires in {remaining_days} day(s) on {expiry_utc.isoformat()} "
+                f"(<= fail threshold {ALB_CERT_EXPIRY_FAIL_DAYS} days)."
+            ),
+            test_case=None,
+        )
+    elif remaining_days <= ALB_CERT_EXPIRY_WARN_DAYS:
+        run_results.add_warned(
+            check,
+            (
+                f"Certificate expires in {remaining_days} day(s) on {expiry_utc.isoformat()} "
+                f"(<= warning threshold {ALB_CERT_EXPIRY_WARN_DAYS} days)."
+            ),
+            test_case=None,
+        )
+    else:
+        run_results.add_passed(
+            check,
+            (
+                f"Certificate expires in {remaining_days} day(s) on {expiry_utc.isoformat()} "
+                f"(thresholds: warn<={ALB_CERT_EXPIRY_WARN_DAYS}, fail<={ALB_CERT_EXPIRY_FAIL_DAYS})."
+            ),
+            test_case=None,
+        )
+
+
+def t12_listener_rules_retrievable(
+    cfg: AlbConfig,
+    https_listener_arn: Optional[str],
+    elb: boto3.client,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> list[dict]:
+    """T12: Retrieve HTTPS listener rules and validate default-rule presence."""
+    check_name = "T12 Route: HTTPS listener rules are retrievable with exactly one default rule"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not https_listener_arn:
+        run_results.add_skipped(check, "Skipped — HTTPS listener not available (T5 failed)", test_case=None)
+        return []
+
+    try:
+        rules = elb.describe_rules(ListenerArn=https_listener_arn).get("Rules", [])
+    except ClientError as e:
+        run_results.add_failed(check, f"Failed to describe listener rules: {e}", test_case=None)
+        return []
+
+    default_rules = [r for r in rules if str(r.get("Priority", "")).lower() == "default"]
+    if len(default_rules) != 1:
+        run_results.add_failed(
+            check,
+            f"Expected exactly one default rule, found {len(default_rules)} (total rules: {len(rules)}).",
+            test_case=None,
+        )
+        return rules
+
+    run_results.add_passed(check, f"Retrieved {len(rules)} rules; default rule count is 1.", test_case=None)
+    return rules
+
+
+def t13_rule_priorities_unique(
+    cfg: AlbConfig,
+    rules: list[dict],
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T13: Ensure non-default listener priorities are unique."""
+    check_name = "T13 Route: Non-default listener rule priorities are unique"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not rules:
+        run_results.add_skipped(check, "Skipped — listener rules unavailable (T12 failed)", test_case=None)
+        return
+
+    priorities = [str(r.get("Priority", "")) for r in rules if str(r.get("Priority", "")).lower() != "default"]
+    duplicates = sorted({p for p in priorities if priorities.count(p) > 1})
+
+    if duplicates:
+        run_results.add_failed(check, f"Duplicate listener priorities detected: {', '.join(duplicates)}", test_case=None)
+        return
+
+    run_results.add_passed(check, f"No duplicate priorities across {len(priorities)} non-default rules.", test_case=None)
+
+
+def _condition_values(condition: dict) -> list[str]:
+    """Extract condition values across legacy and config-based ELB rule schemas."""
+    direct = condition.get("Values", []) or []
+    if direct:
+        return [str(v) for v in direct if str(v).strip()]
+
+    host_values = ((condition.get("HostHeaderConfig") or {}).get("Values") or [])
+    if host_values:
+        return [str(v) for v in host_values if str(v).strip()]
+
+    path_values = ((condition.get("PathPatternConfig") or {}).get("Values") or [])
+    if path_values:
+        return [str(v) for v in path_values if str(v).strip()]
+
+    return []
+
+
+def t14_rules_have_nonempty_conditions(
+    cfg: AlbConfig,
+    rules: list[dict],
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T14: Validate non-default rules have meaningful, non-empty conditions."""
+    check_name = "T14 Route: Non-default listener rules include non-empty conditions"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not rules:
+        run_results.add_skipped(check, "Skipped — listener rules unavailable (T12 failed)", test_case=None)
+        return
+
+    invalid_rules: list[str] = []
+    for rule in rules:
+        priority = str(rule.get("Priority", ""))
+        if priority.lower() == "default":
+            continue
+
+        conditions = rule.get("Conditions", []) or []
+        if not conditions:
+            invalid_rules.append(f"{priority} (no conditions)")
+            continue
+
+        has_values = any(_condition_values(c) for c in conditions)
+        if not has_values:
+            invalid_rules.append(f"{priority} (empty condition values)")
+
+    if invalid_rules:
+        run_results.add_failed(
+            check,
+            f"Invalid non-default rule conditions: {', '.join(invalid_rules)}",
+            test_case=None,
+        )
+        return
+
+    run_results.add_passed(check, "All non-default rules contain non-empty conditions.", test_case=None)
+
+
+def _extract_forward_target_group_arns(action: dict) -> list[str]:
+    """Return all target group ARNs referenced by a forward action."""
+    arns: list[str] = []
+    direct = action.get("TargetGroupArn")
+    if direct:
+        arns.append(str(direct))
+
+    forward_cfg = action.get("ForwardConfig") or {}
+    for tg in forward_cfg.get("TargetGroups", []) or []:
+        arn = tg.get("TargetGroupArn")
+        if arn:
+            arns.append(str(arn))
+
+    return arns
+
+
+def t15_rule_actions_well_formed(
+    cfg: AlbConfig,
+    rules: list[dict],
+    elb: boto3.client,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T15: Validate action schema and referenced forward target groups."""
+    check_name = "T15 Route: Listener rule actions are well-formed and target groups exist"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not rules:
+        run_results.add_skipped(check, "Skipped — listener rules unavailable (T12 failed)", test_case=None)
+        return
+
+    allowed_types = {"forward", "redirect", "fixed-response", "authenticate-cognito", "authenticate-oidc"}
+    issues: list[str] = []
+    target_group_arns: set[str] = set()
+
+    for rule in rules:
+        priority = str(rule.get("Priority", "default"))
+        actions = rule.get("Actions", []) or []
+        if not actions:
+            issues.append(f"priority {priority}: no actions")
+            continue
+
+        for action in actions:
+            action_type = str(action.get("Type", "")).lower()
+            if action_type not in allowed_types:
+                issues.append(f"priority {priority}: unsupported action type '{action_type}'")
+                continue
+
+            if action_type == "forward":
+                arns = _extract_forward_target_group_arns(action)
+                if not arns:
+                    issues.append(f"priority {priority}: forward action missing target group ARN")
+                else:
+                    target_group_arns.update(arns)
+            elif action_type == "redirect":
+                if not action.get("RedirectConfig"):
+                    issues.append(f"priority {priority}: redirect action missing RedirectConfig")
+            elif action_type == "fixed-response":
+                fixed = action.get("FixedResponseConfig") or {}
+                if not fixed.get("StatusCode"):
+                    issues.append(f"priority {priority}: fixed-response action missing StatusCode")
+
+    if issues:
+        run_results.add_failed(check, "; ".join(issues), test_case=None)
+        return
+
+    if target_group_arns:
+        try:
+            # API supports batching; keep chunking conservative.
+            arns_list = sorted(target_group_arns)
+            for i in range(0, len(arns_list), 20):
+                chunk = arns_list[i : i + 20]
+                elb.describe_target_groups(TargetGroupArns=chunk)
+        except ClientError as e:
+            run_results.add_failed(check, f"Failed to resolve referenced target groups: {e}", test_case=None)
+            return
+
+    run_results.add_passed(
+        check,
+        f"Validated actions across {len(rules)} rules; referenced target groups: {len(target_group_arns)}.",
+        test_case=None,
+    )
+
+
+def _is_broad_path(path_value: str) -> bool:
+    normalized = path_value.strip()
+    return normalized in {"*", "/*"}
+
+
+def t16_broad_path_shadowing_heuristic(
+    cfg: AlbConfig,
+    rules: list[dict],
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T16: Warn when broad path rules may shadow more specific routes."""
+    check_name = "T16 Route: Broad path rule precedence heuristic"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if not rules:
+        run_results.add_skipped(check, "Skipped — listener rules unavailable (T12 failed)", test_case=None)
+        return
+
+    non_defaults = []
+    for rule in rules:
+        priority = str(rule.get("Priority", ""))
+        if priority.lower() == "default":
+            continue
+        try:
+            priority_num = int(priority)
+        except ValueError:
+            continue
+
+        host_values: set[str] = set()
+        path_values: set[str] = set()
+        for cond in rule.get("Conditions", []) or []:
+            field = str(cond.get("Field", "")).lower()
+            values = _condition_values(cond)
+            if field == "host-header":
+                host_values.update(values)
+            if field == "path-pattern":
+                path_values.update(values)
+
+        non_defaults.append((priority_num, host_values, path_values, rule.get("RuleArn", "unknown")))
+
+    non_defaults.sort(key=lambda item: item[0])
+
+    warnings: list[str] = []
+    for i, current in enumerate(non_defaults):
+        curr_prio, curr_hosts, curr_paths, _ = current
+        if not any(_is_broad_path(p) for p in curr_paths):
+            continue
+
+        for later in non_defaults[i + 1 :]:
+            later_prio, later_hosts, later_paths, _ = later
+            if not later_paths:
+                continue
+            if all(_is_broad_path(p) for p in later_paths):
+                continue
+
+            # Potential overlap when either host set is empty (catch-all) or intersects.
+            host_overlap = (not curr_hosts or not later_hosts or bool(curr_hosts & later_hosts))
+            if host_overlap:
+                warnings.append(f"broad rule priority {curr_prio} before specific rule priority {later_prio}")
+
+    if warnings:
+        run_results.add_warned(check, "; ".join(warnings), test_case=None)
+    else:
+        run_results.add_passed(check, "No obvious broad-path shadowing detected.", test_case=None)
 
 
 # ---------------------------------------------------------------------------
@@ -492,8 +932,16 @@ def run_alb_tests(
 
     cert_arn = t7_certificate_attached(cfg, https_listener_arn, elb, run_results, run_logger, tc)
     t8_certificate_covers_hostname(cfg, cert_arn, acm, run_results, run_logger, tc)
+    t9_certificate_expected_arn(cfg, cert_arn, run_results, run_logger, tc)
+    t10_certificate_expiry_window(cfg, cert_arn, acm, run_results, run_logger, tc)
 
-    t9_end_to_end_https(cfg, run_results, run_logger, tc)
+    t11_end_to_end_https(cfg, run_results, run_logger, tc)
+
+    rules = t12_listener_rules_retrievable(cfg, https_listener_arn, elb, run_results, run_logger, tc)
+    t13_rule_priorities_unique(cfg, rules, run_results, run_logger, tc)
+    t14_rules_have_nonempty_conditions(cfg, rules, run_results, run_logger, tc)
+    t15_rule_actions_well_formed(cfg, rules, elb, run_results, run_logger, tc)
+    t16_broad_path_shadowing_heuristic(cfg, rules, run_results, run_logger, tc)
 
 
 # ---------------------------------------------------------------------------
