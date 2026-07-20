@@ -1,0 +1,271 @@
+# MinIO Configuration Schema
+# Defines severity and compare_mode rules for MinIO configuration keys.
+# Keys not listed use fallback: severity=warning, compare_mode=exact, review_needed=true.
+#
+# Security intent:
+# - MinIO root credentials should be validated by fingerprint, not by raw values.
+# - Script/config-map values are not compared as raw content; only safe metadata/pattern checks are used.
+#
+# Sensitive secret and script values are represented by fingerprints / safe_value metadata
+# in snapshots. This schema is intentionally conservative and reusable across environments.
+#
+# Compare modes:
+#   exact    - Literal string comparison
+#   template - Apply env_tokens substitutions before comparing
+#   pattern  - Validate each value independently against regex
+#   policy   - Validate fingerprinted/secret values against policy rules
+#   ignore   - Skip from main report; write to ignored_findings
+#
+# Required behavior:
+#   required: true  - missing key produces a missing_required finding
+#   required: false - missing key is ignored, but if present it is still validated
+#
+# Terraform source references are metadata only. They help reviewers debug why a
+# rule exists, and must not affect runtime comparison behavior.
+
+terraform_source_refs:
+  # Namespace / Helm release / workload mode
+  - type: terraform
+    file: aws/minio/variables.tf
+    line: 37
+    reason: minio_namespace defines the component namespace default.
+  - type: terraform
+    file: aws/minio/variables.tf
+    line: 43
+    reason: minio_release_name defines reusable MinIO resource names.
+  - type: terraform
+    file: aws/minio/variables.tf
+    line: 55
+    reason: minio_mode controls standalone vs distributed deployment mode.
+  - type: terraform
+    file: aws/minio/minio-core.tf
+    line: 67
+    reason: helm_release.minio deploys the MinIO Helm chart.
+  - type: terraform
+    file: aws/minio/minio-core.tf
+    line: 80
+    reason: Helm value mode is sourced from var.minio_mode.
+
+  # Services and ports
+  - type: terraform
+    file: aws/minio/variables.tf
+    line: 195
+    reason: minio_service_port defines the API service port.
+  - type: terraform
+    file: aws/minio/variables.tf
+    line: 201
+    reason: minio_console_port defines the console service port.
+  - type: terraform
+    file: aws/minio/minio-core.tf
+    line: 139
+    reason: Helm service.type is sourced from var.minio_service_type.
+  - type: terraform
+    file: aws/minio/minio-core.tf
+    line: 144
+    reason: Helm service.port is sourced from var.minio_service_port.
+  - type: terraform
+    file: aws/minio/minio-core.tf
+    line: 155
+    reason: Helm consoleService.port is sourced from var.minio_console_port.
+
+  # Ingress and redirect behavior
+  - type: terraform
+    file: aws/minio/minio-ingress.tf
+    line: 19
+    reason: kubernetes_ingress_v1.minio_console defines console ingress.
+  - type: terraform
+    file: aws/minio/minio-ingress.tf
+    line: 32
+    reason: nginx rewrite-target strips /minio-console before forwarding.
+  - type: terraform
+    file: aws/minio/minio-ingress.tf
+    line: 65
+    reason: Console ingress path is /minio-console/(.*).
+  - type: terraform
+    file: aws/minio/minio-ingress.tf
+    line: 90
+    reason: kubernetes_ingress_v1.minio_console_redirect defines trailing-slash redirect.
+  - type: terraform
+    file: aws/minio/minio-ingress.tf
+    line: 99
+    reason: Redirect URL is templated from environment_name and domain_name.
+  - type: terraform
+    file: aws/minio/minio-ingress.tf
+    line: 115
+    reason: Redirect ingress exact path is /minio-console.
+
+  # Optional NodePort / ALB API subdomain
+  - type: terraform
+    file: aws/minio/minio-alb.tf
+    line: 203
+    reason: Optional API subdomain NodePort service is conditionally created.
+  - type: terraform
+    file: aws/minio/minio-alb.tf
+    line: 207
+    reason: Optional API subdomain service name uses minio_release_name.
+  - type: terraform
+    file: aws/minio/minio-alb.tf
+    line: 217
+    reason: Optional API subdomain service type is NodePort.
+  - type: terraform
+    file: aws/minio/minio-alb.tf
+    line: 254
+    reason: Concrete node_port is read dynamically and must not be hardcoded.
+
+  # PVC / storage
+  - type: terraform
+    file: aws/minio/variables.tf
+    line: 139
+    reason: minio_storage_size defines requested PVC storage size.
+  - type: terraform
+    file: aws/minio/variables.tf
+    line: 145
+    reason: minio_storage_class controls the optional PVC storageClass.
+  - type: terraform
+    file: aws/minio/minio-core.tf
+    line: 98
+    reason: Helm persistence.enabled is set to true.
+  - type: terraform
+    file: aws/minio/minio-core.tf
+    line: 103
+    reason: Helm persistence.size is sourced from var.minio_storage_size.
+  - type: terraform
+    file: aws/minio/minio-core.tf
+    line: 110
+    reason: Helm persistence.storageClass is sourced from var.minio_storage_class when set.
+
+settings:
+  # --- Secret keys (Helm secret credentials) ---
+  # Terraform defines this credential object as:
+  # kubernetes_secret.minio_credentials with keys rootUser and rootPassword.
+  rootUser:
+    severity: warning
+    compare_mode: pattern
+    pattern: "^[A-Za-z0-9._-]+$"
+    source_refs:
+      - type: terraform
+        file: aws/minio/minio-core.tf
+        line: 52
+        reason: kubernetes_secret.minio_credentials defines MinIO root credential keys.
+      - type: terraform
+        file: aws/minio/minio-core.tf
+        line: 59
+        reason: rootUser is populated from var.minio_root_user.
+    notes: "Root username format validation only; value should be non-empty and safe for object store access."
+
+  rootPassword:
+    severity: critical
+    compare_mode: policy
+    policy:
+      uniqueness: unique_required
+      min_length: 16
+      required_classes: [upper, lower, digit]
+    source_refs:
+      - type: terraform
+        file: aws/minio/minio-core.tf
+        line: 52
+        reason: kubernetes_secret.minio_credentials defines MinIO root credential keys.
+      - type: terraform
+        file: aws/minio/minio-core.tf
+        line: 60
+        reason: rootPassword is populated from local.minio_root_password.
+    notes: "Validate root password using fingerprint only. Terraform defaults generate a random 24-char password (no special char set)."
+
+  # --- MinIO init script/config keys ---
+  # Terraform sets users/svcaccts and related helper scripts via ConfigMap entries.
+  # Script bodies can contain credential-like material; compare only safe metadata.
+  add-policy:
+    severity: warning
+    compare_mode: pattern
+    pattern: "^[\\s\\S]+$"
+    source_refs:
+      - type: terraform
+        file: aws/minio/minio-core.tf
+        line: 214
+        reason: Helm values create MinIO users/bootstrap configuration consumed by init scripts.
+    notes: "MinIO setup script body for add-policy. Validate safely via safe value metadata."
+
+  add-svcacct:
+    severity: warning
+    compare_mode: pattern
+    pattern: "^[\\s\\S]+$"
+    source_refs:
+      - type: terraform
+        file: aws/minio/minio-core.tf
+        line: 222
+        reason: Helm values create MinIO service-account bootstrap configuration consumed by init scripts.
+    notes: "MinIO setup script body for add-svcacct. Validate safely via safe value metadata."
+
+  add-user:
+    severity: warning
+    compare_mode: pattern
+    pattern: "^[\\s\\S]+$"
+    source_refs:
+      - type: terraform
+        file: aws/minio/minio-core.tf
+        line: 214
+        reason: Helm values create MinIO user bootstrap configuration consumed by init scripts.
+    notes: "MinIO setup script body for add-user. Validate safely via safe value metadata."
+
+  custom-command:
+    severity: warning
+    compare_mode: pattern
+    pattern: "^[\\s\\S]+$"
+    source_refs:
+      - type: terraform
+        file: aws/minio/minio-core.tf
+        line: 207
+        reason: Helm values block configures MinIO users/service accounts and generated init behavior.
+    notes: "MinIO setup custom command script. Validate safely via safe value metadata."
+
+  initialize:
+    severity: warning
+    compare_mode: pattern
+    pattern: "^[\\s\\S]+$"
+    source_refs:
+      - type: terraform
+        file: aws/minio/minio-core.tf
+        line: 207
+        reason: Helm values block configures MinIO bootstrap behavior that generates initialization scripts.
+    notes: "MinIO initialization script template. Validate safely via safe value metadata."
+
+  # --- Kubernetes / Helm-generated metadata noise ---
+  ca.crt:
+    severity: ignore
+    compare_mode: ignore
+    review_needed: false
+    source_refs:
+      - type: policy
+        reason: kube-root-ca.crt is Kubernetes-generated cluster metadata and differs per cluster.
+    notes: "Ignore Kubernetes-generated root CA bundle differences for MinIO namespace."
+
+  release:
+    severity: ignore
+    compare_mode: ignore
+    review_needed: false
+    source_refs:
+      - type: policy
+        reason: Helm release secrets are generated metadata and differ by release revision/environment.
+    notes: "Ignore Helm release metadata secret payload differences such as sh.helm.release.v1.minio.*."
+
+# ---------------------------------------------------------------------------
+# Resource-level ignore rules for generated Kubernetes/Helm resources
+# ---------------------------------------------------------------------------
+# These rules prevent generated metadata resources from appearing as
+# source-only or target-only findings. They match by Kubernetes kind and
+# a name_pattern regex. Only resources with compare_mode=ignore are suppressed.
+#
+# IMPORTANT: These rules ignore entire resources, not individual fields.
+# Use settings rules for key-level ignores within ConfigMaps/Secrets.
+
+resource_rules:
+  - kind: Secret
+    name_pattern: "^sh\\.helm\\.release\\.v1\\.minio\\.v\\d+$"
+    compare_mode: ignore
+    severity: ignore
+    reason: Helm release revision secrets are generated metadata.
+  - kind: ConfigMap
+    name_pattern: "^kube-root-ca\\.crt$"
+    compare_mode: ignore
+    severity: ignore
+    reason: Kubernetes-generated root CA bundle differs per cluster.

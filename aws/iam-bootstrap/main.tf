@@ -46,13 +46,14 @@ locals {
     production  = ["prod01"]
     staging     = ["uat01", "demo01", "demo02", "demo03", "perf01", "sec01", "train", "umpdemo", "uat02", "perf02", "demo04"]
     engineering = ["dev01", "dev02", "test01", "umpdev*", "test02"]    
-    sandbox     = ["devops*", "umpsbx*", "sbeng*"]
+    sandbox     = ["devops*", "umpsbx*", "sbeng*", "taksbx01", "tltsbx01", "rtrsbx01"]
     adobe       = ["adobe"]
     adgp        = ["adgp"]
     sap         = ["sap"]
     oracle      = ["oracle"]
     pega        = ["pega"]
     myisp       = ["myisp"]
+    banking     = ["banking"]
   }
 
   # Get environment patterns for the current account type
@@ -315,7 +316,11 @@ data "aws_iam_policy_document" "eks_access" {
       "eks:UpdateAccessEntry",
       "eks:AssociateAccessPolicy",
       "eks:DisassociateAccessPolicy",
-      "eks:ListAssociatedAccessPolicies"
+      "eks:ListAssociatedAccessPolicies",
+      "eks:CreateFargateProfile",
+      "eks:DeleteFargateProfile",
+      "eks:DescribeFargateProfile",
+      "eks:ListFargateProfiles"
     ]
     resources = ["*"]
   }
@@ -714,6 +719,7 @@ data "aws_iam_policy_document" "iam_access" {
         "autoscaling.amazonaws.com",
         "eks.amazonaws.com",
         "eks-nodegroup.amazonaws.com",
+        "eks-fargate.amazonaws.com",
         "elasticfilesystem.amazonaws.com",
         "wafv2.amazonaws.com",
       ]
@@ -763,6 +769,7 @@ data "aws_iam_policy_document" "vpc_access" {
       "ec2:DescribeNatGateways",
       "ec2:DescribeVpcEndpoints",
       "ec2:DescribeAddresses",
+      "ec2:DescribeAddressesAttribute",
       "ec2:DescribeAvailabilityZones",
       "ec2:DescribeTags",
       "ec2:DescribeNetworkInterfaces",
@@ -784,6 +791,7 @@ data "aws_iam_policy_document" "vpc_access" {
       "ec2:AuthorizeSecurityGroupEgress",
       "ec2:RevokeSecurityGroupIngress",
       "ec2:RevokeSecurityGroupEgress",
+      "ec2:ModifySecurityGroupRules",
       "ec2:CreateTags",
       "ec2:DeleteTags"
     ]
@@ -1018,6 +1026,184 @@ resource "aws_iam_role_policy" "kms_access" {
 }
 
 # =============================================================================
+# Neptune Graph Access Policy
+# =============================================================================
+# Required for Neptune Analytics Graph management.
+# Implemented as an inline policy (aws_iam_role_policy) to avoid hitting the
+# PoliciesPerRole quota of 10 managed policies per IAM role.
+
+data "aws_iam_policy_document" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  # Read-only Neptune Analytics actions - List/Get require wildcard (no resource-level filter in AWS IAM)
+  statement {
+    sid    = "NeptuneGraphReadOnly"
+    effect = "Allow"
+    actions = [
+      "neptune-graph:GetGraph",
+      "neptune-graph:ListGraphs",
+      "neptune-graph:ListTagsForResource",
+      "neptune-graph:GetGraphSnapshot",
+      "neptune-graph:ListGraphSnapshots",
+      "neptune-graph:GetGraphSummary",
+      "neptune-graph:GetImportTask",
+      "neptune-graph:ListImportTasks",
+      "neptune-graph:GetPrivateGraphEndpoint",
+      "neptune-graph:ListPrivateGraphEndpoints"
+    ]
+    resources = ["*"]
+  }
+
+  # Write actions scoped to Neptune Analytics graph resources (not unrestricted *)
+  statement {
+    sid    = "NeptuneGraphWrite"
+    effect = "Allow"
+    actions = [
+      "neptune-graph:CreateGraph",
+      "neptune-graph:DeleteGraph",
+      "neptune-graph:UpdateGraph",
+      "neptune-graph:TagResource",
+      "neptune-graph:UntagResource",
+      "neptune-graph:CreateGraphSnapshot",
+      "neptune-graph:DeleteGraphSnapshot",
+      "neptune-graph:RestoreGraphFromSnapshot",
+      "neptune-graph:CreateGraphUsingImportTask",
+      "neptune-graph:CancelImportTask",
+      "neptune-graph:CreatePrivateGraphEndpoint",
+      "neptune-graph:DeletePrivateGraphEndpoint"
+    ]
+    resources = ["arn:aws:neptune-graph:*:*:graph/*"]
+  }
+
+  # EC2 Describe actions - require wildcard (AWS IAM does not support resource-level for Describe*)
+  statement {
+    sid    = "VpcEndpointDescribeForNeptune"
+    effect = "Allow"
+    actions = [
+      "ec2:DescribeVpcEndpoints",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeSubnets",
+      "ec2:DescribeVpcEndpointServices"
+    ]
+    resources = ["*"]
+  }
+
+  # EC2 write actions scoped to VPC endpoint resources
+  statement {
+    sid    = "VpcEndpointWriteForNeptune"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateVpcEndpoint",
+      "ec2:DeleteVpcEndpoints",
+      "ec2:ModifyVpcEndpoint"
+    ]
+    resources = [
+      "arn:aws:ec2:*:*:vpc-endpoint/*",
+      "arn:aws:ec2:*:*:vpc/*",
+      "arn:aws:ec2:*:*:subnet/*",
+      "arn:aws:ec2:*:*:security-group/*"
+    ]
+  }
+
+  # EC2 CreateTags scoped to VPC endpoint resources only
+  statement {
+    sid     = "VpcEndpointTaggingForNeptune"
+    effect  = "Allow"
+    actions = ["ec2:CreateTags"]
+    resources = ["arn:aws:ec2:*:*:vpc-endpoint/*"]
+  }
+
+  # CloudTrail read - requires wildcard (no resource-level support for LookupEvents)
+  statement {
+    sid    = "CloudTrailLookupForNeptuneDiagnostics"
+    effect = "Allow"
+    actions = [
+      "cloudtrail:LookupEvents"
+    ]
+    resources = ["*"]
+  }
+
+  # Route 53 read actions - List operations require wildcard
+  # Neptune acts on behalf of our session (invokedBy: neptune-graph.amazonaws.com)
+  # and needs these permissions to complete Step 2 & 3 of endpoint creation.
+  statement {
+    sid    = "Route53ReadForNeptuneHostedZone"
+    effect = "Allow"
+    actions = [
+      "route53:GetHostedZone",
+      "route53:ListHostedZones",
+      "route53:ListHostedZonesByName",
+      "route53:ListResourceRecordSets",
+      "route53:GetChange"
+    ]
+    resources = ["*"]
+  }
+
+  # Route 53 write actions scoped to hosted zone and change resources
+  statement {
+    sid    = "Route53WriteForNeptuneHostedZone"
+    effect = "Allow"
+    actions = [
+      "route53:CreateHostedZone",
+      "route53:DeleteHostedZone",
+      "route53:ChangeResourceRecordSets",
+      "route53:AssociateVPCWithHostedZone",
+      "route53:DisassociateVPCFromHostedZone"
+    ]
+    resources = [
+      "arn:aws:route53:::hostedzone/*",
+      "arn:aws:route53:::change/*"
+    ]
+  }
+
+  # IAM: allow Neptune Analytics to create its Service Linked Role on first graph creation.
+  # Neptune automatically invokes iam:CreateServiceLinkedRole for neptune-graph.amazonaws.com
+  # when no AWSServiceRoleForNeptuneGraph exists yet in the account.
+  # Scoped via condition on iam:AWSServiceName (AWS-recommended pattern for SLR permissions).
+  # Note: IAM action prefix is "neptune-graph:" (with hyphen), and the service principal is
+  # "neptune-graph.amazonaws.com" (with hyphen) — different from the resource ARN path used in
+  # earlier attempts which incorrectly used "neptunegraph.amazonaws.com" (no hyphen).
+  statement {
+    sid    = "NeptuneServiceLinkedRole"
+    effect = "Allow"
+    actions = [
+      "iam:CreateServiceLinkedRole"
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringLike"
+      variable = "iam:AWSServiceName"
+      values   = ["neptune-graph.amazonaws.com"]
+    }
+  }
+
+}
+
+# Managed policy: the neptune_graph_access document is too large for the role's
+# 10,240-byte aggregate inline policy limit. Two simpler wildcard policies
+# (elb_access, autoscaling_access) were converted to inline to free managed
+# policy slots (PoliciesPerRole quota: 10), making room for this managed policy.
+resource "aws_iam_policy" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  name        = "${var.role_name}-neptune-graph-access"
+  description = "Neptune Analytics Graph management and private endpoint permissions"
+  policy      = data.aws_iam_policy_document.neptune_graph_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-neptune-graph-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.neptune_graph_access[0].arn
+}
+
+# =============================================================================
 # CloudWatch Logs Access Policy
 # =============================================================================
 # Required for log group management
@@ -1204,41 +1390,48 @@ resource "aws_iam_role_policy" "acm_access" {
 }
 
 # =============================================================================
-# Elastic Load Balancing Access Policy
+# Elastic Load Balancing + Auto Scaling Access Policy (merged inline)
 # =============================================================================
-# Required for ALB/NLB management
-# Created as Managed Policy (not inline) to avoid inline policy size limits
+# Required for ALB/NLB management and ASG/scaling policies.
+#
+# IAM limits for a single role:
+#   - Max 10 managed policies (soft quota, currently used by 9 others + neptune)
+#   - Max 10 inline policies (hard limit, currently used by 9 others)
+# ELB and Auto Scaling are both simple single-wildcard policies (~150 bytes each).
+# Merging them into ONE inline policy keeps the inline count at exactly 10.
+# Each statement is conditionally included via dynamic blocks so the individual
+# enable_* variables still work independently.
 
-data "aws_iam_policy_document" "elb_access" {
-  count = var.enable_elb_access ? 1 : 0
+data "aws_iam_policy_document" "elb_autoscaling_access" {
+  count = (var.enable_elb_access || var.enable_autoscaling_access) ? 1 : 0
 
-  statement {
-    sid    = "ELBManagement"
-    effect = "Allow"
-    actions = [
-      "elasticloadbalancing:*"
-    ]
-    resources = ["*"]
+  dynamic "statement" {
+    for_each = var.enable_elb_access ? [1] : []
+    content {
+      sid       = "ELBManagement"
+      effect    = "Allow"
+      actions   = ["elasticloadbalancing:*"]
+      resources = ["*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.enable_autoscaling_access ? [1] : []
+    content {
+      sid       = "AutoScalingAccess"
+      effect    = "Allow"
+      actions   = ["autoscaling:*"]
+      resources = ["*"]
+    }
   }
 }
 
-resource "aws_iam_policy" "elb_access" {
-  count = var.enable_elb_access ? 1 : 0
+resource "aws_iam_role_policy" "elb_autoscaling_access" {
+  count = (var.enable_elb_access || var.enable_autoscaling_access) ? 1 : 0
 
-  name        = "${var.role_name}-elb-access"
-  description = "Elastic Load Balancing (ALB/NLB) management permissions"
-  policy      = data.aws_iam_policy_document.elb_access[0].json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-elb-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "elb_access" {
-  count = var.enable_elb_access ? 1 : 0
-
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.elb_access[0].arn
+  name   = "${var.role_name}-elb-autoscaling-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.elb_autoscaling_access[0].json
 }
 
 # =============================================================================
@@ -1292,44 +1485,6 @@ resource "aws_iam_role_policy_attachment" "waf_access" {
   policy_arn = aws_iam_policy.waf_access[0].arn
 }
 
-
-# =============================================================================
-# Auto Scaling Access Policy
-# =============================================================================
-# Required for ASG and scaling policies
-# Created as Managed Policy (not inline) to avoid inline policy size limits
-
-data "aws_iam_policy_document" "autoscaling_access" {
-  count = var.enable_autoscaling_access ? 1 : 0
-
-  statement {
-    sid    = "AutoScalingAccess"
-    effect = "Allow"
-    actions = [
-      "autoscaling:*"
-    ]
-    resources = ["*"]
-  }
-}
-
-resource "aws_iam_policy" "autoscaling_access" {
-  count = var.enable_autoscaling_access ? 1 : 0
-
-  name        = "${var.role_name}-autoscaling-access"
-  description = "Auto Scaling and scaling policies management permissions"
-  policy      = data.aws_iam_policy_document.autoscaling_access[0].json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-autoscaling-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "autoscaling_access" {
-  count = var.enable_autoscaling_access ? 1 : 0
-
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.autoscaling_access[0].arn
-}
 
 # =============================================================================
 # EC2 Launch Template Access Policy

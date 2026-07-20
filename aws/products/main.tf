@@ -70,6 +70,7 @@ module "marketplace" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
 
   # URL configuration
   domain_name            = var.domain_name
@@ -80,6 +81,9 @@ module "marketplace" {
   alb_https_listener_arn         = local.alb_https_listener_arn
   nginx_ingress_target_group_arn = local.nginx_ingress_target_group_arn
   name_prefix                    = "${var.environment_name}-riai"
+
+  # CDN custom domain
+  marketplace_cdn_acm_certificate_arn = var.marketplace_cdn_acm_certificate_arn
 
   # Tags
   tags = local.common_tags
@@ -106,6 +110,7 @@ module "canvas" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
   pkce_code_challenge_method              = local.keycloak_pkce_enabled_for_apps ? "S256" : ""
 
   # URL configuration
@@ -132,6 +137,7 @@ module "canvas" {
   codegen_apps_container_insights      = var.codegen_apps_container_insights
 
   # Canvas Module Aurora Database Configuration
+  canvas_db_namespace = var.canvas_db_namespace
   canvas_databases = var.canvas_databases
   
   # Canvas Module Aurora/PostgreSQL Configuration
@@ -188,6 +194,7 @@ module "control_tower" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
 
   # URL configuration
   domain_name          = var.domain_name
@@ -196,8 +203,9 @@ module "control_tower" {
 
   # Kubernetes namespace
   controltower_namespace = var.controltower_namespace
-
+  
   # Control Tower Module Aurora Database Configuration
+  controltower_db_namespace = var.controltower_db_namespace
   controltower_databases = var.controltower_databases
   
   # Control Tower Module Aurora/PostgreSQL Configuration
@@ -219,6 +227,7 @@ module "control_tower" {
 # Enterprise Memory Module
 # =============================================================================
 
+# Import existing Neptune Private Graph Endpoint (created manually via AWS Console)
 module "enterprise_memory" {
   source = "./modules/enterprise-memory"
   count  = var.enable_enterprise_memory ? 1 : 0
@@ -236,6 +245,7 @@ module "enterprise_memory" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
 
   # URL configuration
   domain_name            = var.domain_name
@@ -244,8 +254,10 @@ module "enterprise_memory" {
 
   # Kubernetes namespace
   enterprisememory_namespace = var.enterprisememory_namespace
+  
 
   # Enterprise Memory Module Aurora Database Configuration
+  enterprisememory_db_namespace = var.enterprisememory_db_namespace
   enterprisememory_databases = var.enterprisememory_databases
   
   # Enterprise Memory Module Aurora/PostgreSQL Configuration
@@ -258,6 +270,12 @@ module "enterprise_memory" {
   # Enterprise Memory Module Aurora Database Init Job Configuration
   db_init_image           = var.db_init_image
   db_init_job_ttl_seconds = var.db_init_job_ttl_seconds
+
+  # VPC and EKS Configuration for Neptune Analytics
+  vpc_id                        = local.vpc_id
+  private_subnet_ids            = local.private_subnet_ids
+  eks_cluster_security_group_id = local.eks_cluster_security_group_id
+  neptune_endpoint_recreate_date = var.neptune_endpoint_recreate_date
 
   # Tags
   tags = local.common_tags
@@ -285,6 +303,7 @@ module "tools" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
 
   # URL configuration
   domain_name          = var.domain_name
@@ -295,6 +314,7 @@ module "tools" {
   tools_namespace = var.tools_namespace
 
   # Tools Module Aurora Database Configuration
+  tools_db_namespace = var.tools_db_namespace
   tools_databases = var.tools_databases
 
   # Tools Module Aurora/PostgreSQL Configuration
@@ -333,6 +353,7 @@ module "integration_hub" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
 
   # URL configuration
   domain_name          = var.domain_name
@@ -351,6 +372,7 @@ module "integration_hub" {
   integration_hub_namespace = var.integration_hub_namespace
 
   # Integration Hub Module Aurora Database Configuration
+  integration_hub_db_namespace = var.integration_hub_db_namespace
   integrationhub_databases = var.integrationhub_databases
   
   # Integration Hub Module Aurora/PostgreSQL Configuration
@@ -389,6 +411,7 @@ module "ump" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
 
   # Canvas integration - only applies when both Canvas is enabled AND this is a UMP environment
   enable_canvas_integration      = var.enable_canvas && startswith(var.environment_name, "ump")
@@ -401,6 +424,40 @@ module "ump" {
   domain_name          = var.domain_name
   ump_path             = var.ump_path
   environment_base_url = local.environment_base_url
+
+  # Tags
+  tags = local.common_tags
+}
+
+# =============================================================================
+# Control Plane Module
+# =============================================================================
+
+module "control_plane" {
+  source = "./modules/control-plane"
+  count  = var.enable_control_plane ? 1 : 0
+
+  # Common configuration
+  environment_name = var.environment_name
+  environment_type = var.environment_type
+  aws_region       = var.aws_region
+
+  # Keycloak configuration (passed from parent)
+  keycloak_realm_name                     = local.keycloak_realm_name
+  keycloak_external_url                   = local.keycloak_external_url
+  keycloak_name_prefix                    = var.keycloak_name_prefix
+  keycloak_name_env_code                  = var.keycloak_name_env_code
+  oidc_identity_provider_alias            = var.oidc_identity_provider_alias
+  oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
+  enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
+  pkce_code_challenge_method              = local.keycloak_pkce_enabled_for_apps ? "S256" : ""
+
+  # URL configuration
+  domain_name                = var.domain_name
+  control_plane_path         = var.control_plane_path
+  control_plane_backend_path = var.control_plane_backend_path
+  environment_base_url       = local.environment_base_url
 
   # Tags
   tags = local.common_tags

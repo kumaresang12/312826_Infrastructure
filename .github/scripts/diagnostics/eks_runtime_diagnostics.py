@@ -55,6 +55,42 @@ KUBECTL_TIMEOUT_SHORT = 30
 DEFAULT_PROBLEM_POD_LOG_TAIL = 100
 DEFAULT_MAX_PROBLEM_POD_LOG_COLLECTIONS = 8
 
+# Hardcoded baseline namespaces expected in core demo02 RIAI runtime.
+CORE_REQUIRED_NAMESPACES = {
+    # None-core namespaces are not checked here, but may be added in future if needed.
+    # "canvas",
+    # "enterprise-memory",
+    # "integration-hub",
+    # "marketplace",
+    # "tools",
+
+    # Core namespaces
+    "amazon-cloudwatch",
+    "audit",
+    "canvasdb",
+    "cert-manager",
+    "controltowerdb",
+    "default",
+    "enterprisememorydb",
+    "ingress-nginx",
+    "integrationhubdb",
+    "kafka",
+    "keycloak",
+    "kube-node-lease",
+    "kube-public",
+    "kube-system",
+    "litellm",
+    "milvus",
+    "minio",
+    "opa",
+    "redis",
+    "security-api",
+    "temporal",
+    "timescaledb",
+    "toolsdb",
+    "twistlock",
+}
+
 # Pod statuses considered severe enough to fetch logs for
 SEVERE_POD_STATUSES = {
     "CrashLoopBackOff",
@@ -105,6 +141,10 @@ SECTION_DESCRIPTIONS: dict[str, str] = {
     "Cluster Access": (
         "Verifies that the pipeline is connected to the expected EKS cluster and that kubectl can reach the Kubernetes API. "
         "WARNING if the kubectl context does not match the target cluster name; CRITICAL if the Kubernetes API is unreachable."
+    ),
+    "Namespace Baseline": (
+        "Verifies that a hardcoded minimal set of core namespaces exists in the cluster. "
+        "WARNING if one or more required namespaces are missing, indicating a potentially partial or failed environment bootstrap."
     ),
     "Nodes": (
         "Checks whether EKS worker nodes are available and Ready, and detects resource pressure conditions. "
@@ -442,6 +482,49 @@ def check_cluster_access(report: DiagnosticsReport, args: argparse.Namespace) ->
         report.add(Finding(section, STATUS_OK, "Kubernetes API connectivity OK"))
     else:
         report.add(Finding(section, STATUS_CRITICAL, "kubectl cannot reach cluster API", _shorten(ver_result.stderr or "")))
+
+
+def check_namespace_baseline(report: DiagnosticsReport) -> None:
+    """Checks for presence of hardcoded core namespaces."""
+    section = "Namespace Baseline"
+    logger.info("=== %s ===", section)
+
+    ns_result = kubectl("get", "namespaces", "-o", "json", timeout=KUBECTL_TIMEOUT_SHORT)
+    report.log_raw("kubectl get namespaces -o json", (ns_result.stdout or "") + (ns_result.stderr or ""))
+
+    if ns_result.returncode != 0:
+        report.add(Finding(section, STATUS_CRITICAL, "Cannot list namespaces", _shorten(ns_result.stderr or "")))
+        return
+
+    try:
+        data = json.loads(ns_result.stdout or "{}")
+    except json.JSONDecodeError as exc:
+        report.add(Finding(section, STATUS_CRITICAL, f"Failed to parse namespaces JSON: {exc}"))
+        return
+
+    items = data.get("items", [])
+    existing = {
+        str(ns.get("metadata", {}).get("name", "")).strip()
+        for ns in items
+        if str(ns.get("metadata", {}).get("name", "")).strip()
+    }
+
+    report.add(Finding(section, STATUS_OK, f"Total namespaces discovered: {len(existing)}"))
+
+    missing = sorted(ns for ns in CORE_REQUIRED_NAMESPACES if ns not in existing)
+    if missing:
+        report.add(Finding(
+            section,
+            STATUS_WARNING,
+            f"Missing required core namespaces: {', '.join(missing)}",
+            "This may indicate partial bootstrap, failed component deployment, or environment drift.",
+        ))
+        report.recommendations.append(
+            "Namespace baseline check: verify Terraform apply and Helm/component deployment status for missing core namespaces "
+            f"({', '.join(missing)})."
+        )
+    else:
+        report.add(Finding(section, STATUS_OK, "All required core namespaces are present"))
 
 
 def check_nodes(report: DiagnosticsReport) -> None:
@@ -1351,6 +1434,12 @@ def main() -> int:
         check_cluster_access(report, args)
     except Exception as exc:
         report.add(Finding("Cluster Access", STATUS_CRITICAL, f"Exception: {exc}"))
+
+    # --- Namespace baseline ---
+    try:
+        check_namespace_baseline(report)
+    except Exception as exc:
+        report.add(Finding("Namespace Baseline", STATUS_CRITICAL, f"Exception: {exc}"))
 
     # --- Nodes ---
     try:

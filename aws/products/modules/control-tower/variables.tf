@@ -61,6 +61,12 @@ variable "enable_oidc_role_mappers" {
   default     = true
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls creation of new generic groups. 'restricted' creates them; 'permissive' skips them."
+  type        = string
+  default     = "restricted"
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Control Tower"
   type        = string
@@ -98,6 +104,12 @@ variable "environment_base_url" {
 # =============================================================================
 # Control Tower Module Aurora Database Configuration
 # =============================================================================
+
+variable "controltower_db_namespace" {
+  description = "Kubernetes namespace for Control Tower DB"
+  type        = string
+  default     = "controltower-db"
+}
 
 variable "controltower_databases" {
   description = "Control Tower databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
@@ -169,7 +181,6 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
-
 
 variable "controltower_namespace" {
   description = "Kubernetes namespace for Control Tower"

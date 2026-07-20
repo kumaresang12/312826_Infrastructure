@@ -281,6 +281,12 @@ variable "use_ssm_domain" {
   default     = true
 }
 
+variable "use_ssm_subdomain" {
+  description = "Whether to read subdomain_name from SSM Parameter Store (for Blue-Green deployments where subdomain differs from environment name). Defaults to false for backward compatibility."
+  type        = bool
+  default     = false
+}
+
 variable "enable_https" {
   description = "Whether to use HTTPS for derived URLs"
   type        = bool
@@ -338,5 +344,15 @@ variable "oidc_identity_provider_scopes" {
   description = "Additional scopes to request from the OIDC provider"
   type        = string
   default     = "access_as_user"
+}
+
+# =============================================================================
+# IAM Groups Configuration (RIAI-8278)
+# =============================================================================
+
+variable "oidc_access_claim_value" {
+  description = "The Entra ID role claim value that grants environment access (e.g. 'riai-access'). Both riai-access-group-mapper and riai-default-group-mapper match against this claim."
+  type        = string
+  default     = "riai-access"
 }
 

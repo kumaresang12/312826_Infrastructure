@@ -2,9 +2,9 @@
 # Outputs for Tools Submodule
 # =============================================================================
 
-output "tools_namespace" {
-	description = "Kubernetes namespace where Tools is deployed"
-	value       = kubernetes_namespace.tools.metadata[0].name
+output "tools_db_namespace" {
+	description = "Kubernetes namespace where Tools DB is deployed"
+	value       = kubernetes_namespace.tools_db.metadata[0].name
 }
 
 output "ssm_tools_db_user_paths" {
@@ -47,4 +47,13 @@ output "ssm_tools_backend_client_secret_path" {
 output "keycloak_backend_client_id" {
 	description = "Keycloak client ID for Tools backend"
 	value       = keycloak_openid_client.tools_backend.client_id
+}
+output "tools_backend_manager_role_id" {
+  description = "Keycloak role ID for tools-backend-core manager"
+  value       = keycloak_role.tools_backend_manager.id
+}
+
+output "tools_backend_viewer_role_id" {
+  description = "Keycloak role ID for tools-backend-core viewer"
+  value       = keycloak_role.tools_backend_viewer.id
 }

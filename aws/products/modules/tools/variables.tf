@@ -83,6 +83,12 @@ variable "enable_oidc_role_mappers" {
   default     = true
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls creation of new generic groups. 'restricted' creates them; 'permissive' skips them."
+  type        = string
+  default     = "restricted"
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Tools"
   type        = string
@@ -120,6 +126,12 @@ variable "environment_base_url" {
 # =============================================================================
 # Tools Module Aurora Database Configuration
 # =============================================================================
+
+variable "tools_db_namespace" {
+  description = "Kubernetes namespace for Tools DB"
+  type        = string
+  default     = "tools-db"
+}
 
 variable "tools_databases" {
   description = "Tools databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."

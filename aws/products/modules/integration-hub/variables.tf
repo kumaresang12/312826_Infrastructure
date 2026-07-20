@@ -61,6 +61,12 @@ variable "enable_oidc_role_mappers" {
   default     = true
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls creation of new generic groups. 'restricted' creates them; 'permissive' skips them."
+  type        = string
+  default     = "restricted"
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Integration Hub"
   type        = string
@@ -235,6 +241,12 @@ variable "server_header_enabled" {
 # =============================================================================
 # Integration Hub Module Aurora Database Configuration
 # =============================================================================
+
+variable "integration_hub_db_namespace" {
+  description = "Kubernetes namespace for Integration Hub DB"
+  type        = string
+  default     = "integrationhub-db"
+}
 
 variable "integrationhub_databases" {
   description = "Integration Hub databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."

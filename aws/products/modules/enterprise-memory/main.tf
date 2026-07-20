@@ -9,8 +9,17 @@
 # Local Values
 # =============================================================================
 
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Enterprise Memory external URL
   enterprise_memory_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.enterprise_memory_path}" : ""
@@ -19,6 +28,10 @@ locals {
   enterprise_memory_admin_group    = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_admin"
   enterprise_memory_executor_role  = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_executor"
   enterprise_memory_executor_group = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_executor"
+
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  enterprise_memory_admin_new_group    = "enterprise_memory-em_admin"
+  enterprise_memory_executor_new_group = "enterprise_memory-em_executor"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
@@ -43,7 +56,7 @@ resource "keycloak_group_roles" "enterprise_memory_admin" {
   role_ids = [
     keycloak_role.enterprise_memory_admin.id,
     keycloak_role.enterprise_memory_manager.id,
-    keycloak_role.enterprise_memory_backend_manager.id
+    keycloak_role.enterprise_memory_backend_manager.id,
   ]
 }
 
@@ -64,7 +77,7 @@ resource "keycloak_group_roles" "enterprise_memory_executor" {
   role_ids = [
     keycloak_role.enterprise_memory_executor.id,
     keycloak_role.enterprise_memory_viewer.id,
-    keycloak_role.enterprise_memory_backend_viewer.id
+    keycloak_role.enterprise_memory_backend_viewer.id,
   ]
 }
 
@@ -113,6 +126,44 @@ resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_executor"
 
   depends_on = [
     keycloak_group.enterprise_memory_executor
+  ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "enterprise_memory_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.enterprise_memory_admin_new_group
+}
+
+resource "keycloak_group_roles" "enterprise_memory_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.enterprise_memory_admin_new[0].id
+  role_ids = [
+    keycloak_role.enterprise_memory_manager.id,
+    keycloak_role.enterprise_memory_backend_manager.id,
+  ]
+}
+
+resource "keycloak_group" "enterprise_memory_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.enterprise_memory_executor_new_group
+}
+
+resource "keycloak_group_roles" "enterprise_memory_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.enterprise_memory_executor_new[0].id
+  role_ids = [
+    keycloak_role.enterprise_memory_viewer.id,
+    keycloak_role.enterprise_memory_backend_viewer.id,
   ]
 }
 
