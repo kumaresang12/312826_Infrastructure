@@ -26,8 +26,9 @@ For each ALB the following tests are executed:
   T14 Route: Non-default listener rules include non-empty conditions
   T15 Route: Listener rule actions are well-formed and forward target groups exist
   T16 Route: Broad path rule precedence does not shadow specific routes (heuristic)
-  T17 Route: Main ALB includes Keycloak path contract (/keycloak, /keycloak/*)
-  T18 Route: Main ALB Keycloak target group has healthy targets
+    T17 Route: Main ALB contract present (per route)
+    T18 Route: Main ALB target groups have healthy targets (per route)
+    T19 Route: Main ALB lightweight HTTP behavior probe (per route)
 
 Environment variables (read via SanityBase):
   ENVIRONMENT_NAME   — env name         (e.g. adobe, demo02)
@@ -44,6 +45,9 @@ ALB-specific environment variables:
   CODEGEN_ALB_CERT_ARN      — optional expected ACM certificate ARN for codegen ALB
   ALB_CERT_EXPIRY_WARN_DAYS — optional warning threshold in days (default: 30)
   ALB_CERT_EXPIRY_FAIL_DAYS — optional failure threshold in days (default: 7)
+    ALB_ROUTE_HTTP_PROBE_ENABLED — optional toggle for T19 route probes (default: true)
+    ALB_ROUTE_HTTP_TIMEOUT_SECONDS — optional timeout for T19 probes (default: 8)
+    ALB_ROUTE_HTTP_STRICT_TLS — optional TLS verification for T19 probes (default: true)
   ALB_SANITY_JSON_OUTPUT    — file path to write JSON report (optional)
 
 Usage:
@@ -63,6 +67,8 @@ import os
 import socket
 import ssl
 import sys
+import urllib.error
+import urllib.request
 from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
@@ -96,8 +102,24 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
+def _bool_env(name: str, default: bool) -> bool:
+    """Parse boolean env var with permissive true/false values."""
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return default
+    if raw in {"1", "true", "yes", "y", "on"}:
+        return True
+    if raw in {"0", "false", "no", "n", "off"}:
+        return False
+    logger.warning("Invalid boolean for %s='%s'; using default=%s", name, raw, default)
+    return default
+
+
 ALB_CERT_EXPIRY_WARN_DAYS = _int_env("ALB_CERT_EXPIRY_WARN_DAYS", 30)
 ALB_CERT_EXPIRY_FAIL_DAYS = _int_env("ALB_CERT_EXPIRY_FAIL_DAYS", 7)
+ALB_ROUTE_HTTP_PROBE_ENABLED = _bool_env("ALB_ROUTE_HTTP_PROBE_ENABLED", True)
+ALB_ROUTE_HTTP_STRICT_TLS = _bool_env("ALB_ROUTE_HTTP_STRICT_TLS", True)
+ALB_ROUTE_HTTP_TIMEOUT_SECONDS = max(1, _int_env("ALB_ROUTE_HTTP_TIMEOUT_SECONDS", 8))
 
 # ---------------------------------------------------------------------------
 # ALB-specific config (env vars not covered by SanityBase)
@@ -1092,6 +1114,102 @@ def t18_main_alb_route_target_health(
             )
 
 
+def _is_minio_api_host_mode(route_rules: dict[str, list[dict]], subdomain: str, domain: str) -> bool:
+    """Return True when matched minio-api rule uses host-header subdomain mode."""
+    expected_host = f"{subdomain}-minio.{domain}".lower()
+    for rule in route_rules.get("minio-api", []):
+        hosts = {h.lower() for h in _rule_host_values(rule)}
+        if expected_host in hosts:
+            return True
+    return False
+
+
+def _route_probe_url(route_name: str, cfg: AlbConfig, route_rules: dict[str, list[dict]]) -> str:
+    """Build probe URL for one route using matched routing mode where needed."""
+    base_main = f"https://{cfg.cname}"
+    if route_name == "keycloak":
+        return f"{base_main}/keycloak/health/live"
+    if route_name == "temporal":
+        return f"{base_main}/temporal"
+    if route_name == "litellm":
+        return f"{base_main}/litellm/health/liveliness"
+    if route_name == "minio-console":
+        return f"{base_main}/minio-console/login/"
+    if route_name == "minio-api":
+        if _is_minio_api_host_mode(route_rules, _base.SUBDOMAIN_NAME, _base.DOMAIN_NAME):
+            return f"https://{_base.SUBDOMAIN_NAME}-minio.{_base.DOMAIN_NAME}/minio/health/live"
+        return f"{base_main}/minio/health/live"
+    return base_main
+
+
+def _probe_status_allowed(route_name: str, status: int) -> bool:
+    """Return True when HTTP status is acceptable for the route probe."""
+    if route_name == "minio-console":
+        return status in {200, 401, 403} or 300 <= status < 400
+    return status == 200
+
+
+def t19_main_alb_route_http_behavior(
+    cfg: AlbConfig,
+    route_rules: dict[str, list[dict]],
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T19: Lightweight HTTP probe per main-ALB route with expected status checks."""
+    tc = test_case or cfg.label
+    route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
+
+    if cfg.label != "Main ALB":
+        for route_name in route_expectations:
+            check_name = f"T19 Route({route_name}): Lightweight HTTP behavior probe"
+            check = f"{tc} [{check_name}]" if tc else check_name
+            run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
+        return
+
+    if not ALB_ROUTE_HTTP_PROBE_ENABLED:
+        for route_name in route_expectations:
+            check_name = f"T19 Route({route_name}): Lightweight HTTP behavior probe"
+            check = f"{tc} [{check_name}]" if tc else check_name
+            run_results.add_skipped(check, "Skipped — ALB_ROUTE_HTTP_PROBE_ENABLED=false", test_case=None)
+        return
+
+    ssl_context = ssl.create_default_context() if ALB_ROUTE_HTTP_STRICT_TLS else ssl._create_unverified_context()
+
+    for route_name in route_expectations:
+        check_name = f"T19 Route({route_name}): Lightweight HTTP behavior probe"
+        check = f"{tc} [{check_name}]" if tc else check_name
+
+        if not route_rules.get(route_name):
+            run_results.add_skipped(check, "Skipped — route contract not satisfied (T17 failed)", test_case=None)
+            continue
+
+        url = _route_probe_url(route_name, cfg, route_rules)
+        req = urllib.request.Request(
+            url,
+            method="GET",
+            headers={
+                "User-Agent": "alb-sanity-route-probe/1.0",
+                "Accept": "*/*",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=ALB_ROUTE_HTTP_TIMEOUT_SECONDS, context=ssl_context) as resp:
+                status = int(getattr(resp, "status", 0) or 0)
+                if _probe_status_allowed(route_name, status):
+                    run_results.add_passed(check, f"GET {url} -> HTTP {status}", test_case=None)
+                else:
+                    run_results.add_failed(check, f"GET {url} -> HTTP {status} (unexpected)", test_case=None)
+        except urllib.error.HTTPError as e:
+            status = int(getattr(e, "code", 0) or 0)
+            if _probe_status_allowed(route_name, status):
+                run_results.add_passed(check, f"GET {url} -> HTTP {status}", test_case=None)
+            else:
+                run_results.add_failed(check, f"GET {url} -> HTTP {status} ({e.reason})", test_case=None)
+        except (urllib.error.URLError, socket.timeout, ssl.SSLError, OSError) as e:
+            run_results.add_failed(check, f"GET {url} failed: {e}", test_case=None)
+
+
 # ---------------------------------------------------------------------------
 # Per-ALB runner — chains all tests for one ALB config
 # ---------------------------------------------------------------------------
@@ -1136,6 +1254,7 @@ def run_alb_tests(
 
     route_rules = t17_main_alb_route_contracts(cfg, rules, run_results, run_logger, tc)
     t18_main_alb_route_target_health(cfg, route_rules, elb, run_results, run_logger, tc)
+    t19_main_alb_route_http_behavior(cfg, route_rules, run_results, run_logger, tc)
 
 
 # ---------------------------------------------------------------------------
