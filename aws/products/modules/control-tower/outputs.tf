@@ -59,9 +59,9 @@ output "ssm_keycloak_url_path" {
 # Control Tower Module Aurora Database Outputs
 # =============================================================================
 
-output "controltower_namespace" {
-  description = "Kubernetes namespace where Control Tower is deployed"
-  value       = kubernetes_namespace.controltower.metadata[0].name
+output "controltower_db_namespace" {
+  description = "Kubernetes namespace where Control Tower DB is deployed"
+  value       = kubernetes_namespace.controltower_db.metadata[0].name
 }
 
 output "ssm_controltower_db_user_paths" {
@@ -117,4 +117,24 @@ output "controltower_database_urls" {
     k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
   }
   sensitive = true
+}
+
+output "control_tower_manager_role_id" {
+  description = "Keycloak role ID for control-tower-web-core manager"
+  value       = keycloak_role.control_tower_manager.id
+}
+
+output "control_tower_viewer_role_id" {
+  description = "Keycloak role ID for control-tower-web-core viewer"
+  value       = keycloak_role.control_tower_viewer.id
+}
+
+output "control_tower_backend_manager_role_id" {
+  description = "Keycloak role ID for control-tower-backend-core manager"
+  value       = keycloak_role.control_tower_backend_manager.id
+}
+
+output "control_tower_backend_viewer_role_id" {
+  description = "Keycloak role ID for control-tower-backend-core viewer"
+  value       = keycloak_role.control_tower_backend_viewer.id
 }

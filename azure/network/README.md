@@ -66,9 +66,9 @@ Network is an **upstream** module: with `publish_handover_outputs = true` it wri
 
 ```
 ${environment_name}-${client_id}-network-<key>
-e.g. devops03-riai-network-vnet-id
-     devops03-riai-network-aks-subnet-id
-     devops03-riai-network-db-subnet-id
+e.g. devops18-riai-network-vnet-id
+     devops18-riai-network-aks-subnet-id
+     devops18-riai-network-db-subnet-id
 ```
 
 The GitHub Actions Service Principal already has **Key Vault Secrets Officer** via iam-bootstrap (`enable_keyvault_access`), so it can write these.
@@ -90,7 +90,7 @@ tofu init \
   -backend-config="resource_group_name=<OT_BACKEND_RG_*>" \
   -backend-config="storage_account_name=<OT_BACKEND_STORAGE_ACCOUNT_*>" \
   -backend-config="container_name=tfstate" \
-  -backend-config="key=network_devops03.tfstate" \
+  -backend-config="key=network_devops18.tfstate" \
   -backend-config="use_azuread_auth=true"
 
 tofu plan -out tfplan
@@ -104,7 +104,7 @@ State key uses the same `${application}_${environment}.tfstate` pattern as the r
 | Variable | Default | Description |
 |---|---|---|
 | `location` | — | Azure region |
-| `environment_name` | — | e.g. `devops03` |
+| `environment_name` | — | e.g. `devops18` |
 | `client_id` | `riai` | Short identifier for names + handover prefix |
 | `vnet_block` | — | VNet CIDR (recommend `/16`) |
 | `aks/pods/gateway/db_subnet_prefix` | `""` | Override the derived subnet CIDRs |

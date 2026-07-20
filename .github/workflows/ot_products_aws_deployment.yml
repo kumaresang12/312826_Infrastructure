@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment (e.g., devops01, devops03, pesb01)'
+        description: 'Target Environment (e.g., devops01, devops18, pesb01)'
         required: true
         type: string
         default: ''
@@ -475,6 +475,13 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
           fi
 
+          # Keycloak default group mode (controls riai-default-group role assignments)
+          # Set KEYCLOAK_DEFAULT_GROUP_MODE in GitHub environment variables
+          # Values: 'permissive' (all product roles) | 'restricted' (empty, admin assigns manually)
+          if [ -n "${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_default_group_mode=${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}"$'\n'
+          fi
+
           # Optional ALB certificate ARN for codegen-apps
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
@@ -483,6 +490,11 @@ jobs:
           # Optional ALB certificate ARN for ih agents
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for marketplace CDN custom domain
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}marketplace_cdn_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
           fi
 
           # Store in environment file for next step
@@ -635,6 +647,13 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
           fi
 
+          # Keycloak default group mode (controls riai-default-group role assignments)
+          # Set KEYCLOAK_DEFAULT_GROUP_MODE in GitHub environment variables
+          # Values: 'permissive' (all product roles) | 'restricted' (empty, admin assigns manually)
+          if [ -n "${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_default_group_mode=${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}"$'\n'
+          fi
+
           # Optional ALB certificate ARN for codegen-apps
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
@@ -643,6 +662,11 @@ jobs:
           # Optional ALB certificate ARN for ih agents
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for marketplace CDN custom domain
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}marketplace_cdn_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
           fi
 
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
@@ -824,6 +848,13 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
           fi
 
+          # Keycloak default group mode (controls riai-default-group role assignments)
+          # Set KEYCLOAK_DEFAULT_GROUP_MODE in GitHub environment variables
+          # Values: 'permissive' (all product roles) | 'restricted' (empty, admin assigns manually)
+          if [ -n "${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_default_group_mode=${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}"$'\n'
+          fi
+
           # Optional ALB certificate ARN for codegen-apps
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
@@ -832,6 +863,11 @@ jobs:
           # Optional ALB certificate ARN for ih agents
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for marketplace CDN custom domain
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}marketplace_cdn_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
           fi
 
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV

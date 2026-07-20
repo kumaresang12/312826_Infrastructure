@@ -8,7 +8,7 @@ variable "aws_region" {
 }
 
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
+  description = "Environment name used for SSM parameter paths (e.g., devops18, prod01)"
   type        = string
 }
 

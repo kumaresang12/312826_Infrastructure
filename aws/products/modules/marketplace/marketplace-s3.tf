@@ -51,6 +51,71 @@ resource "aws_s3_bucket_public_access_block" "marketplace" {
 }
 
 # -----------------------------------------------------------------------------
+# CORS Configuration
+# -----------------------------------------------------------------------------
+
+resource "aws_s3_bucket_cors_configuration" "marketplace" {
+  bucket = aws_s3_bucket.marketplace.id
+
+  cors_rule {
+    allowed_headers = [
+      "Content-Type",
+      "Content-Length",
+      "x-amz-server-side-encryption",
+      "x-amz-meta-attachment-id",
+      "x-amz-meta-session-id",
+      "x-amz-meta-uploader"
+    ]
+    allowed_methods = ["PUT", "GET", "HEAD"]
+    allowed_origins = [var.environment_base_url]
+    expose_headers  = ["ETag"]
+    max_age_seconds = 3000
+  }
+}
+
+# -----------------------------------------------------------------------------
+# Lifecycle Configuration
+# -----------------------------------------------------------------------------
+
+resource "aws_s3_bucket_lifecycle_configuration" "marketplace" {
+  bucket = aws_s3_bucket.marketplace.id
+
+  rule {
+    id     = "expire_attachments"
+    status = "Enabled"
+
+    filter {
+      prefix = "attachments/"
+    }
+
+    expiration {
+      days = 35
+    }
+
+    noncurrent_version_expiration {
+      noncurrent_days = 1
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 2
+    }
+  }
+
+  rule {
+    id     = "cleanup_expired_delete_markers"
+    status = "Enabled"
+
+    filter {
+      prefix = "attachments/"
+    }
+
+    expiration {
+      expired_object_delete_marker = true
+    }
+  }
+}
+
+# -----------------------------------------------------------------------------
 # NOTE: Bucket policy is defined in marketplace-cdn.tf (combines OAC + SSL-only)
 # -----------------------------------------------------------------------------
 

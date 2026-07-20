@@ -32,7 +32,7 @@ keda/
 ├── rai_specific.tf      # RAI-specific backend configuration
 ├── README.md            # This file
 └── environments/        # Environment-specific variables
-    ├── devops03.tfvars  # DevOps03 environment configuration
+    ├── devops18.tfvars  # DevOps18 environment configuration
     └── terraform.tfvars # Default configuration
 ```
 
@@ -73,13 +73,13 @@ terraform init -backend-config="key=keda/<environment>/terraform.tfstate"
 Using environment-specific variables:
 
 ```bash
-tofu plan -var-file=environments/devops03.tfvars
+tofu plan -var-file=environments/devops18.tfvars
 ```
 
 ### 3. Apply the Configuration
 
 ```bash
-tofu apply -var-file=environments/devops03.tfvars
+tofu apply -var-file=environments/devops18.tfvars
 ```
 
 Review the changes and type `yes` to confirm.
@@ -167,7 +167,7 @@ kubectl describe scaledobject <scaledobject-name> -n <namespace>
 To remove KEDA from the cluster:
 
 ```bash
-tofu destroy -var-file=environments/devops03.tfvars
+tofu destroy -var-file=environments/devops18.tfvars
 ```
 
 **Note**: Before destroying, ensure all ScaledObjects and ScaledJobs are deleted first to avoid orphaned resources.

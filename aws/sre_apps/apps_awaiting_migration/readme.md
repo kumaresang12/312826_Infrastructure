@@ -1,0 +1,1 @@
+Holding zone for apps that were originally managed under `artificact-registery` and now need to be hostable under aws/sre-apps based on the pattern described in `sre_apps`.

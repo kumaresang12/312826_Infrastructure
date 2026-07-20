@@ -2,7 +2,7 @@
 # Copy this file or use environment-specific tfvars files
 
 # AWS Configuration
-eks_cluster_name = "eks-devops03-sb-01"
+eks_cluster_name = "eks-devops18-sb-01"
 aws_region       = "us-east-1"
 environment      = "sb"
 

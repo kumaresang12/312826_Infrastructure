@@ -276,7 +276,7 @@ def load_promotions(app: str | None = None) -> pd.DataFrame:
 # ---------- GitHub helpers (technical components view) -----------------------
 #
 # The Infrastructure repo tags each successful component apply as
-# `<component>-<environment>` (e.g., `aurora-devops03`). Annotated tags carry
+# `<component>-<environment>` (e.g., `aurora-devops18`). Annotated tags carry
 # `Run:`, `Actor:`, `Ref:` lines in the body. We mirror the extraction logic
 # from scripts/deployment-dashboard.ps1 but read it via the GitHub REST API so
 # the dashboard doesn't need a local checkout.

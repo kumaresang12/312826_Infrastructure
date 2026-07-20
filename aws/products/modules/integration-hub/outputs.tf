@@ -144,9 +144,9 @@ output "ih_agents_log_group_name" {
 # Integration Hub Module Aurora Database Outputs
 # =============================================================================
 
-output "integrationhub_namespace" {
-  description = "Kubernetes namespace where Integration Hub is deployed"
-  value       = kubernetes_namespace.integrationhub.metadata[0].name
+output "integration_hub_db_namespace" {
+  description = "Kubernetes namespace where Integration Hub DB is deployed"
+  value       = kubernetes_namespace.integrationhub_db.metadata[0].name
 }
 
 output "ssm_integrationhub_db_user_paths" {
@@ -202,4 +202,19 @@ output "integrationhub_database_urls" {
     k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
   }
   sensitive = true
+}
+
+output "integration_hub_manager_role_id" {
+  description = "Keycloak role ID for integration-hub-web-core manager"
+  value       = keycloak_role.integration_hub_manager.id
+}
+
+output "integration_hub_viewer_role_id" {
+  description = "Keycloak role ID for integration-hub-web-core viewer"
+  value       = keycloak_role.integration_hub_viewer.id
+}
+
+output "broker_read_token_role_id" {
+  description = "Keycloak role ID for the broker client read-token role (required for integration hub token exchange)"
+  value       = data.keycloak_role.broker_read_token.id
 }

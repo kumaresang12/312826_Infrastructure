@@ -11,14 +11,28 @@
 # Local Values
 # =============================================================================
 
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
+  count    = var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Canvas external URL
   canvas_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.canvas_path}" : ""
   # Canvas Keycloak role/group names
   canvas_project_owner_role = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owner"
   canvas_project_owners_grp = "${var.keycloak_name_prefix}-canvas-${var.keycloak_name_env_code}-project_owner"
+
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  canvas_project_owners_new_grp = "canvas-project_owner"
+
   # S3 bucket for builder agent artifacts
   builder_agent_artifacts_bucket = "riai-${var.environment_name}-builder-agent-artifacts"
   # Module-specific tags
@@ -47,11 +61,12 @@ resource "keycloak_group" "canvas_project_owners" {
 resource "keycloak_group_roles" "canvas_project_owners_roles" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.canvas_project_owners.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.canvas_project_owner.id,
     keycloak_role.canvas_manager.id,
-    keycloak_role.canvas_backend_manager.id
-  ]
+    keycloak_role.canvas_backend_manager.id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "canvas_project_owners" {
@@ -75,6 +90,28 @@ resource "keycloak_custom_identity_provider_mapper" "canvas_project_owners" {
 
   depends_on = [
     keycloak_group.canvas_project_owners
+  ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "canvas_project_owners_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.canvas_project_owners_new_grp
+}
+
+resource "keycloak_group_roles" "canvas_project_owners_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.canvas_project_owners_new[0].id
+  role_ids = [
+    keycloak_role.canvas_manager.id,
+    keycloak_role.canvas_backend_manager.id,
   ]
 }
 
@@ -202,10 +239,13 @@ resource "keycloak_openid_client" "canvas_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
+  # Disable full scope so only explicitly mapped roles appear in the Scope tab
+  full_scope_allowed = false
+
   valid_redirect_uris = [
     "http://localhost:3000/auth/callback"
   ]
-  web_origins         = []
+  web_origins = []
 }
 
 # =============================================================================
@@ -269,11 +309,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "canvas_region" {
   client_id = keycloak_openid_client.canvas.id
   name      = "region"
 
-  claim_name       = "region"
+  claim_name = "region"
 
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -286,11 +326,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "canvas_backend_regio
   client_id = keycloak_openid_client.canvas_backend.id
   name      = "region"
 
-  claim_name       = "region"
-  
+  claim_name = "region"
+
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true

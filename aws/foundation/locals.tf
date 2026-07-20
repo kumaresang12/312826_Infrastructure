@@ -31,7 +31,7 @@ locals {
   # =============================================================================
   # Dynamic URL Construction
   # Pattern: https://{environment_name}.{domain_name}
-  # Example: https://devops03.riai.accenture.com
+  # Example: https://devops18.riai.accenture.com
   # 
   # NOTE: Module-specific URLs (keycloak, temporal, milvus, opa) are managed
   # by their respective modules, not foundation. Foundation only provides
