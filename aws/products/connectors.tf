@@ -30,10 +30,11 @@ resource "keycloak_group_roles" "connector_admin" {
   count    = var.enable_connectors ? 1 : 0
   realm_id = local.keycloak_realm_name
   group_id = keycloak_group.connector_admin[0].id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.connector_admin[0].id,
     keycloak_role.connectors_backend_manager[0].id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "connector_admin" {
@@ -77,10 +78,11 @@ resource "keycloak_group_roles" "connector_executor" {
   count    = var.enable_connectors ? 1 : 0
   realm_id = local.keycloak_realm_name
   group_id = keycloak_group.connector_executor[0].id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.connector_executor[0].id,
     keycloak_role.connectors_backend_viewer[0].id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "connector_executor" {

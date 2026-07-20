@@ -152,7 +152,7 @@ resource "keycloak_generic_role_mapper" "ump_backend_canvas_backend_viewer" {
 # -----------------------------------------------------------------------------
 
 data "keycloak_role" "authorized_idp" {
-  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  count    = var.enable_granular_env_access ? 1 : 0
   realm_id = local.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }

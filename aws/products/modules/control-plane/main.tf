@@ -16,6 +16,9 @@
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
 
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
+
   # Control Plane external URLs
   control_plane_external_url         = var.environment_base_url != "" ? "${var.environment_base_url}${var.control_plane_path}" : ""
   control_plane_backend_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.control_plane_backend_path}" : ""
@@ -40,6 +43,13 @@ locals {
 # Control Plane Realm Roles, Groups, and External OIDC Mappers
 # =============================================================================
 
+# authorized_idp role lookup
+data "keycloak_role" "authorized_idp" {
+  count    = var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
 resource "keycloak_role" "control_plane_admin" {
   realm_id    = var.keycloak_realm_name
   name        = local.control_plane_admin_role
@@ -54,11 +64,12 @@ resource "keycloak_group" "control_plane_admin" {
 resource "keycloak_group_roles" "control_plane_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.control_plane_admin.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.control_plane_admin.id,
     keycloak_role.control_plane_manager.id,
     keycloak_role.control_plane_backend_manager.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_role" "control_plane_operator" {
@@ -75,11 +86,12 @@ resource "keycloak_group" "control_plane_operator" {
 resource "keycloak_group_roles" "control_plane_operator" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.control_plane_operator.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.control_plane_operator.id,
     keycloak_role.control_plane_viewer.id,
     keycloak_role.control_plane_backend_viewer.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "control_plane_admin" {

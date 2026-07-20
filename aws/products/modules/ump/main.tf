@@ -26,7 +26,7 @@ terraform {
 
 # authorized_idp role lookup (temporary)
 data "keycloak_role" "authorized_idp" {
-  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  count    = var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -82,6 +82,7 @@ resource "keycloak_group_roles" "ump_admin" {
     keycloak_role.ump_backend_manager.id,
     var.canvas_web_manager_role_id,
     var.canvas_backend_manager_role_id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
   ])
 }
 
@@ -105,6 +106,7 @@ resource "keycloak_group_roles" "ump_executor" {
     keycloak_role.ump_backend_viewer.id,
     var.canvas_web_viewer_role_id,
     var.canvas_backend_viewer_role_id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
   ])
 }
 
