@@ -236,8 +236,6 @@ resource "keycloak_openid_client" "canvas_backend" {
   direct_access_grants_enabled = false
   service_accounts_enabled     = true
 
-  full_scope_allowed = false
-
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
