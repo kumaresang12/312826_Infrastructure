@@ -266,6 +266,21 @@ resource "keycloak_openid_audience_protocol_mapper" "construct_backend_integrati
   add_to_id_token          = false
 }
 
+# Integration Hub Backend <-> UMP Backend Integration
+# Adds UMP Backend client roles to Integration Hub Backend client scope.
+resource "keycloak_generic_role_mapper" "integration_hub_backend_ump_backend_manager" {
+  count     = var.enable_integration_hub && var.enable_ump && startswith(var.environment_name, "ump") ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  role_id   = module.ump[0].ump_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "integration_hub_backend_ump_backend_viewer" {
+  count     = var.enable_integration_hub && var.enable_ump && startswith(var.environment_name, "ump") ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  role_id   = module.ump[0].ump_backend_viewer_role_id
+}
 resource "keycloak_generic_role_mapper" "construct_backend_integration_hub_backend_manager" {
   count     = var.enable_construct && var.enable_integration_hub ? 1 : 0
   realm_id  = local.keycloak_realm_name
@@ -299,17 +314,3 @@ resource "keycloak_generic_role_mapper" "ump_backend_enterprise_memory_backend_v
 
 # Integration Hub Backend <-> UMP Backend Integration
 # Adds Integration Hub Backend manager and viewer roles to UMP Backend client scope.
-
-resource "keycloak_generic_role_mapper" "ump_backend_integration_hub_backend_manager" {
-  count     = var.enable_ump && var.enable_integration_hub ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = module.ump[0].keycloak_backend_client_uuid
-  role_id   = module.integration_hub[0].integration_hub_backend_manager_role_id
-}
-
-resource "keycloak_generic_role_mapper" "ump_backend_integration_hub_backend_viewer" {
-  count     = var.enable_ump && var.enable_integration_hub ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = module.ump[0].keycloak_backend_client_uuid
-  role_id   = module.integration_hub[0].integration_hub_backend_viewer_role_id
-}
