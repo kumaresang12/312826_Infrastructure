@@ -356,3 +356,9 @@ variable "oidc_access_claim_value" {
   default     = "riai-access"
 }
 
+variable "enable_granular_env_access" {
+  description = "Whether to create the granular environment IDP login flow (authorized_idp realm role + deny-if-no-env-access post-login flow). Set to false for environments that do not restrict login via IDP group membership."
+  type        = bool
+  default     = false
+}
+

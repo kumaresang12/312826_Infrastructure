@@ -23,6 +23,7 @@
 # -----------------------------------------------------------------------------
 
 resource "keycloak_role" "authorized_idp" {
+  count       = var.enable_granular_env_access ? 1 : 0
   realm_id    = keycloak_realm.riai.id
   name        = local.authorized_idp_role_name
   description = "Grants access through the Accenture ESO IDP post-login flow. Users must have this role to log in via the Accenture OIDC identity provider."
@@ -46,6 +47,7 @@ resource "keycloak_role" "authorized_idp" {
 # -----------------------------------------------------------------------------
 
 resource "keycloak_authentication_flow" "deny_if_no_env_access" {
+  count       = var.enable_granular_env_access ? 1 : 0
   realm_id    = keycloak_realm.riai.id
   alias       = "deny if no env access"
   description = "Post-login flow that denies access to users who do not have the ${local.authorized_idp_role_name} realm role."
@@ -54,9 +56,10 @@ resource "keycloak_authentication_flow" "deny_if_no_env_access" {
 
 # Subflow: check env access (CONDITIONAL)
 resource "keycloak_authentication_subflow" "check_env_access" {
+  count             = var.enable_granular_env_access ? 1 : 0
   realm_id          = keycloak_realm.riai.id
   alias             = "check env access"
-  parent_flow_alias = keycloak_authentication_flow.deny_if_no_env_access.alias
+  parent_flow_alias = keycloak_authentication_flow.deny_if_no_env_access[0].alias
   provider_id       = "basic-flow"
   description       = "Denies access if the user does not hold the ${local.authorized_idp_role_name} realm role."
   requirement       = "CONDITIONAL"
@@ -67,8 +70,9 @@ resource "keycloak_authentication_subflow" "check_env_access" {
 
 # Execution 1: Condition — user role (checks for absence of authorized_idp)
 resource "keycloak_authentication_execution" "check_env_access_condition" {
+  count             = var.enable_granular_env_access ? 1 : 0
   realm_id          = keycloak_realm.riai.id
-  parent_flow_alias = keycloak_authentication_subflow.check_env_access.alias
+  parent_flow_alias = keycloak_authentication_subflow.check_env_access[0].alias
   authenticator     = "conditional-user-role"
   requirement       = "REQUIRED"
   priority          = 10
@@ -77,19 +81,21 @@ resource "keycloak_authentication_execution" "check_env_access_condition" {
 }
 
 resource "keycloak_authentication_execution_config" "check_env_access_condition" {
+  count        = var.enable_granular_env_access ? 1 : 0
   realm_id     = keycloak_realm.riai.id
-  execution_id = keycloak_authentication_execution.check_env_access_condition.id
+  execution_id = keycloak_authentication_execution.check_env_access_condition[0].id
   alias        = "check env access condition config"
   config = {
-    condUserRole  = keycloak_role.authorized_idp.name
+    condUserRole  = keycloak_role.authorized_idp[0].name
     negate = "true"
   }
 }
 
 # Execution 2: Deny access — inside the CONDITIONAL
 resource "keycloak_authentication_execution" "check_env_access_deny" {
+  count             = var.enable_granular_env_access ? 1 : 0
   realm_id          = keycloak_realm.riai.id
-  parent_flow_alias = keycloak_authentication_subflow.check_env_access.alias
+  parent_flow_alias = keycloak_authentication_subflow.check_env_access[0].alias
   authenticator     = "deny-access-authenticator"
   requirement       = "REQUIRED"
   priority          = 20
@@ -99,8 +105,9 @@ resource "keycloak_authentication_execution" "check_env_access_deny" {
 
 # Execution 3: Allow access — top-level, sibling of the subflow
 resource "keycloak_authentication_execution" "check_env_access_allow" {
+  count             = var.enable_granular_env_access ? 1 : 0
   realm_id          = keycloak_realm.riai.id
-  parent_flow_alias = keycloak_authentication_flow.deny_if_no_env_access.alias
+  parent_flow_alias = keycloak_authentication_flow.deny_if_no_env_access[0].alias
   authenticator     = "allow-access-authenticator"
   requirement       = "REQUIRED"
   priority          = 20
