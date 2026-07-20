@@ -817,8 +817,9 @@ def t15_rule_actions_well_formed(
     if target_group_arns:
         try:
             # API supports batching; keep chunking conservative.
-            for i in range(0, len(target_group_arns), 20):
-                chunk = list(target_group_arns)[i : i + 20]
+            arns_list = sorted(target_group_arns)
+            for i in range(0, len(arns_list), 20):
+                chunk = arns_list[i : i + 20]
                 elb.describe_target_groups(TargetGroupArns=chunk)
         except ClientError as e:
             run_results.add_failed(check, f"Failed to resolve referenced target groups: {e}", test_case=None)

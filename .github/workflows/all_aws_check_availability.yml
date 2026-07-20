@@ -991,17 +991,7 @@ jobs:
           ECR_IMAGE_TAG_STATUS="$(derive_status "${{ steps.ecr-image-tag-existence-sanity.outcome }}" "${{ steps.ecr-image-tag-existence-sanity.outputs.warning }}")"
 
           # Worst-case aggregate: failure > cancelled > warning > success > skipped
-          EKS_COMBINED_STATUS="success"
-          for STATUS in "$EKS_RUNTIME_STATUS" "$ECR_IMAGE_TAG_STATUS"; do
-            if [ "$STATUS" = "failure" ]; then
-              EKS_COMBINED_STATUS="failure"
-              break
-            elif [ "$STATUS" = "cancelled" ] && [ "$EKS_COMBINED_STATUS" != "failure" ]; then
-              EKS_COMBINED_STATUS="cancelled"
-            elif [ "$STATUS" = "warning" ] && [ "$EKS_COMBINED_STATUS" != "failure" ] && [ "$EKS_COMBINED_STATUS" != "cancelled" ]; then
-              EKS_COMBINED_STATUS="warning"
-            fi
-          done
+          EKS_COMBINED_STATUS="$(derive_status "$EKS_RUNTIME_STATUS" "$ECR_IMAGE_TAG_STATUS")"
 
           EKS_RUNTIME_DURATION="${{ steps.eks-diagnostics.outputs.duration }}"
           ECR_IMAGE_TAG_DURATION="${{ steps.ecr-image-tag-existence-sanity.outputs.duration }}"
