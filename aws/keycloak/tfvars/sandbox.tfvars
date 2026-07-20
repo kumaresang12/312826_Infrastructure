@@ -24,4 +24,4 @@ keycloak_health_check_timeout  = 10
 # Logging - More verbose for development
 keycloak_log_level = "DEBUG"
 
-enable_granular_env_access = true
+enable_granular_env_access = false
