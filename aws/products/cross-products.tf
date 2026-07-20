@@ -147,20 +147,20 @@ resource "keycloak_generic_role_mapper" "ump_backend_canvas_backend_viewer" {
 }
 
 # Canvas Backend <-> Control Plane Backend Integration
-# Adds Canvas Backend client roles to Control Plane Backend client scope.
-resource "keycloak_generic_role_mapper" "control_plane_backend_canvas_backend_manager" {
+# Adds Control Plane Backend client roles to Canvas Backend client scope.
+
+resource "keycloak_generic_role_mapper" "canvas_backend_control_plane_backend_manager" {
   count     = var.enable_canvas && var.enable_control_plane ? 1 : 0
   realm_id  = local.keycloak_realm_name
-  client_id = module.control_plane[0].keycloak_backend_client_uuid
-  role_id   = module.canvas[0].canvas_backend_manager_role_id
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.control_plane[0].control_plane_backend_manager_role_id
 }
 
-
-resource "keycloak_generic_role_mapper" "control_plane_backend_canvas_backend_viewer" {
+resource "keycloak_generic_role_mapper" "canvas_backend_control_plane_backend_viewer" {
   count     = var.enable_canvas && var.enable_control_plane ? 1 : 0
   realm_id  = local.keycloak_realm_name
-  client_id = module.control_plane[0].keycloak_backend_client_uuid
-  role_id   = module.canvas[0].canvas_backend_viewer_role_id
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.control_plane[0].control_plane_backend_viewer_role_id
 }
 
 # -----------------------------------------------------------------------------
