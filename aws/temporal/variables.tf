@@ -370,6 +370,12 @@ variable "enable_https" {
 # ALB Integration (read from SSM but can be overridden)
 # =============================================================================
 
+variable "enable_alb_integration" {
+  description = "Enable ALB integration (listener rule, target group, ASG attachment). Set to false for EKS Auto Mode or when ALB is not yet deployed."
+  type        = bool
+  default     = true
+}
+
 variable "alb_https_listener_arn" {
   description = "DEPRECATED: ARN of the ALB HTTPS listener - now read from SSM"
   type        = string

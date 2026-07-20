@@ -404,6 +404,8 @@ data "kubernetes_service" "temporal_web" {
 
 # Target Group for Temporal Web NodePort
 resource "aws_lb_target_group" "temporal" {
+  count = var.enable_alb_integration ? 1 : 0
+
   name     = "temporal-${var.environment_name}-web-tg"
   port     = try(data.kubernetes_service.temporal_web.spec[0].port[0].node_port, 30080)
   protocol = "HTTP"
@@ -437,12 +439,14 @@ resource "aws_lb_target_group" "temporal" {
 
 # ALB Listener Rule for /temporal path
 resource "aws_lb_listener_rule" "temporal" {
+  count = var.enable_alb_integration ? 1 : 0
+
   listener_arn = local.alb_https_listener_arn
   priority     = var.alb_listener_rule_priority
 
   action {
     type             = "forward"
-    target_group_arn = aws_lb_target_group.temporal.arn
+    target_group_arn = aws_lb_target_group.temporal[0].arn
   }
 
   condition {
@@ -458,6 +462,8 @@ resource "aws_lb_listener_rule" "temporal" {
 
 # Auto-register EKS nodes to the Temporal target group
 resource "aws_autoscaling_attachment" "temporal" {
+  count = var.enable_alb_integration ? 1 : 0
+
   autoscaling_group_name = local.autoscaling_group_name
-  lb_target_group_arn    = aws_lb_target_group.temporal.arn
+  lb_target_group_arn    = aws_lb_target_group.temporal[0].arn
 }

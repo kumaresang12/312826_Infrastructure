@@ -186,6 +186,12 @@ variable "enable_alb_integration" {
   default     = true
 }
 
+variable "eks_auto_mode" {
+  description = "Whether EKS Auto Mode is enabled. When true, uses IP-based target group with TargetGroupBinding instead of ASG attachment."
+  type        = bool
+  default     = true
+}
+
 variable "alb_https_listener_arn" {
   description = "DEPRECATED: ARN of the ALB HTTPS listener - now read from SSM"
   type        = string

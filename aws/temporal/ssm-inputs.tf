@@ -34,14 +34,16 @@ data "aws_ssm_parameter" "vpc_id" {
 }
 
 # -----------------------------------------------------------------------------
-# ALB Configuration (from EKS pipeline) - Required for Temporal
+# ALB Configuration (from EKS pipeline) - Optional, guarded by enable_alb_integration
 # -----------------------------------------------------------------------------
 data "aws_ssm_parameter" "alb_https_listener_arn" {
-  name = "${local.ssm_prefix}/alb/https_listener_arn"
+  count = var.enable_alb_integration ? 1 : 0
+  name  = "${local.ssm_prefix}/alb/https_listener_arn"
 }
 
 data "aws_ssm_parameter" "autoscaling_group_name" {
-  name = "${local.ssm_prefix}/autoscaling/group_name"
+  count = var.enable_alb_integration ? 1 : 0
+  name  = "${local.ssm_prefix}/autoscaling/group_name"
 }
 
 # -----------------------------------------------------------------------------
@@ -121,9 +123,9 @@ locals {
   # VPC Configuration
   vpc_id = data.aws_ssm_parameter.vpc_id.value
 
-  # ALB Configuration
-  alb_https_listener_arn = data.aws_ssm_parameter.alb_https_listener_arn.value
-  autoscaling_group_name = data.aws_ssm_parameter.autoscaling_group_name.value
+  # ALB Configuration (optional - only if enable_alb_integration is true)
+  alb_https_listener_arn = var.enable_alb_integration ? data.aws_ssm_parameter.alb_https_listener_arn[0].value : ""
+  autoscaling_group_name = var.enable_alb_integration ? data.aws_ssm_parameter.autoscaling_group_name[0].value : ""
 
   # Aurora Configuration (optional SSM override)
   aurora_endpoint = var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint.value : var.postgresql_host

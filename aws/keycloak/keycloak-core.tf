@@ -110,11 +110,11 @@ resource "aws_lb_target_group" "keycloak" {
   count = var.enable_alb_integration ? 1 : 0
 
   name     = "keycloak-${var.environment_name}-tg"
-  port     = data.kubernetes_service.keycloak.spec[0].port[0].node_port
+  port     = var.eks_auto_mode ? var.keycloak_service_port : data.kubernetes_service.keycloak.spec[0].port[0].node_port
   protocol = "HTTP"
   vpc_id   = local.vpc_id
 
-  target_type = "instance"
+  target_type = var.eks_auto_mode ? "ip" : "instance"
 
   health_check {
     enabled             = true
@@ -164,10 +164,36 @@ resource "aws_lb_listener_rule" "keycloak" {
   })
 }
 
-# Auto-register EKS nodes to the Keycloak target group
+# Auto-register EKS nodes to the Keycloak target group (standard mode only)
 resource "aws_autoscaling_attachment" "keycloak" {
-  count = var.enable_alb_integration ? 1 : 0
+  count = var.enable_alb_integration && !var.eks_auto_mode ? 1 : 0
 
   autoscaling_group_name = local.autoscaling_group_name
   lb_target_group_arn    = aws_lb_target_group.keycloak[0].arn
+}
+
+# -----------------------------------------------------------------------------
+# TargetGroupBinding for EKS Auto Mode (IP-based target registration)
+# The AWS Load Balancer Controller watches this CRD and registers pod IPs
+# into the target group. Flow: ALB -> TG (IP) -> Keycloak pod
+# -----------------------------------------------------------------------------
+resource "kubernetes_manifest" "keycloak_target_group_binding" {
+  count = var.enable_alb_integration && var.eks_auto_mode ? 1 : 0
+
+  manifest = {
+    apiVersion = "elbv2.k8s.aws/v1beta1"
+    kind       = "TargetGroupBinding"
+    metadata = {
+      name      = "keycloak-tgb"
+      namespace = kubernetes_namespace.keycloak.metadata[0].name
+    }
+    spec = {
+      serviceRef = {
+        name = "keycloak"
+        port = var.keycloak_service_port
+      }
+      targetGroupARN = aws_lb_target_group.keycloak[0].arn
+      targetType     = "ip"
+    }
+  }
 }

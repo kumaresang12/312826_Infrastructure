@@ -38,17 +38,17 @@ output "temporal_web_nodeport" {
 
 output "temporal_target_group_arn" {
   description = "ARN of the Temporal target group"
-  value       = aws_lb_target_group.temporal.arn
+  value       = var.enable_alb_integration ? aws_lb_target_group.temporal[0].arn : ""
 }
 
 output "temporal_target_group_name" {
   description = "Name of the Temporal target group"
-  value       = aws_lb_target_group.temporal.name
+  value       = var.enable_alb_integration ? aws_lb_target_group.temporal[0].name : ""
 }
 
 output "temporal_listener_rule_arn" {
   description = "ARN of the Temporal ALB listener rule"
-  value       = aws_lb_listener_rule.temporal.arn
+  value       = var.enable_alb_integration ? aws_lb_listener_rule.temporal[0].arn : ""
 }
 
 # =============================================================================

@@ -94,9 +94,11 @@ resource "aws_ssm_parameter" "temporal_port" {
 # ALB Integration Outputs
 # -----------------------------------------------------------------------------
 resource "aws_ssm_parameter" "temporal_target_group_arn" {
+  count = var.enable_alb_integration ? 1 : 0
+
   name        = "${local.ssm_prefix}/temporal/target_group_arn"
   type        = "String"
-  value       = aws_lb_target_group.temporal.arn
+  value       = aws_lb_target_group.temporal[0].arn
   description = "ARN of Temporal ALB target group"
 
   tags = local.common_tags
@@ -107,9 +109,11 @@ resource "aws_ssm_parameter" "temporal_target_group_arn" {
 }
 
 resource "aws_ssm_parameter" "temporal_listener_rule_arn" {
+  count = var.enable_alb_integration ? 1 : 0
+
   name        = "${local.ssm_prefix}/temporal/listener_rule_arn"
   type        = "String"
-  value       = aws_lb_listener_rule.temporal.arn
+  value       = aws_lb_listener_rule.temporal[0].arn
   description = "ARN of Temporal ALB listener rule"
 
   tags = local.common_tags

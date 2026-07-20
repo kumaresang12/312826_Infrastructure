@@ -42,7 +42,7 @@ data "aws_ssm_parameter" "alb_https_listener_arn" {
 }
 
 data "aws_ssm_parameter" "autoscaling_group_name" {
-  count = var.enable_alb_integration ? 1 : 0
+  count = var.enable_alb_integration && !var.eks_auto_mode ? 1 : 0
   name  = "${local.ssm_prefix}/autoscaling/group_name"
 }
 
@@ -97,7 +97,7 @@ locals {
 
   # ALB Configuration (optional - only if enable_alb_integration is true)
   alb_https_listener_arn = var.enable_alb_integration ? data.aws_ssm_parameter.alb_https_listener_arn[0].value : ""
-  autoscaling_group_name = var.enable_alb_integration ? data.aws_ssm_parameter.autoscaling_group_name[0].value : ""
+  autoscaling_group_name = var.enable_alb_integration && !var.eks_auto_mode ? data.aws_ssm_parameter.autoscaling_group_name[0].value : ""
 
   # Aurora Configuration (optional SSM override)
   aurora_endpoint = var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint.value : var.aurora_endpoint

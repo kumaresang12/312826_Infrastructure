@@ -207,6 +207,16 @@ jobs:
             echo "📦 Using custom LiteLLM image: ${{ steps.custom-image.outputs.repository }}:${{ steps.custom-image.outputs.tag }}"
           fi
           
+          # Optional ALB integration (defaults to true, set ENABLE_ALB_INTEGRATION=false to disable)
+          if [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
+          fi
+          
+          # Optional nginx ingress mode (defaults to false, set USE_NGINX_INGRESS=true for EKS Auto Mode)
+          if [ -n "${{ vars.USE_NGINX_INGRESS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}use_nginx_ingress=${{ vars.USE_NGINX_INGRESS }}"$'\n'
+          fi
+          
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -350,6 +360,16 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_image_repository=${{ steps.custom-image.outputs.repository }}"$'\n'
             ADDITIONAL_VARS="${ADDITIONAL_VARS}litellm_image_tag=${{ steps.custom-image.outputs.tag }}"$'\n'
             echo "📦 Using custom LiteLLM image: ${{ steps.custom-image.outputs.repository }}:${{ steps.custom-image.outputs.tag }}"
+          fi
+          
+          # Optional ALB integration (defaults to true, set ENABLE_ALB_INTEGRATION=false to disable)
+          if [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
+          fi
+          
+          # Optional nginx ingress mode (defaults to false, set USE_NGINX_INGRESS=true for EKS Auto Mode)
+          if [ -n "${{ vars.USE_NGINX_INGRESS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}use_nginx_ingress=${{ vars.USE_NGINX_INGRESS }}"$'\n'
           fi
           
           # Store in environment file for next step
@@ -628,6 +648,16 @@ jobs:
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
+          fi
+          
+          # Optional ALB integration (defaults to true, set ENABLE_ALB_INTEGRATION=false to disable)
+          if [ -n "${{ vars.ENABLE_ALB_INTEGRATION }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_alb_integration=${{ vars.ENABLE_ALB_INTEGRATION }}"$'\n'
+          fi
+          
+          # Optional nginx ingress mode (defaults to false, set USE_NGINX_INGRESS=true for EKS Auto Mode)
+          if [ -n "${{ vars.USE_NGINX_INGRESS }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}use_nginx_ingress=${{ vars.USE_NGINX_INGRESS }}"$'\n'
           fi
           
           # Store in environment file for next step
