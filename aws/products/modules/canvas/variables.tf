@@ -68,6 +68,12 @@ variable "keycloak_default_group_mode" {
   default     = "restricted"
 }
 
+variable "enable_granular_env_access" {
+  description = "Whether to create the authorized_idp data source lookup and new generic groups."
+  type        = bool
+  default     = false
+}
+
 variable "pkce_code_challenge_method" {
   description = "PKCE code challenge method for canvas-web client (empty or S256)"
   type        = string

@@ -9,7 +9,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 6.26"  # Previous: ~> 5.0 (upgraded for aws_neptunegraph_graph support)
+      version = "~> 6.26" # Previous: ~> 5.0 (upgraded for aws_neptunegraph_graph support)
     }
     keycloak = {
       source  = "keycloak/keycloak"
@@ -27,6 +27,7 @@ terraform {
 # =============================================================================
 
 data "keycloak_role" "authorized_idp" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -48,14 +49,14 @@ locals {
   marketplace_cdn_domain_name = var.domain_name != "" ? "${var.environment_name}-marketplace-cdn.${var.domain_name}" : ""
 
   # Marketplace Keycloak role/group names
-  marketplace_admin_role       = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-admin"
-  marketplace_admin_group      = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-admin"
-  marketplace_contributor_role = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-contributor"
+  marketplace_admin_role        = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-admin"
+  marketplace_admin_group       = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-admin"
+  marketplace_contributor_role  = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-contributor"
   marketplace_contributor_group = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-contributor"
-  marketplace_reviewer_role    = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-reviewer"
-  marketplace_reviewer_group   = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-reviewer"
-  marketplace_user_role        = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-user"
-  marketplace_user_group       = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-user"
+  marketplace_reviewer_role     = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-reviewer"
+  marketplace_reviewer_group    = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-reviewer"
+  marketplace_user_role         = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-user"
+  marketplace_user_group        = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-user"
 
   # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
   marketplace_admin_new_group       = "marketplace-admin"
@@ -256,13 +257,13 @@ resource "keycloak_custom_identity_provider_mapper" "marketplace_user" {
 # =============================================================================
 
 resource "keycloak_group" "marketplace_admin_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.marketplace_admin_new_group
 }
 
 resource "keycloak_group_roles" "marketplace_admin_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_admin_new[0].id
   role_ids = [
@@ -272,13 +273,13 @@ resource "keycloak_group_roles" "marketplace_admin_new" {
 }
 
 resource "keycloak_group" "marketplace_contributor_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.marketplace_contributor_new_group
 }
 
 resource "keycloak_group_roles" "marketplace_contributor_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_contributor_new[0].id
   role_ids = [
@@ -288,13 +289,13 @@ resource "keycloak_group_roles" "marketplace_contributor_new" {
 }
 
 resource "keycloak_group" "marketplace_reviewer_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.marketplace_reviewer_new_group
 }
 
 resource "keycloak_group_roles" "marketplace_reviewer_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_reviewer_new[0].id
   role_ids = [
@@ -304,13 +305,13 @@ resource "keycloak_group_roles" "marketplace_reviewer_new" {
 }
 
 resource "keycloak_group" "marketplace_user_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.marketplace_user_new_group
 }
 
 resource "keycloak_group_roles" "marketplace_user_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_user_new[0].id
   role_ids = [
@@ -438,12 +439,12 @@ resource "keycloak_openid_client" "marketplace_backend" {
   implicit_flow_enabled        = false
   direct_access_grants_enabled = false
   service_accounts_enabled     = true
-  
+
   # Disable full scope, roles are assigned via keycloak_generic_role_mapper
   full_scope_allowed = false
 
   authorization {
-    policy_enforcement_mode          = "ENFORCING"
+    policy_enforcement_mode = "ENFORCING"
   }
 
   # Enable Standard Token Exchange
@@ -594,11 +595,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "marketplace_region" 
   client_id = keycloak_openid_client.marketplace.id
   name      = "region"
 
-  claim_name       = "region"
+  claim_name = "region"
 
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -611,11 +612,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "marketplace_backend_
   client_id = keycloak_openid_client.marketplace_backend.id
   name      = "region"
 
-  claim_name       = "region"
-  
+  claim_name = "region"
+
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true

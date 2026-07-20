@@ -67,6 +67,12 @@ variable "keycloak_default_group_mode" {
   default     = "restricted"
 }
 
+variable "enable_granular_env_access" {
+  description = "Whether to create the authorized_idp data source lookup and new generic groups."
+  type        = bool
+  default     = false
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Control Tower"
   type        = string

@@ -62,6 +62,7 @@ resource "keycloak_custom_identity_provider_mapper" "riai_access_group_mapper" {
 # =============================================================================
 
 resource "keycloak_group" "riai_default_group" {
+  count    = var.enable_granular_env_access ? 1 : 0
   realm_id = keycloak_realm.riai.id
   name     = "riai-default-group"
 }
@@ -70,7 +71,7 @@ resource "keycloak_group" "riai_default_group" {
 # This prevents Keycloak from overwriting manual role adjustments made by admins
 # in restricted environments after first login.
 resource "keycloak_custom_identity_provider_mapper" "riai_default_group_mapper" {
-  count                    = local.sso_oidc_provider_id != "" ? 1 : 0
+  count                    = local.sso_oidc_provider_id != "" && var.enable_granular_env_access ? 1 : 0
   realm                    = keycloak_realm.riai.id
   name                     = "riai-default-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
@@ -83,5 +84,5 @@ resource "keycloak_custom_identity_provider_mapper" "riai_default_group_mapper" 
     claims = jsonencode([{ key = "roles", value = var.oidc_access_claim_value }])
   }
 
-  depends_on = [keycloak_group.riai_default_group]
+  depends_on = [keycloak_group.riai_default_group[0]]
 }

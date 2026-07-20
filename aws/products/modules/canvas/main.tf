@@ -13,6 +13,7 @@
 
 # authorized_idp role lookup (temporary)
 data "keycloak_role" "authorized_idp" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -98,13 +99,13 @@ resource "keycloak_custom_identity_provider_mapper" "canvas_project_owners" {
 # =============================================================================
 
 resource "keycloak_group" "canvas_project_owners_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.canvas_project_owners_new_grp
 }
 
 resource "keycloak_group_roles" "canvas_project_owners_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.canvas_project_owners_new[0].id
   role_ids = [
