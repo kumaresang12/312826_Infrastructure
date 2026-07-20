@@ -24,6 +24,8 @@ locals {
 
   # Enterprise Memory external URL
   enterprise_memory_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.enterprise_memory_path}" : ""
+  # Enterprise Memory Cognee external URL
+  cognee_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.cognee_path}" : ""
   # Enterprise Memory Keycloak role/group names
   enterprise_memory_admin_role     = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_admin"
   enterprise_memory_admin_group    = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_admin"
@@ -444,6 +446,17 @@ resource "aws_ssm_parameter" "enterprise_memory_external_url" {
   type        = "String"
   value       = local.enterprise_memory_external_url
   description = "enterprise_memory external URL"
+
+  tags = local.module_tags
+}
+
+resource "aws_ssm_parameter" "cognee_external_url" {
+  count = local.cognee_external_url != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/enterprise_memory/cognee_external_url"
+  type        = "String"
+  value       = local.cognee_external_url
+  description = "enterprise_memory Cognee external URL"
 
   tags = local.module_tags
 }

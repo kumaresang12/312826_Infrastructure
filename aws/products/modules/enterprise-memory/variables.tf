@@ -101,6 +101,12 @@ variable "enterprise_memory_path" {
   default     = "/riai/enterprise-memory"
 }
 
+variable "cognee_path" {
+  description = "URL path for Enterprise Memory Cognee API"
+  type        = string
+  default     = "/riai/enterprise-memory-cognee/api"
+}
+
 variable "environment_base_url" {
   description = "Base URL for the environment (e.g., https://devops18.riai.rockwellautomation.com)"
   type        = string
