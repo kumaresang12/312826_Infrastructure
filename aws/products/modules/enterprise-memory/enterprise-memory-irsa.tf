@@ -100,22 +100,19 @@ data "aws_iam_policy_document" "cognee_neptune_analytics_access" {
       "neptune-graph:WriteDataViaQuery",
       "neptune-graph:GetGraphSummary",
       "neptune-graph:GetGraph",
+      "neptune-graph:GetQueryStatus",
     ]
     resources = ["arn:aws:neptune-graph:${var.aws_region}:*:graph/*"]
   }
 
   statement {
-    sid    = "NeptuneGraphWildcard"
+    sid    = "NeptuneGraphListActions"
     effect = "Allow"
     actions = [
-      "neptune-graph:DeleteDataViaQuery",
-      "neptune-graph:ReadDataViaQuery",
-      "neptune-graph:WriteDataViaQuery",
-      "neptune-graph:GetGraphSummary",
-      "neptune-graph:GetQueryStatus",
       "neptune-graph:ListGraphs",
     ]
-    resources = ["*"]
+    # ListGraphs is an account-level list operation and does not support resource-level restrictions
+    resources = ["*"] #checkov:skip=CKV_AWS_283:ListGraphs requires wildcard - no resource-level restriction supported
   }
 }
 
