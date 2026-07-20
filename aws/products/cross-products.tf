@@ -314,6 +314,54 @@ resource "keycloak_generic_role_mapper" "construct_backend_integration_hub_backe
   role_id   = module.integration_hub[0].integration_hub_backend_viewer_role_id
 }
 
+# -----------------------------------------------------------------------------
+# Canvas Backend <-> Marketplace Integration
+# -----------------------------------------------------------------------------
+# Adds Marketplace Backend client roles to Canvas Backend client scope so
+# Canvas can call Marketplace on behalf of users (OBO / Canvas → Marketplace flow).
+
+resource "keycloak_generic_role_mapper" "canvas_backend_marketplace_backend_manager" {
+  count     = var.enable_canvas && var.enable_marketplace ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.marketplace[0].marketplace_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "canvas_backend_marketplace_backend_admin" {
+  count     = var.enable_canvas && var.enable_marketplace ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.marketplace[0].marketplace_backend_admin_role_id
+}
+
+resource "keycloak_generic_role_mapper" "canvas_backend_marketplace_backend_contributor" {
+  count     = var.enable_canvas && var.enable_marketplace ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.marketplace[0].marketplace_backend_contributor_role_id
+}
+
+resource "keycloak_generic_role_mapper" "canvas_backend_marketplace_backend_reviewer" {
+  count     = var.enable_canvas && var.enable_marketplace ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.marketplace[0].marketplace_backend_reviewer_role_id
+}
+
+resource "keycloak_generic_role_mapper" "canvas_backend_marketplace_backend_user" {
+  count     = var.enable_canvas && var.enable_marketplace ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.marketplace[0].marketplace_backend_user_role_id
+}
+
+resource "keycloak_generic_role_mapper" "canvas_backend_marketplace_backend_viewer" {
+  count     = var.enable_canvas && var.enable_marketplace ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.marketplace[0].marketplace_backend_viewer_role_id
+}
+
 # Enterprise Memory Backend <-> UMP Backend Integration
 # Adds Enterprise Memory Backend manager and viewer roles to UMP Backend client scope.
 

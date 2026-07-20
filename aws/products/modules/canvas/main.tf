@@ -241,6 +241,9 @@ resource "keycloak_openid_client" "canvas_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
+  # Disable full scope so only explicitly mapped roles appear in the Scope tab
+  full_scope_allowed = false
+
   valid_redirect_uris = [
     "http://localhost:3000/auth/callback"
   ]
