@@ -7,7 +7,7 @@
 # =============================================================================
 
 locals {
-  talent_acquisition_bucket_name = "riai-${var.environment_name}-ta-bucket"
+  talent_acquisition_bucket_name = "riai-${var.environment_name}-talentacquisition"
 }
 
 # -----------------------------------------------------------------------------
