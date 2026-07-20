@@ -1709,7 +1709,7 @@ _RUNTIME_OPERATORS: Final[set[str]] = {
     "containers_present", "container_tokens", "env_matches", "container_port",
     "http_probe", "container_mount", "volume", "service_contract", "secret_metadata",
     "field_contains", "container_field_matches", "field_compare", "env_present",
-    "env_from_configmap", "exec_probe", "configmap_value_pattern",
+    "env_from_configmap", "exec_probe", "configmap_value_pattern", "service_port",
 }
 
 
@@ -2364,6 +2364,29 @@ def _runtime_rule_passes(kubernetes: dict[str, Any], rule: dict[str, Any]) -> bo
                 for p in ports
             )
         )
+    if operator == "service_port":
+        expected_port = _to_int_port(rule.get("port"))
+        if expected_port is None:
+            return False
+        expected_target = rule.get("target_port")
+        expected_name = str(rule.get("port_name", ""))
+        expected_protocol = str(rule.get("protocol", "TCP")).upper()
+        for port in resource.get("ports", []) or []:
+            if _to_int_port(port.get("port")) != expected_port:
+                continue
+            if expected_name and str(port.get("name", "")) != expected_name:
+                continue
+            if str(port.get("protocol", "TCP")).upper() != expected_protocol:
+                continue
+            if expected_target is None:
+                return True
+            actual_target = port.get("target_port")
+            if _to_int_port(expected_target) is not None:
+                if _to_int_port(actual_target) == _to_int_port(expected_target):
+                    return True
+            elif str(actual_target) == str(expected_target):
+                return True
+        return False
     if operator == "secret_metadata":
         return resource.get("type") == rule.get("secret_type") and str(rule.get("key", "")) in (resource.get("keys") or [])
     if operator == "configmap_value_pattern":
