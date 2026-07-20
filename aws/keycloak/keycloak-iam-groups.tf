@@ -27,6 +27,7 @@
 # =============================================================================
 
 resource "keycloak_group" "riai_access_group" {
+  count    = var.enable_granular_env_access ? 1 : 0
   realm_id = keycloak_realm.riai.id
   name     = "riai-access-group"
 }
@@ -34,13 +35,13 @@ resource "keycloak_group" "riai_access_group" {
 resource "keycloak_group_roles" "riai_access_group" {
   count    = var.enable_granular_env_access ? 1 : 0
   realm_id = keycloak_realm.riai.id
-  group_id = keycloak_group.riai_access_group.id
+  group_id = keycloak_group.riai_access_group[0].id
   role_ids = [keycloak_role.authorized_idp[0].id]
 }
 
 # Mapper: FORCE sync — re-evaluated on every login to always keep the gate role
 resource "keycloak_custom_identity_provider_mapper" "riai_access_group_mapper" {
-  count                    = local.sso_oidc_provider_id != "" ? 1 : 0
+  count                    = local.sso_oidc_provider_id != "" && var.enable_granular_env_access ? 1 : 0
   realm                    = keycloak_realm.riai.id
   name                     = "riai-access-group-mapper"
   identity_provider_alias  = var.oidc_identity_provider_alias
@@ -53,7 +54,7 @@ resource "keycloak_custom_identity_provider_mapper" "riai_access_group_mapper" {
     claims = jsonencode([{ key = "roles", value = var.oidc_access_claim_value }])
   }
 
-  depends_on = [keycloak_group.riai_access_group]
+  depends_on = [keycloak_group.riai_access_group[0]]
 }
 
 # =============================================================================
