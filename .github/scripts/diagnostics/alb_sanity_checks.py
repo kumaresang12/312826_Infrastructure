@@ -26,6 +26,8 @@ For each ALB the following tests are executed:
   T14 Route: Non-default listener rules include non-empty conditions
   T15 Route: Listener rule actions are well-formed and forward target groups exist
   T16 Route: Broad path rule precedence does not shadow specific routes (heuristic)
+  T17 Route: Main ALB includes Keycloak path contract (/keycloak, /keycloak/*)
+  T18 Route: Main ALB Keycloak target group has healthy targets
 
 Environment variables (read via SanityBase):
   ENVIRONMENT_NAME   — env name         (e.g. adobe, demo02)
@@ -762,6 +764,28 @@ def _extract_forward_target_group_arns(action: dict) -> list[str]:
     return arns
 
 
+def _rule_path_values(rule: dict) -> set[str]:
+    """Extract all path-pattern values from a listener rule."""
+    out: set[str] = set()
+    for cond in rule.get("Conditions", []) or []:
+        field = str(cond.get("Field", "")).lower()
+        if field != "path-pattern":
+            continue
+        out.update(_condition_values(cond))
+    return out
+
+
+def _rule_host_values(rule: dict) -> set[str]:
+    """Extract all host-header values from a listener rule."""
+    out: set[str] = set()
+    for cond in rule.get("Conditions", []) or []:
+        field = str(cond.get("Field", "")).lower()
+        if field != "host-header":
+            continue
+        out.update(_condition_values(cond))
+    return out
+
+
 def t15_rule_actions_well_formed(
     cfg: AlbConfig,
     rules: list[dict],
@@ -901,6 +925,119 @@ def t16_broad_path_shadowing_heuristic(
         run_results.add_passed(check, "No obvious broad-path shadowing detected.", test_case=None)
 
 
+def t17_main_alb_keycloak_route_contract(
+    cfg: AlbConfig,
+    rules: list[dict],
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> list[dict]:
+    """T17: Ensure main ALB contains the expected Keycloak path route contract."""
+    check_name = "T17 Route: Main ALB includes Keycloak path contract (/keycloak, /keycloak/*)"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if cfg.label != "Main ALB":
+        run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
+        return []
+
+    if not rules:
+        run_results.add_skipped(check, "Skipped — listener rules unavailable (T12 failed)", test_case=None)
+        return []
+
+    expected_paths = {"/keycloak", "/keycloak/*"}
+    matched_rules: list[dict] = []
+    observed_paths: set[str] = set()
+
+    for rule in rules:
+        priority = str(rule.get("Priority", ""))
+        if priority.lower() == "default":
+            continue
+        paths = _rule_path_values(rule)
+        if not paths:
+            continue
+        observed_paths.update(paths)
+        if expected_paths.issubset(paths):
+            matched_rules.append(rule)
+
+    if matched_rules:
+        run_results.add_passed(
+            check,
+            f"Found {len(matched_rules)} Keycloak rule(s) with both expected paths.",
+            test_case=None,
+        )
+        return matched_rules
+
+    run_results.add_failed(
+        check,
+        (
+            "No non-default listener rule contains both '/keycloak' and '/keycloak/*'. "
+            f"Observed path patterns: {sorted(observed_paths)}"
+        ),
+        test_case=None,
+    )
+    return []
+
+
+def t18_main_alb_keycloak_target_health(
+    cfg: AlbConfig,
+    keycloak_rules: list[dict],
+    elb: boto3.client,
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T18: Ensure Keycloak route target groups on main ALB have healthy targets."""
+    check_name = "T18 Route: Main ALB Keycloak target group has healthy targets"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    if cfg.label != "Main ALB":
+        run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
+        return
+
+    if not keycloak_rules:
+        run_results.add_skipped(check, "Skipped — Keycloak route contract not satisfied (T17 failed)", test_case=None)
+        return
+
+    tg_arns: set[str] = set()
+    for rule in keycloak_rules:
+        for action in rule.get("Actions", []) or []:
+            if str(action.get("Type", "")).lower() == "forward":
+                tg_arns.update(_extract_forward_target_group_arns(action))
+
+    if not tg_arns:
+        run_results.add_failed(check, "No forward target groups found in Keycloak route actions.", test_case=None)
+        return
+
+    total_healthy = 0
+    state_counts: dict[str, int] = {}
+    try:
+        for tg_arn in sorted(tg_arns):
+            health_descriptions = elb.describe_target_health(TargetGroupArn=tg_arn).get("TargetHealthDescriptions", [])
+            for item in health_descriptions:
+                state = str((item.get("TargetHealth") or {}).get("State", "unknown"))
+                state_counts[state] = state_counts.get(state, 0) + 1
+                if state == "healthy":
+                    total_healthy += 1
+    except ClientError as e:
+        run_results.add_failed(check, f"Failed to describe target health: {e}", test_case=None)
+        return
+
+    if total_healthy > 0:
+        run_results.add_passed(
+            check,
+            f"Healthy targets: {total_healthy}. States: {state_counts}",
+            test_case=None,
+        )
+    else:
+        run_results.add_failed(
+            check,
+            f"No healthy targets found for Keycloak route target groups. States: {state_counts}",
+            test_case=None,
+        )
+
+
 # ---------------------------------------------------------------------------
 # Per-ALB runner — chains all tests for one ALB config
 # ---------------------------------------------------------------------------
@@ -942,6 +1079,9 @@ def run_alb_tests(
     t14_rules_have_nonempty_conditions(cfg, rules, run_results, run_logger, tc)
     t15_rule_actions_well_formed(cfg, rules, elb, run_results, run_logger, tc)
     t16_broad_path_shadowing_heuristic(cfg, rules, run_results, run_logger, tc)
+
+    keycloak_rules = t17_main_alb_keycloak_route_contract(cfg, rules, run_results, run_logger, tc)
+    t18_main_alb_keycloak_target_health(cfg, keycloak_rules, elb, run_results, run_logger, tc)
 
 
 # ---------------------------------------------------------------------------
