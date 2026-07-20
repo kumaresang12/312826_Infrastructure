@@ -146,6 +146,93 @@ resource "keycloak_generic_role_mapper" "ump_backend_canvas_backend_viewer" {
   role_id   = module.canvas[0].canvas_backend_viewer_role_id
 }
 
+# -----------------------------------------------------------------------------
+# authorized_idp role lookup (defined in keycloak module)
+# Used by products module groups that reference the env-access gate role.
+# -----------------------------------------------------------------------------
+
+data "keycloak_role" "authorized_idp" {
+  realm_id = local.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
+# -----------------------------------------------------------------------------
+# riai-default-group: permissive role assignments (RIAI-8278)
+# -----------------------------------------------------------------------------
+# The riai-default-group is created in the keycloak module and mapped from the
+# riai-access Entra role on first login (syncMode = IMPORT).
+#
+# In "permissive" mode (dev/test environments): every enabled product's client
+# roles are assigned to the group so new users immediately have full access.
+# In "restricted" mode (demo/client environments): the group remains empty and
+# admins assign roles manually after a user's first login.
+#
+# Set via GitHub environment variable: KEYCLOAK_DEFAULT_GROUP_MODE
+# Terraform variable: keycloak_default_group_mode (values: permissive | restricted)
+# -----------------------------------------------------------------------------
+
+data "keycloak_group" "riai_default_group" {
+  realm_id = local.keycloak_realm_name
+  name     = "riai-default-group"
+}
+
+resource "keycloak_group_roles" "riai_default_group_roles" {
+  count    = var.keycloak_default_group_mode == "permissive" ? 1 : 0
+  realm_id = local.keycloak_realm_name
+  group_id = data.keycloak_group.riai_default_group.id
+
+  role_ids = compact([
+    # --- Canvas ---
+    var.enable_canvas ? module.canvas[0].canvas_web_manager_role_id : null,
+    var.enable_canvas ? module.canvas[0].canvas_web_viewer_role_id : null,
+    var.enable_canvas ? module.canvas[0].canvas_backend_manager_role_id : null,
+    var.enable_canvas ? module.canvas[0].canvas_backend_viewer_role_id : null,
+
+    # --- Marketplace ---
+    var.enable_marketplace ? module.marketplace[0].marketplace_admin_client_role_id : null,
+    var.enable_marketplace ? module.marketplace[0].marketplace_contributor_client_role_id : null,
+    var.enable_marketplace ? module.marketplace[0].marketplace_reviewer_client_role_id : null,
+    var.enable_marketplace ? module.marketplace[0].marketplace_user_client_role_id : null,
+    var.enable_marketplace ? module.marketplace[0].marketplace_backend_admin_role_id : null,
+    var.enable_marketplace ? module.marketplace[0].marketplace_backend_contributor_role_id : null,
+    var.enable_marketplace ? module.marketplace[0].marketplace_backend_reviewer_role_id : null,
+    var.enable_marketplace ? module.marketplace[0].marketplace_backend_user_role_id : null,
+
+    # --- Control Tower ---
+    var.enable_control_tower ? module.control_tower[0].control_tower_manager_role_id : null,
+    var.enable_control_tower ? module.control_tower[0].control_tower_viewer_role_id : null,
+    var.enable_control_tower ? module.control_tower[0].control_tower_backend_manager_role_id : null,
+    var.enable_control_tower ? module.control_tower[0].control_tower_backend_viewer_role_id : null,
+
+    # --- Enterprise Memory ---
+    var.enable_enterprise_memory ? module.enterprise_memory[0].enterprise_memory_manager_role_id : null,
+    var.enable_enterprise_memory ? module.enterprise_memory[0].enterprise_memory_viewer_role_id : null,
+    var.enable_enterprise_memory ? module.enterprise_memory[0].enterprise_memory_backend_manager_role_id : null,
+    var.enable_enterprise_memory ? module.enterprise_memory[0].enterprise_memory_backend_viewer_role_id : null,
+
+    # --- Integration Hub ---
+    var.enable_integration_hub ? module.integration_hub[0].integration_hub_manager_role_id : null,
+    var.enable_integration_hub ? module.integration_hub[0].integration_hub_viewer_role_id : null,
+    var.enable_integration_hub ? module.integration_hub[0].integration_hub_backend_manager_role_id : null,
+    var.enable_integration_hub ? module.integration_hub[0].integration_hub_backend_viewer_role_id : null,
+    var.enable_integration_hub ? module.integration_hub[0].broker_read_token_role_id : null,
+
+    # --- UMP ---
+    var.enable_ump ? module.ump[0].ump_manager_role_id : null,
+    var.enable_ump ? module.ump[0].ump_viewer_role_id : null,
+    var.enable_ump ? module.ump[0].ump_backend_manager_role_id : null,
+    var.enable_ump ? module.ump[0].ump_backend_viewer_role_id : null,
+
+    # --- Tools ---
+    var.enable_tools ? module.tools[0].tools_backend_manager_role_id : null,
+    var.enable_tools ? module.tools[0].tools_backend_viewer_role_id : null,
+
+    # --- Connectors ---
+    var.enable_connectors ? keycloak_role.connectors_backend_manager[0].id : null,
+    var.enable_connectors ? keycloak_role.connectors_backend_viewer[0].id : null,
+  ])
+}
+
 # Construct Backend <-> Construct Web Integration
 # Adds Construct Web client roles to Construct Backend client scope.
 

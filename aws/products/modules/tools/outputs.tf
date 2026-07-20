@@ -48,3 +48,12 @@ output "keycloak_backend_client_id" {
 	description = "Keycloak client ID for Tools backend"
 	value       = keycloak_openid_client.tools_backend.client_id
 }
+output "tools_backend_manager_role_id" {
+  description = "Keycloak role ID for tools-backend-core manager"
+  value       = keycloak_role.tools_backend_manager.id
+}
+
+output "tools_backend_viewer_role_id" {
+  description = "Keycloak role ID for tools-backend-core viewer"
+  value       = keycloak_role.tools_backend_viewer.id
+}

@@ -61,6 +61,12 @@ variable "enable_oidc_role_mappers" {
   default     = true
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls creation of new generic groups. 'restricted' creates them; 'permissive' skips them."
+  type        = string
+  default     = "restricted"
+}
+
 variable "enable_canvas_integration" {
   description = "Whether to integrate Canvas client roles into UMP groups (only set to true if Canvas is deployed in this environment)"
   type        = bool

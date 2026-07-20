@@ -22,6 +22,17 @@ variable "environment_type" {
   }
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls role assignment for riai-default-group. 'permissive' assigns all product client roles (for dev/test envs); 'restricted' leaves the group empty (for demo/client envs, where admins assign roles manually). Set via GitHub environment variable KEYCLOAK_DEFAULT_GROUP_MODE."
+  type        = string
+  default     = "restricted"
+
+  validation {
+    condition     = contains(["permissive", "restricted"], var.keycloak_default_group_mode)
+    error_message = "keycloak_default_group_mode must be either 'permissive' or 'restricted'."
+  }
+}
+
 variable "aws_region" {
   description = "AWS region for deployment"
   type        = string
@@ -155,6 +166,12 @@ variable "use_ssm_domain" {
   description = "Whether to read domain_name from SSM if not provided"
   type        = bool
   default     = true
+}
+
+variable "use_ssm_subdomain" {
+  description = "Whether to read subdomain_name from SSM Parameter Store (for Blue-Green deployments where subdomain differs from environment name). Defaults to false for backward compatibility."
+  type        = bool
+  default     = false
 }
 
 # -----------------------------------------------------------------------------

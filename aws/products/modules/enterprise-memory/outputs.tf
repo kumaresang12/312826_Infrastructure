@@ -110,16 +110,6 @@ output "enterprisememory_database_passwords" {
   sensitive   = true
 }
 
-output "enterprise_memory_backend_manager_role_id" {
-  description = "Keycloak role ID for Enterprise Memory Backend manager role"
-  value       = keycloak_role.enterprise_memory_backend_manager.id
-}
-
-output "enterprise_memory_backend_viewer_role_id" {
-  description = "Keycloak role ID for Enterprise Memory Backend viewer role"
-  value       = keycloak_role.enterprise_memory_backend_viewer.id
-}
-
 output "enterprisememory_database_urls" {
   description = "Enterprise Memory database connection URLs by logical key"
   value = {
@@ -127,4 +117,24 @@ output "enterprisememory_database_urls" {
     k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
   }
   sensitive = true
+}
+
+output "enterprise_memory_manager_role_id" {
+  description = "Keycloak role ID for enterprise-memory-web-core manager"
+  value       = keycloak_role.enterprise_memory_manager.id
+}
+
+output "enterprise_memory_viewer_role_id" {
+  description = "Keycloak role ID for enterprise-memory-web-core viewer"
+  value       = keycloak_role.enterprise_memory_viewer.id
+}
+
+output "enterprise_memory_backend_manager_role_id" {
+  description = "Keycloak role ID for enterprise-memory-backend-core manager"
+  value       = keycloak_role.enterprise_memory_backend_manager.id
+}
+
+output "enterprise_memory_backend_viewer_role_id" {
+  description = "Keycloak role ID for enterprise-memory-backend-core viewer"
+  value       = keycloak_role.enterprise_memory_backend_viewer.id
 }

@@ -20,12 +20,21 @@ data "keycloak_role" "broker_read_token" {
   name      = "read-token"
 }
 
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
 # =============================================================================
 # Local Values
 # =============================================================================
 
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Integration Hub external URL
   integration_hub_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.integration_hub_path}" : ""
@@ -34,6 +43,10 @@ locals {
   integration_hub_admin_group    = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_admin"
   integration_hub_executor_role  = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_executor"
   integration_hub_executor_group = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_executor"
+
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  integration_hub_admin_new_group    = "integration_hub-ih_admin"
+  integration_hub_executor_new_group = "integration_hub-ih_executor"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
@@ -80,7 +93,7 @@ resource "keycloak_group_roles" "integration_hub_admin" {
     keycloak_role.integration_hub_admin.id,
     keycloak_role.integration_hub_manager.id,
     keycloak_role.integration_hub_backend_manager.id,
-    data.keycloak_role.broker_read_token.id
+    data.keycloak_role.broker_read_token.id,
   ]
 }
 
@@ -102,7 +115,7 @@ resource "keycloak_group_roles" "integration_hub_executor" {
     keycloak_role.integration_hub_executor.id,
     keycloak_role.integration_hub_viewer.id,
     keycloak_role.integration_hub_backend_viewer.id,
-    data.keycloak_role.broker_read_token.id
+    data.keycloak_role.broker_read_token.id,
   ]
 }
 
@@ -151,6 +164,46 @@ resource "keycloak_custom_identity_provider_mapper" "integration_hub_executor" {
 
   depends_on = [
     keycloak_group.integration_hub_executor
+  ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "integration_hub_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.integration_hub_admin_new_group
+}
+
+resource "keycloak_group_roles" "integration_hub_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.integration_hub_admin_new[0].id
+  role_ids = [
+    keycloak_role.integration_hub_manager.id,
+    keycloak_role.integration_hub_backend_manager.id,
+    data.keycloak_role.broker_read_token.id,
+  ]
+}
+
+resource "keycloak_group" "integration_hub_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.integration_hub_executor_new_group
+}
+
+resource "keycloak_group_roles" "integration_hub_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.integration_hub_executor_new[0].id
+  role_ids = [
+    keycloak_role.integration_hub_viewer.id,
+    keycloak_role.integration_hub_backend_viewer.id,
+    data.keycloak_role.broker_read_token.id,
   ]
 }
 
