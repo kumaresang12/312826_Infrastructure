@@ -27,6 +27,7 @@ terraform {
 # =============================================================================
 
 data "keycloak_role" "authorized_idp" {
+  count    = var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -83,11 +84,12 @@ resource "keycloak_group" "marketplace_admin" {
 resource "keycloak_group_roles" "marketplace_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_admin.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.marketplace_admin.id,
     keycloak_role.marketplace_admin_client.id,
     keycloak_role.marketplace_backend_admin.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_role" "marketplace_contributor" {
@@ -104,11 +106,12 @@ resource "keycloak_group" "marketplace_contributor" {
 resource "keycloak_group_roles" "marketplace_contributor" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_contributor.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.marketplace_contributor.id,
     keycloak_role.marketplace_contributor_client.id,
     keycloak_role.marketplace_backend_contributor.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_role" "marketplace_reviewer" {
@@ -125,11 +128,12 @@ resource "keycloak_group" "marketplace_reviewer" {
 resource "keycloak_group_roles" "marketplace_reviewer" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_reviewer.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.marketplace_reviewer.id,
     keycloak_role.marketplace_reviewer_client.id,
     keycloak_role.marketplace_backend_reviewer.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_role" "marketplace_user" {
@@ -146,11 +150,12 @@ resource "keycloak_group" "marketplace_user" {
 resource "keycloak_group_roles" "marketplace_user" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_user.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.marketplace_user.id,
     keycloak_role.marketplace_user_client.id,
     keycloak_role.marketplace_backend_user.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "marketplace_admin" {
@@ -256,13 +261,13 @@ resource "keycloak_custom_identity_provider_mapper" "marketplace_user" {
 # =============================================================================
 
 resource "keycloak_group" "marketplace_admin_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.marketplace_admin_new_group
 }
 
 resource "keycloak_group_roles" "marketplace_admin_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_admin_new[0].id
   role_ids = [
@@ -272,13 +277,13 @@ resource "keycloak_group_roles" "marketplace_admin_new" {
 }
 
 resource "keycloak_group" "marketplace_contributor_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.marketplace_contributor_new_group
 }
 
 resource "keycloak_group_roles" "marketplace_contributor_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_contributor_new[0].id
   role_ids = [
@@ -288,13 +293,13 @@ resource "keycloak_group_roles" "marketplace_contributor_new" {
 }
 
 resource "keycloak_group" "marketplace_reviewer_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.marketplace_reviewer_new_group
 }
 
 resource "keycloak_group_roles" "marketplace_reviewer_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_reviewer_new[0].id
   role_ids = [
@@ -304,13 +309,13 @@ resource "keycloak_group_roles" "marketplace_reviewer_new" {
 }
 
 resource "keycloak_group" "marketplace_user_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.marketplace_user_new_group
 }
 
 resource "keycloak_group_roles" "marketplace_user_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.marketplace_user_new[0].id
   role_ids = [

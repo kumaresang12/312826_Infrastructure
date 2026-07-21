@@ -67,6 +67,12 @@ variable "keycloak_default_group_mode" {
   default     = "restricted"
 }
 
+variable "enable_granular_env_access" {
+  description = "Whether to create the authorized_idp data source lookup and new generic groups."
+  type        = bool
+  default     = false
+}
+
 variable "enable_canvas_integration" {
   description = "Whether to integrate Canvas client roles into UMP groups (only set to true if Canvas is deployed in this environment)"
   type        = bool
