@@ -391,7 +391,7 @@ resource "keycloak_role" "control_plane_backend_viewer" {
 resource "keycloak_role" "control_plane_opa_manager" {
   realm_id    = var.keycloak_realm_name
   client_id   = keycloak_openid_client.control_plane_backend.id
-  name        = "control_plane-opa-manager"
+  name        = "control-plane-opa-manager"
   description = "OPA Manager role for Control Plane Backend application"
 }
 

@@ -340,7 +340,7 @@ resource "keycloak_role" "control_tower_backend_viewer" {
 resource "keycloak_role" "control_tower_opa_manager" {
   realm_id    = var.keycloak_realm_name
   client_id   = keycloak_openid_client.control_tower_backend.id
-  name        = "control_tower-opa-manager"
+  name        = "control-tower-opa-manager"
   description = "OPA Manager role for Control Tower Backend application"
 }
 

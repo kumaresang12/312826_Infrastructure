@@ -342,7 +342,7 @@ resource "keycloak_role" "enterprise_memory_backend_viewer" {
 resource "keycloak_role" "enterprise_memory_opa_manager" {
   realm_id    = var.keycloak_realm_name
   client_id   = keycloak_openid_client.enterprise_memory_backend.id
-  name        = "enterprise_memory-opa-manager"
+  name        = "enterprise-memory-opa-manager"
   description = "OPA Manager role for Enterprise Memory Backend application"
 }
 
