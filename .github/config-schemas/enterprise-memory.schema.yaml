@@ -1,0 +1,17 @@
+# Enterprise Memory runtime contract. Terraform/workflow references are metadata only.
+terraform_source_refs:
+  - {type: terraform, file: aws/products/main.tf, line: 221, line_end: 268, name: enterprise_memory_module, reason: Enables the Enterprise Memory product module and passes its runtime and database inputs.}
+  - {type: terraform, file: aws/products/modules/enterprise-memory/main.tf, line: 1, line_end: 50, name: enterprise_memory_keycloak_configuration, reason: Configures Enterprise Memory product identity infrastructure.}
+  - {type: terraform, file: aws/products/modules/enterprise-memory/enterprisememory-db.tf, line: 1, line_end: 118, name: enterprise_memory_database_init, reason: Defines database initialization infrastructure in its separate namespace.}
+  - {type: workflow, file: .github/workflows/all_aws_check_availability.yml, line: 2716, line_end: 2730, name: enterprise_memory_kubernetes_prerequisites, reason: Defines the deployed Enterprise Memory namespace, Service, Deployment default and port.}
+settings: {}
+resource_rules:
+  - {id: ignore-kube-root-ca, kind: ConfigMap, name_pattern: '^kube-root-ca\.crt$', severity: ignore, compare_mode: ignore, reason: Kubernetes-generated namespace CA bundle.}
+  - {id: ignore-dynatrace, kind: Secret, name_pattern: '^dynatrace-bootstrapper-.*$', severity: ignore, compare_mode: ignore, reason: Dynatrace-generated platform metadata.}
+  - {id: ignore-default-sa, kind: ServiceAccount, name_pattern: '^default$', severity: ignore, compare_mode: ignore, reason: Kubernetes-generated default ServiceAccount.}
+  - {id: ignore-pods, kind: Pod, name_pattern: '.*', severity: ignore, compare_mode: ignore, reason: Controller-generated Pods are not compared directly.}
+runtime_rules:
+  - {id: enterprise_memory.namespace, kind: Namespace, name: enterprise-memory, operator: field_matches, field: name, expected: enterprise-memory, severity: critical, required: true, message: "Enterprise Memory namespace must exist.", source_refs: [{type: workflow, file: .github/workflows/all_aws_check_availability.yml, line: 2723, line_end: 2725, name: enterprise_memory_runtime_namespace, reason: Established runtime namespace contract.}]}
+  - {id: enterprise_memory.deployment, kind: Deployment, name: enterprise-memory-app, operator: resource_exists, severity: critical, required: true, message: "Enterprise Memory Deployment must exist.", source_refs: [{type: script, file: .github/scripts/enterprise_memory/enterprise_memory_k8s_prerequisites.py, line: 57, line_end: 60, name: enterprise_memory_deployment_default, reason: The prerequisite contract defaults the Deployment name to the Service name.}]}
+  - {id: enterprise_memory.service, kind: Service, name: enterprise-memory-app, operator: resource_exists, severity: critical, required: true, message: "Enterprise Memory Service must exist.", source_refs: [{type: workflow, file: .github/workflows/all_aws_check_availability.yml, line: 2723, line_end: 2725, name: enterprise_memory_runtime_service, reason: Established runtime Service contract.}]}
+  - {id: enterprise_memory.service_port, kind: Service, name: enterprise-memory-app, operator: service_port, port: 8000, protocol: TCP, severity: critical, required: true, message: "Enterprise Memory Service must expose 8000/TCP.", source_refs: [{type: workflow, file: .github/workflows/all_aws_check_availability.yml, line: 2723, line_end: 2725, name: enterprise_memory_runtime_service_port, reason: Established runtime Service port contract.}]}
