@@ -29,6 +29,8 @@ For each ALB the following tests are executed:
   T17 Route: Main ALB contract present (per route)
   T18 Route: Main ALB target groups have healthy targets (per route)
   T19 Route: Main ALB lightweight HTTP behavior probe (per route)
+    T20 Route: Main ALB lightweight HTTP response contract check (per route)
+    T21 Route: Main ALB negative-path behavior probe (per route)
 
 Environment variables (read via SanityBase):
   ENVIRONMENT_NAME   — env name         (e.g. adobe, demo02)
@@ -48,6 +50,8 @@ ALB-specific environment variables:
   ALB_ROUTE_HTTP_PROBE_ENABLED — optional toggle for T19 route probes (default: true)
   ALB_ROUTE_HTTP_TIMEOUT_SECONDS — optional timeout for T19 probes (default: 5)
   ALB_ROUTE_HTTP_STRICT_TLS — optional TLS verification for T19 probes (default: true)
+    ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED — optional toggle for T20 probes (default: true)
+    ALB_ROUTE_NEGATIVE_PROBE_ENABLED — optional toggle for T21 probes (default: true)
   ALB_SANITY_JSON_OUTPUT    — file path to write JSON report (optional)
 
 Usage:
@@ -120,6 +124,8 @@ ALB_CERT_EXPIRY_FAIL_DAYS = _int_env("ALB_CERT_EXPIRY_FAIL_DAYS", 7) # Default: 
 ALB_ROUTE_HTTP_PROBE_ENABLED = _bool_env("ALB_ROUTE_HTTP_PROBE_ENABLED", True) # Default: enable T19 route probes
 ALB_ROUTE_HTTP_STRICT_TLS = _bool_env("ALB_ROUTE_HTTP_STRICT_TLS", True) # Default: verify TLS for T19 route probes
 ALB_ROUTE_HTTP_TIMEOUT_SECONDS = max(1, _int_env("ALB_ROUTE_HTTP_TIMEOUT_SECONDS", 5)) # Default: 5s timeout for T19 route probes
+ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED = _bool_env("ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED", True) # Default: enable T20 contract probes
+ALB_ROUTE_NEGATIVE_PROBE_ENABLED = _bool_env("ALB_ROUTE_NEGATIVE_PROBE_ENABLED", True) # Default: enable T21 negative probes
 
 # ---------------------------------------------------------------------------
 # ALB-specific config (env vars not covered by SanityBase)
@@ -1124,22 +1130,38 @@ def _is_minio_api_host_mode(route_rules: dict[str, list[dict]], subdomain: str, 
     return False
 
 
-def _route_probe_url(route_name: str, cfg: AlbConfig, route_rules: dict[str, list[dict]]) -> str:
-    """Build probe URL for one route using matched routing mode where needed."""
+def _route_base_url(route_name: str, cfg: AlbConfig, route_rules: dict[str, list[dict]]) -> str:
+    """Return base URL for one route without health endpoint suffixes."""
     base_main = f"https://{cfg.cname}"
     if route_name == "keycloak":
-        return f"{base_main}/keycloak/health/live"
+        return f"{base_main}/keycloak"
     if route_name == "temporal":
         return f"{base_main}/temporal"
     if route_name == "litellm":
-        return f"{base_main}/litellm/health/liveliness"
+        return f"{base_main}/litellm"
     if route_name == "minio-console":
-        return f"{base_main}/minio-console/login/"
+        return f"{base_main}/minio-console"
     if route_name == "minio-api":
         if _is_minio_api_host_mode(route_rules, _base.SUBDOMAIN_NAME, _base.DOMAIN_NAME):
-            return f"https://{_base.SUBDOMAIN_NAME}-minio.{_base.DOMAIN_NAME}/minio/health/live"
-        return f"{base_main}/minio/health/live"
+            return f"https://{_base.SUBDOMAIN_NAME}-minio.{_base.DOMAIN_NAME}/minio"
+        return f"{base_main}/minio"
     return base_main
+
+
+def _route_probe_url(route_name: str, cfg: AlbConfig, route_rules: dict[str, list[dict]]) -> str:
+    """Build probe URL for one route using matched routing mode where needed."""
+    base_route = _route_base_url(route_name, cfg, route_rules)
+    if route_name == "keycloak":
+        return f"{base_route}/health/live"
+    if route_name == "temporal":
+        return base_route
+    if route_name == "litellm":
+        return f"{base_route}/health/liveliness"
+    if route_name == "minio-console":
+        return f"{base_route}/login/"
+    if route_name == "minio-api":
+        return f"{base_route}/health/live"
+    return base_route
 
 
 def _probe_status_allowed(route_name: str, status: int) -> bool:
@@ -1147,6 +1169,34 @@ def _probe_status_allowed(route_name: str, status: int) -> bool:
     if route_name == "minio-console":
         return status in {200, 401, 403} or 300 <= status < 400
     return status == 200
+
+
+def _http_get(url: str, timeout_seconds: int, ssl_context: ssl.SSLContext) -> tuple[int, dict[str, str], bytes, Optional[str]]:
+    """Perform a lightweight GET and return status/headers/body or error text."""
+    req = urllib.request.Request(
+        url,
+        method="GET",
+        headers={
+            "User-Agent": "alb-sanity-route-probe/1.0",
+            "Accept": "*/*",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_seconds, context=ssl_context) as resp:
+            status = int(getattr(resp, "status", 0) or 0)
+            headers = {str(k).lower(): str(v) for k, v in resp.headers.items()}
+            body = resp.read(4096)
+            return status, headers, body, None
+    except urllib.error.HTTPError as e:
+        status = int(getattr(e, "code", 0) or 0)
+        headers = {str(k).lower(): str(v) for k, v in getattr(e, "headers", {}).items()}
+        try:
+            body = e.read(4096)
+        except Exception:  # pylint: disable=broad-except
+            body = b""
+        return status, headers, body, None
+    except (urllib.error.URLError, socket.timeout, ssl.SSLError, OSError) as e:
+        return 0, {}, b"", str(e)
 
 
 def t19_main_alb_route_http_behavior(
@@ -1210,6 +1260,163 @@ def t19_main_alb_route_http_behavior(
             run_results.add_failed(check, f"GET {url} failed: {e}", test_case=None)
 
 
+def t20_main_alb_route_http_contract(
+    cfg: AlbConfig,
+    route_rules: dict[str, list[dict]],
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T20: Validate lightweight HTTP response contracts for each matched route."""
+    tc = test_case or cfg.label
+    route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
+
+    if cfg.label != "Main ALB":
+        for route_name in route_expectations:
+            check_name = f"T20 Route({route_name}): Lightweight HTTP response contract"
+            check = f"{tc} [{check_name}]" if tc else check_name
+            run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
+        return
+
+    if not ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED:
+        for route_name in route_expectations:
+            check_name = f"T20 Route({route_name}): Lightweight HTTP response contract"
+            check = f"{tc} [{check_name}]" if tc else check_name
+            run_results.add_skipped(check, "Skipped — ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED=false", test_case=None)
+        return
+
+    ssl_context = ssl.create_default_context() if ALB_ROUTE_HTTP_STRICT_TLS else ssl._create_unverified_context()
+
+    for route_name in route_expectations:
+        check_name = f"T20 Route({route_name}): Lightweight HTTP response contract"
+        check = f"{tc} [{check_name}]" if tc else check_name
+
+        if not route_rules.get(route_name):
+            run_results.add_skipped(check, "Skipped — route contract not satisfied (T17 not passed)", test_case=None)
+            continue
+
+        url = _route_probe_url(route_name, cfg, route_rules)
+        status, headers, body, err = _http_get(url, ALB_ROUTE_HTTP_TIMEOUT_SECONDS, ssl_context)
+        if err:
+            run_results.add_failed(check, f"GET {url} failed: {err}", test_case=None)
+            continue
+
+        content_type = headers.get("content-type", "").lower()
+        body_text = body.decode("utf-8", errors="replace")
+
+        if route_name == "keycloak":
+            if status != 200:
+                run_results.add_failed(check, f"Expected HTTP 200, got {status}", test_case=None)
+                continue
+            if "application/json" not in content_type:
+                run_results.add_failed(check, f"Expected JSON content-type, got '{content_type}'", test_case=None)
+                continue
+            try:
+                payload = json.loads(body_text or "{}")
+            except json.JSONDecodeError as e:
+                run_results.add_failed(check, f"Invalid JSON payload: {e}", test_case=None)
+                continue
+            if str(payload.get("status", "")).upper() == "UP":
+                run_results.add_passed(check, "JSON contract OK (status=UP)", test_case=None)
+            else:
+                run_results.add_failed(check, "Expected JSON field status=UP", test_case=None)
+            continue
+
+        if route_name == "litellm":
+            if status != 200:
+                run_results.add_failed(check, f"Expected HTTP 200, got {status}", test_case=None)
+                continue
+            if "application/json" not in content_type:
+                run_results.add_failed(check, f"Expected JSON content-type, got '{content_type}'", test_case=None)
+                continue
+            try:
+                payload = json.loads(body_text or "{}")
+            except json.JSONDecodeError as e:
+                run_results.add_failed(check, f"Invalid JSON payload: {e}", test_case=None)
+                continue
+            if isinstance(payload, dict) and payload:
+                run_results.add_passed(check, "JSON contract OK (non-empty object)", test_case=None)
+            else:
+                run_results.add_failed(check, "Expected non-empty JSON object payload", test_case=None)
+            continue
+
+        if route_name == "temporal":
+            if status == 200 and ("text/html" in content_type or "application/json" in content_type):
+                run_results.add_passed(check, f"Contract OK (content-type '{content_type}')", test_case=None)
+            elif status == 200:
+                run_results.add_warned(check, f"HTTP 200 with uncommon content-type '{content_type}'", test_case=None)
+            else:
+                run_results.add_failed(check, f"Expected HTTP 200, got {status}", test_case=None)
+            continue
+
+        if route_name == "minio-console":
+            if not _probe_status_allowed(route_name, status):
+                run_results.add_failed(check, f"Unexpected HTTP status {status}", test_case=None)
+            elif body:
+                run_results.add_passed(check, "Contract OK (reachable with non-empty body)", test_case=None)
+            else:
+                run_results.add_warned(check, "Reachable but empty response body", test_case=None)
+            continue
+
+        if route_name == "minio-api":
+            if status == 200 and body:
+                run_results.add_passed(check, "Contract OK (HTTP 200 with non-empty body)", test_case=None)
+            elif status == 200:
+                run_results.add_warned(check, "HTTP 200 but empty response body", test_case=None)
+            else:
+                run_results.add_failed(check, f"Expected HTTP 200, got {status}", test_case=None)
+            continue
+
+        run_results.add_passed(check, f"HTTP {status}; no specific contract defined", test_case=None)
+
+
+def t21_main_alb_route_negative_path(
+    cfg: AlbConfig,
+    route_rules: dict[str, list[dict]],
+    run_results: TestResult = results,
+    run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T21: Probe invalid sub-path under each matched route (expect secure negative status)."""
+    tc = test_case or cfg.label
+    route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
+
+    if cfg.label != "Main ALB":
+        for route_name in route_expectations:
+            check_name = f"T21 Route({route_name}): Negative-path behavior"
+            check = f"{tc} [{check_name}]" if tc else check_name
+            run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
+        return
+
+    if not ALB_ROUTE_NEGATIVE_PROBE_ENABLED:
+        for route_name in route_expectations:
+            check_name = f"T21 Route({route_name}): Negative-path behavior"
+            check = f"{tc} [{check_name}]" if tc else check_name
+            run_results.add_skipped(check, "Skipped — ALB_ROUTE_NEGATIVE_PROBE_ENABLED=false", test_case=None)
+        return
+
+    ssl_context = ssl.create_default_context() if ALB_ROUTE_HTTP_STRICT_TLS else ssl._create_unverified_context()
+
+    for route_name in route_expectations:
+        check_name = f"T21 Route({route_name}): Negative-path behavior"
+        check = f"{tc} [{check_name}]" if tc else check_name
+
+        if not route_rules.get(route_name):
+            run_results.add_skipped(check, "Skipped — route contract not satisfied (T17 not passed)", test_case=None)
+            continue
+
+        url = f"{_route_base_url(route_name, cfg, route_rules).rstrip('/')}/__alb_sanity_invalid_probe__"
+        status, _headers, _body, err = _http_get(url, ALB_ROUTE_HTTP_TIMEOUT_SECONDS, ssl_context)
+        if err:
+            run_results.add_failed(check, f"GET {url} failed: {err}", test_case=None)
+            continue
+
+        if status in {401, 403, 404}:
+            run_results.add_passed(check, f"GET {url} -> HTTP {status}", test_case=None)
+        else:
+            run_results.add_failed(check, f"GET {url} -> HTTP {status} (expected 401/403/404)", test_case=None)
+
+
 # ---------------------------------------------------------------------------
 # Per-ALB runner — chains all tests for one ALB config
 # ---------------------------------------------------------------------------
@@ -1255,6 +1462,8 @@ def run_alb_tests(
     route_rules = t17_main_alb_route_contracts(cfg, rules, run_results, run_logger, tc)
     t18_main_alb_route_target_health(cfg, route_rules, elb, run_results, run_logger, tc)
     t19_main_alb_route_http_behavior(cfg, route_rules, run_results, run_logger, tc)
+    t20_main_alb_route_http_contract(cfg, route_rules, run_results, run_logger, tc)
+    t21_main_alb_route_negative_path(cfg, route_rules, run_results, run_logger, tc)
 
 
 # ---------------------------------------------------------------------------
