@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# pylint: disable=unused-argument
 """ALB Sanity Checks — RIAI environments.
 
 Validates DNS, TLS, and ALB listener configuration for all three per-environment
@@ -29,8 +30,8 @@ For each ALB the following tests are executed:
   T17 Route: Main ALB contract present (per route)
   T18 Route: Main ALB target groups have healthy targets (per route)
   T19 Route: Main ALB lightweight HTTP behavior probe (per route)
-    T20 Route: Main ALB lightweight HTTP response contract check (per route)
-    T21 Route: Main ALB negative-path behavior probe (per route)
+  T20 Route: Main ALB lightweight HTTP response contract check (per route)
+  T21 Route: Main ALB negative-path behavior probe (per route)
 
 Environment variables (read via SanityBase):
   ENVIRONMENT_NAME   — env name         (e.g. adobe, demo02)
@@ -82,6 +83,7 @@ from typing import Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import boto3                                                                        # noqa: E402  # pylint: disable=wrong-import-position
+from botocore.client import BaseClient                                              # noqa: E402  # pylint: disable=wrong-import-position
 from botocore.exceptions import ClientError                                         # noqa: E402  # pylint: disable=wrong-import-position
 
 from utilities.sanity_base import SanityBase                                        # noqa: E402  # pylint: disable=wrong-import-position,import-error
@@ -239,9 +241,9 @@ def build_alb_configs(env: str, subdomain: str, domain: str) -> dict[str, AlbCon
 
 def t1_cname_pattern(
     cfg: AlbConfig,
-    ssm: boto3.client,
+    ssm: BaseClient,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T1: SSM base_domain matches the expected CNAME."""
@@ -272,7 +274,7 @@ def t1_cname_pattern(
 def t2_dns_resolution(
     cfg: AlbConfig,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> set[str]:
     """T2: CNAME resolves in DNS. Returns the resolved IP set (empty set on failure)."""
@@ -282,7 +284,7 @@ def t2_dns_resolution(
 
     try:
         infos = socket.getaddrinfo(cfg.cname, None)
-        ips: set[str] = {i[4][0] for i in infos}
+        ips: set[str] = {str(i[4][0]) for i in infos}
         run_results.add_passed(check, f"Resolved to IPs: {', '.join(sorted(ips))}", test_case=None)
         return ips
     except socket.gaierror as e:
@@ -293,9 +295,9 @@ def t2_dns_resolution(
 def t3_cname_matches_alb(
     cfg: AlbConfig,
     cname_ips: set[str],
-    ssm: boto3.client,
+    ssm: BaseClient,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T3: CNAME resolves to IPs that overlap with the SSM alb_dns_name.
@@ -318,7 +320,7 @@ def t3_cname_matches_alb(
 
     try:
         alb_infos = socket.getaddrinfo(alb_dns, None)
-        alb_ips: set[str] = {i[4][0] for i in alb_infos}
+        alb_ips: set[str] = {str(i[4][0]) for i in alb_infos}
     except socket.gaierror as e:
         run_results.add_failed(check,
             f"Could not resolve SSM alb_dns_name '{alb_dns}': {e}", test_case=None)
@@ -339,9 +341,9 @@ def t3_cname_matches_alb(
 
 def t4_alb_exists(
     cfg: AlbConfig,
-    elb: boto3.client,
+    elb: BaseClient,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> Optional[str]:
     """T4: ALB exists in AWS. Returns ALB ARN or None on failure."""
@@ -368,9 +370,9 @@ def t4_alb_exists(
 def t5_https_listener_exists(
     cfg: AlbConfig,
     alb_arn: Optional[str],
-    elb: boto3.client,
+    elb: BaseClient,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> Optional[str]:
     """T5: HTTPS listener (port 443) exists with HTTPS protocol.
@@ -413,9 +415,9 @@ def t5_https_listener_exists(
 def t6_http_redirect_active(
     cfg: AlbConfig,
     alb_arn: Optional[str],
-    elb: boto3.client,
+    elb: BaseClient,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T6: HTTP listener (port 80) uses redirect action, not fixed-response."""
@@ -447,9 +449,9 @@ def t6_http_redirect_active(
 def t7_certificate_attached(
     cfg: AlbConfig,
     https_listener_arn: Optional[str],
-    elb: boto3.client,
+    elb: BaseClient,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> Optional[str]:
     """T7: Certificate is attached to the HTTPS listener. Returns cert ARN or None."""
@@ -477,9 +479,9 @@ def t7_certificate_attached(
 def t8_certificate_covers_hostname(
     cfg: AlbConfig,
     cert_arn: Optional[str],
-    acm: boto3.client,
+    acm: BaseClient,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T8: Certificate SANs cover the CNAME hostname (wildcard depth check)."""
@@ -540,7 +542,7 @@ def t8_certificate_covers_hostname(
 def t11_end_to_end_https(
     cfg: AlbConfig,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T11: End-to-end HTTPS connectivity — TLS handshake succeeds."""
@@ -554,6 +556,9 @@ def t11_end_to_end_https(
         with socket.create_connection((cfg.cname, 443), timeout=10) as sock:
             with context.wrap_socket(sock, server_hostname=cfg.cname) as ssock:
                 cipher = ssock.cipher()
+                if not cipher:
+                    run_results.add_failed(check, "TLS handshake succeeded but cipher details are unavailable.", test_case=None)
+                    return
                 run_results.add_passed(check,
                     f"TLS handshake succeeded. Cipher: {cipher[0]}, Protocol: {cipher[1]}",
                     test_case=None)
@@ -572,7 +577,7 @@ def t9_certificate_expected_arn(
     cfg: AlbConfig,
     cert_arn: Optional[str],
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T9: Validate attached cert ARN against optional expected ARN config.
@@ -608,9 +613,9 @@ def t9_certificate_expected_arn(
 def t10_certificate_expiry_window(
     cfg: AlbConfig,
     cert_arn: Optional[str],
-    acm: boto3.client,
+    acm: BaseClient,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T10: Validate certificate expiry against warning/failure windows."""
@@ -681,9 +686,9 @@ def t10_certificate_expiry_window(
 def t12_listener_rules_retrievable(
     cfg: AlbConfig,
     https_listener_arn: Optional[str],
-    elb: boto3.client,
+    elb: BaseClient,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> list[dict]:
     """T12: Retrieve HTTPS listener rules and validate default-rule presence."""
@@ -718,7 +723,7 @@ def t13_rule_priorities_unique(
     cfg: AlbConfig,
     rules: list[dict],
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T13: Ensure non-default listener priorities are unique."""
@@ -761,7 +766,7 @@ def t14_rules_have_nonempty_conditions(
     cfg: AlbConfig,
     rules: list[dict],
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T14: Validate non-default rules have meaningful, non-empty conditions."""
@@ -840,9 +845,9 @@ def _rule_host_values(rule: dict) -> set[str]:
 def t15_rule_actions_well_formed(
     cfg: AlbConfig,
     rules: list[dict],
-    elb: boto3.client,
+    elb: BaseClient,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T15: Validate action schema and referenced forward target groups."""
@@ -916,7 +921,7 @@ def t16_broad_path_shadowing_heuristic(
     cfg: AlbConfig,
     rules: list[dict],
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T16: Warn when broad path rules may shadow more specific routes."""
@@ -980,7 +985,7 @@ def t17_main_alb_route_contracts(
     cfg: AlbConfig,
     rules: list[dict],
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> dict[str, list[dict]]:
     """T17: Ensure main ALB contains expected component route contracts (one row per route)."""
@@ -1051,9 +1056,9 @@ def t17_main_alb_route_contracts(
 def t18_main_alb_route_target_health(
     cfg: AlbConfig,
     route_rules: dict[str, list[dict]],
-    elb: boto3.client,
+    elb: BaseClient,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T18: Ensure matched main-ALB route contracts have healthy targets (one row per route)."""
@@ -1131,7 +1136,13 @@ def _is_minio_api_host_mode(route_rules: dict[str, list[dict]], subdomain: str, 
 
 
 def _route_base_url(route_name: str, cfg: AlbConfig, route_rules: dict[str, list[dict]]) -> str:
-    """Return base URL for one route without health endpoint suffixes."""
+    """Return canonical route base URL for a main-ALB route.
+
+    Critical path note:
+      minio-api can be either path-routed on the main host or host-routed on
+      <subdomain>-minio.<domain>. This helper centralizes that decision so T19,
+      T20, and T21 probe the same target origin.
+    """
     base_main = f"https://{cfg.cname}"
     if route_name == "keycloak":
         return f"{base_main}/keycloak"
@@ -1149,7 +1160,7 @@ def _route_base_url(route_name: str, cfg: AlbConfig, route_rules: dict[str, list
 
 
 def _route_probe_url(route_name: str, cfg: AlbConfig, route_rules: dict[str, list[dict]]) -> str:
-    """Build probe URL for one route using matched routing mode where needed."""
+    """Build positive-path probe URL used by T19/T20 contract checks."""
     base_route = _route_base_url(route_name, cfg, route_rules)
     if route_name == "keycloak":
         return f"{base_route}/health/live"
@@ -1172,7 +1183,16 @@ def _probe_status_allowed(route_name: str, status: int) -> bool:
 
 
 def _http_get(url: str, timeout_seconds: int, ssl_context: ssl.SSLContext) -> tuple[int, dict[str, str], bytes, Optional[str]]:
-    """Perform a lightweight GET and return status/headers/body or error text."""
+    """Perform a lightweight GET and normalize responses for probe tests.
+
+    Returns:
+        (status_code, lowercase_headers, body_bytes, error_text)
+
+    Behavior:
+        HTTPError responses are treated as valid HTTP outcomes and return status,
+        headers, and body with error_text=None.
+        Network/TLS/socket errors return status=0 and error_text populated.
+    """
     req = urllib.request.Request(
         url,
         method="GET",
@@ -1199,11 +1219,23 @@ def _http_get(url: str, timeout_seconds: int, ssl_context: ssl.SSLContext) -> tu
         return 0, {}, b"", str(e)
 
 
+def _build_ssl_context(strict_tls: bool) -> ssl.SSLContext:
+    """Build TLS context for route probes.
+
+    Uses public SSLContext flags for non-strict mode instead of private ssl APIs.
+    """
+    context = ssl.create_default_context()
+    if not strict_tls:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    return context
+
+
 def t19_main_alb_route_http_behavior(
     cfg: AlbConfig,
     route_rules: dict[str, list[dict]],
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T19: Lightweight HTTP probe per main-ALB route with expected status checks."""
@@ -1224,7 +1256,7 @@ def t19_main_alb_route_http_behavior(
             run_results.add_skipped(check, "Skipped — ALB_ROUTE_HTTP_PROBE_ENABLED=false", test_case=None)
         return
 
-    ssl_context = ssl.create_default_context() if ALB_ROUTE_HTTP_STRICT_TLS else ssl._create_unverified_context()
+    ssl_context = _build_ssl_context(ALB_ROUTE_HTTP_STRICT_TLS)
 
     for route_name in route_expectations:
         check_name = f"T19 Route({route_name}): Lightweight HTTP behavior probe"
@@ -1264,10 +1296,18 @@ def t20_main_alb_route_http_contract(
     cfg: AlbConfig,
     route_rules: dict[str, list[dict]],
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
-    """T20: Validate lightweight HTTP response contracts for each matched route."""
+    """T20: Validate lightweight HTTP response contracts for each matched route.
+
+    Route-level contracts are intentionally minimal and non-invasive:
+      keycloak: 200 + JSON + status=UP
+      litellm: 200 + non-empty JSON object
+      temporal: 200 + common content-type (warn on uncommon type)
+      minio-console: reachable status + non-empty body preferred
+      minio-api: 200 + non-empty body preferred
+    """
     tc = test_case or cfg.label
     route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
 
@@ -1285,7 +1325,7 @@ def t20_main_alb_route_http_contract(
             run_results.add_skipped(check, "Skipped — ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED=false", test_case=None)
         return
 
-    ssl_context = ssl.create_default_context() if ALB_ROUTE_HTTP_STRICT_TLS else ssl._create_unverified_context()
+    ssl_context = _build_ssl_context(ALB_ROUTE_HTTP_STRICT_TLS)
 
     for route_name in route_expectations:
         check_name = f"T20 Route({route_name}): Lightweight HTTP response contract"
@@ -1374,10 +1414,15 @@ def t21_main_alb_route_negative_path(
     cfg: AlbConfig,
     route_rules: dict[str, list[dict]],
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
-    """T21: Probe invalid sub-path under each matched route (expect secure negative status)."""
+    """T21: Probe invalid sub-path under each matched route.
+
+    Security-oriented expectation:
+      Unknown sub-paths should not resolve as successful content. Accept only
+      401/403/404 as healthy negative behavior.
+    """
     tc = test_case or cfg.label
     route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
 
@@ -1395,7 +1440,7 @@ def t21_main_alb_route_negative_path(
             run_results.add_skipped(check, "Skipped — ALB_ROUTE_NEGATIVE_PROBE_ENABLED=false", test_case=None)
         return
 
-    ssl_context = ssl.create_default_context() if ALB_ROUTE_HTTP_STRICT_TLS else ssl._create_unverified_context()
+    ssl_context = _build_ssl_context(ALB_ROUTE_HTTP_STRICT_TLS)
 
     for route_name in route_expectations:
         check_name = f"T21 Route({route_name}): Negative-path behavior"
@@ -1425,45 +1470,52 @@ def run_alb_tests(
     cfg: AlbConfig,
     region: str,
     run_results: TestResult = results,
-    run_logger: logging.Logger = logger,
+    _run_logger: logging.Logger = logger,
 ) -> None:
-    """Run all tests for a single ALB, recording results into run_results."""
-    run_logger.info("--- %s (%s) ---", cfg.label, cfg.alb_name)
+    """Run all tests for a single ALB, recording results into run_results.
 
-    session = boto3.session.Session(region_name=region)
+    Critical path:
+      T12-T16 validate listener/rule structure.
+      T17 derives route contract matches used as gate input for T18-T21.
+      T18-T21 are per-route and never early-fail globally.
+    """
+    _run_logger.info("--- %s (%s) ---", cfg.label, cfg.alb_name)
+
+    session = boto3.Session(region_name=region)
     elb = session.client("elbv2")
     acm = session.client("acm")
     ssm = session.client("ssm")
 
     tc = cfg.label  # test_case groups all checks under the ALB label in the results table
 
-    t1_cname_pattern(cfg, ssm, run_results, run_logger, tc)
+    t1_cname_pattern(cfg, ssm, run_results, _run_logger, tc)
 
-    cname_ips = t2_dns_resolution(cfg, run_results, run_logger, tc)
-    t3_cname_matches_alb(cfg, cname_ips, ssm, run_results, run_logger, tc)
+    cname_ips = t2_dns_resolution(cfg, run_results, _run_logger, tc)
+    t3_cname_matches_alb(cfg, cname_ips, ssm, run_results, _run_logger, tc)
 
-    alb_arn = t4_alb_exists(cfg, elb, run_results, run_logger, tc)
-    https_listener_arn = t5_https_listener_exists(cfg, alb_arn, elb, run_results, run_logger, tc)
-    t6_http_redirect_active(cfg, alb_arn, elb, run_results, run_logger, tc)
+    alb_arn = t4_alb_exists(cfg, elb, run_results, _run_logger, tc)
+    https_listener_arn = t5_https_listener_exists(cfg, alb_arn, elb, run_results, _run_logger, tc)
+    t6_http_redirect_active(cfg, alb_arn, elb, run_results, _run_logger, tc)
 
-    cert_arn = t7_certificate_attached(cfg, https_listener_arn, elb, run_results, run_logger, tc)
-    t8_certificate_covers_hostname(cfg, cert_arn, acm, run_results, run_logger, tc)
-    t9_certificate_expected_arn(cfg, cert_arn, run_results, run_logger, tc)
-    t10_certificate_expiry_window(cfg, cert_arn, acm, run_results, run_logger, tc)
+    cert_arn = t7_certificate_attached(cfg, https_listener_arn, elb, run_results, _run_logger, tc)
+    t8_certificate_covers_hostname(cfg, cert_arn, acm, run_results, _run_logger, tc)
+    t9_certificate_expected_arn(cfg, cert_arn, run_results, _run_logger, tc)
+    t10_certificate_expiry_window(cfg, cert_arn, acm, run_results, _run_logger, tc)
 
-    t11_end_to_end_https(cfg, run_results, run_logger, tc)
+    t11_end_to_end_https(cfg, run_results, _run_logger, tc)
 
-    rules = t12_listener_rules_retrievable(cfg, https_listener_arn, elb, run_results, run_logger, tc)
-    t13_rule_priorities_unique(cfg, rules, run_results, run_logger, tc)
-    t14_rules_have_nonempty_conditions(cfg, rules, run_results, run_logger, tc)
-    t15_rule_actions_well_formed(cfg, rules, elb, run_results, run_logger, tc)
-    t16_broad_path_shadowing_heuristic(cfg, rules, run_results, run_logger, tc)
+    rules = t12_listener_rules_retrievable(cfg, https_listener_arn, elb, run_results, _run_logger, tc)
+    t13_rule_priorities_unique(cfg, rules, run_results, _run_logger, tc)
+    t14_rules_have_nonempty_conditions(cfg, rules, run_results, _run_logger, tc)
+    t15_rule_actions_well_formed(cfg, rules, elb, run_results, _run_logger, tc)
+    t16_broad_path_shadowing_heuristic(cfg, rules, run_results, _run_logger, tc)
 
-    route_rules = t17_main_alb_route_contracts(cfg, rules, run_results, run_logger, tc)
-    t18_main_alb_route_target_health(cfg, route_rules, elb, run_results, run_logger, tc)
-    t19_main_alb_route_http_behavior(cfg, route_rules, run_results, run_logger, tc)
-    t20_main_alb_route_http_contract(cfg, route_rules, run_results, run_logger, tc)
-    t21_main_alb_route_negative_path(cfg, route_rules, run_results, run_logger, tc)
+    # Route checks consume matched contracts from T17 and evaluate each route independently.
+    route_rules = t17_main_alb_route_contracts(cfg, rules, run_results, _run_logger, tc)
+    t18_main_alb_route_target_health(cfg, route_rules, elb, run_results, _run_logger, tc)
+    t19_main_alb_route_http_behavior(cfg, route_rules, run_results, _run_logger, tc)
+    t20_main_alb_route_http_contract(cfg, route_rules, run_results, _run_logger, tc)
+    t21_main_alb_route_negative_path(cfg, route_rules, run_results, _run_logger, tc)
 
 
 # ---------------------------------------------------------------------------
@@ -1513,4 +1565,5 @@ def run_checks() -> None:
 
 if __name__ == "__main__":
     sys.exit(_base.execute(run_checks))
+
 
