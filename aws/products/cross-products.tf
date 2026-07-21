@@ -24,18 +24,20 @@ resource "keycloak_openid_client_service_account_role" "canvas_has_marketplace_a
 # -----------------------------------------------------------------------------
 # Integration Hub <-> Enterprise Memory Integration
 # -----------------------------------------------------------------------------
-# Adds an audience mapper to Integration Hub Backend's dedicated mapper set so
-# access tokens include enterprise-memory-backend-core in aud.
+# Adds Integration Hub Backend client roles to Enterprise Memory Backend client scope.
 
-resource "keycloak_openid_audience_protocol_mapper" "integration_hub_backend_enterprise_memory_audience" {
+resource "keycloak_generic_role_mapper" "enterprise_memory_backend_integration_hub_backend_manager" {
   count     = var.enable_integration_hub && var.enable_enterprise_memory ? 1 : 0
   realm_id  = local.keycloak_realm_name
-  client_id = module.integration_hub[0].keycloak_backend_client_uuid
-  name      = "enterprise-memory-backend-core-audience"
+  client_id = module.enterprise_memory[0].keycloak_backend_client_uuid
+  role_id   = module.integration_hub[0].integration_hub_backend_manager_role_id
+}
 
-  included_client_audience = module.enterprise_memory[0].keycloak_backend_client_id
-  add_to_access_token      = true
-  add_to_id_token          = false
+resource "keycloak_generic_role_mapper" "enterprise_memory_backend_integration_hub_backend_viewer" {
+  count     = var.enable_integration_hub && var.enable_enterprise_memory ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.enterprise_memory[0].keycloak_backend_client_uuid
+  role_id   = module.integration_hub[0].integration_hub_backend_viewer_role_id
 }
 
 # -----------------------------------------------------------------------------
@@ -304,6 +306,22 @@ resource "keycloak_generic_role_mapper" "construct_backend_construct_web_viewer"
   role_id   = keycloak_role.construct_viewer[0].id
 }
 
+# Enterprise Memory Backend <-> UMP Backend Integration
+# Adds UMP Backend client roles to Enterprise Memory Backend client scope.
+
+resource "keycloak_generic_role_mapper" "enterprise_memory_backend_ump_backend_manager" {
+  count     = var.enable_ump && var.enable_enterprise_memory ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.enterprise_memory[0].keycloak_backend_client_uuid
+  role_id   = module.ump[0].ump_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "enterprise_memory_backend_ump_backend_viewer" {
+  count     = var.enable_ump && var.enable_enterprise_memory ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.enterprise_memory[0].keycloak_backend_client_uuid
+  role_id   = module.ump[0].ump_backend_viewer_role_id
+}
 # Construct Backend <-> Integration Hub Backend Integration
 # Adds an audience mapper to Construct Backend so access tokens include
 # integration-hub-backend-core in aud, and maps Integration Hub Backend
