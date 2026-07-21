@@ -339,6 +339,13 @@ resource "keycloak_role" "enterprise_memory_backend_viewer" {
   description = "Viewer role for Enterprise Memory Backend application"
 }
 
+resource "keycloak_role" "enterprise_memory_opa_manager" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.enterprise_memory_backend.id
+  name        = "enterprise-memory-opa-manager"
+  description = "OPA Manager role for Enterprise Memory Backend application"
+}
+
 # =============================================================================
 # Role Mappers - Add Enterprise Memory Backend roles to Enterprise Memory Web client scope
 # =============================================================================
