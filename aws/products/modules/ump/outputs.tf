@@ -28,12 +28,12 @@ output "keycloak_backend_client_uuid" {
 }
 
 output "ump_backend_manager_role_id" {
-  description = "Keycloak role ID for the UMP Backend manager client role"
+  description = "Keycloak role ID for UMP Backend manager role"
   value       = keycloak_role.ump_backend_manager.id
 }
 
 output "ump_backend_viewer_role_id" {
-  description = "Keycloak role ID for the UMP Backend viewer client role"
+  description = "Keycloak role ID for UMP Backend viewer role"
   value       = keycloak_role.ump_backend_viewer.id
 }
 
@@ -68,4 +68,14 @@ output "ssm_keycloak_realm_path" {
 output "ssm_keycloak_url_path" {
   description = "SSM parameter path for UMP Keycloak URL"
   value       = aws_ssm_parameter.ump_keycloak_url.name
+}
+
+output "ump_manager_role_id" {
+  description = "Keycloak role ID for ump-web-core manager"
+  value       = keycloak_role.ump_manager.id
+}
+
+output "ump_viewer_role_id" {
+  description = "Keycloak role ID for ump-web-core viewer"
+  value       = keycloak_role.ump_viewer.id
 }

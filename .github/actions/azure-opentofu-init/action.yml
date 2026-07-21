@@ -19,7 +19,7 @@
 #     with:
 #       working-directory:       'azure/foundation'
 #       application-name:        'foundation'
-#       environment:             'devops03'
+#       environment:             'devops18'
 #       backend-storage-account: ${{ vars.OT_BACKEND_STORAGE_ACCOUNT_SANDBOX }}
 #       backend-container:       ${{ vars.OT_BACKEND_CONTAINER_SANDBOX }}
 #       backend-resource-group:  ${{ vars.OT_BACKEND_RG_SANDBOX }}

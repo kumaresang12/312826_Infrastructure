@@ -165,7 +165,7 @@ output "aws_account_id" {
 # =============================================================================
 # These outputs provide dynamically constructed URLs using the pattern:
 #   https://{environment_name}.{domain_name}/{service}
-# Example: https://devops03.riai.accenture.com/keycloak
+# Example: https://devops18.riai.accenture.com/keycloak
 # =============================================================================
 
 output "domain_name" {
@@ -175,7 +175,7 @@ output "domain_name" {
 }
 
 output "environment_base_url" {
-  description = "Base URL for the environment (e.g., https://devops03.riai.accenture.com)"
+  description = "Base URL for the environment (e.g., https://devops18.riai.accenture.com)"
   value       = local.environment_base_url
   sensitive   = true
 }

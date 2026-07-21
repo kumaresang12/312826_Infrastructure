@@ -98,12 +98,12 @@ The foundation module also writes URL configuration for downstream services:
 | SSM Path | Description | Example |
 |----------|-------------|---------|
 | `/riai/${env}/environment/domain_name` | Base domain name | `riai.accenture.com` |
-| `/riai/${env}/environment/base_url` | Environment base URL | `https://devops03.riai.accenture.com` |
-| `/riai/${env}/keycloak/external_url` | Keycloak external URL | `https://devops03.riai.accenture.com/keycloak` |
-| `/riai/${env}/keycloak/realm_url` | Keycloak realm URL | `https://devops03.riai.accenture.com/keycloak/realms/riai-sec` |
-| `/riai/${env}/temporal/external_url` | Temporal external URL | `https://devops03.riai.accenture.com/temporal` |
-| `/riai/${env}/milvus/external_url` | Milvus external URL | `https://devops03.riai.accenture.com/milvus` |
-| `/riai/${env}/opa/external_url` | OPA external URL | `https://devops03.riai.accenture.com/opa` |
+| `/riai/${env}/environment/base_url` | Environment base URL | `https://devops18.riai.accenture.com` |
+| `/riai/${env}/keycloak/external_url` | Keycloak external URL | `https://devops18.riai.accenture.com/keycloak` |
+| `/riai/${env}/keycloak/realm_url` | Keycloak realm URL | `https://devops18.riai.accenture.com/keycloak/realms/riai-sec` |
+| `/riai/${env}/temporal/external_url` | Temporal external URL | `https://devops18.riai.accenture.com/temporal` |
+| `/riai/${env}/milvus/external_url` | Milvus external URL | `https://devops18.riai.accenture.com/milvus` |
+| `/riai/${env}/opa/external_url` | OPA external URL | `https://devops18.riai.accenture.com/opa` |
 
 See [Dynamic URL Convention](../../.github/docs/dynamic-url-convention.md) for detailed documentation.
 
@@ -134,7 +134,7 @@ The deployment requires permissions for:
 | `AWS_ACCOUNT_TYPE` | sandbox or engineering | sandbox |
 | `AWS_REGION` | AWS region | us-east-1 |
 | `ENVIRONMENT_TYPE` | sandbox, development, or production | sandbox |
-| `CLIENT_ID` | Client identifier | devops03 |
+| `CLIENT_ID` | Client identifier | devops18 |
 | `PRODUCT` | Product name for tagging | common, tools, connectors |
 | `OWNER` | Owner team for tagging | SRE, PE |
 | `MANAGED_BY` | (Optional) Managing team, defaults to "SRE IAC DevOps" | SRE IAC DevOps |
@@ -203,7 +203,7 @@ For example, for account ID `123456789012`:
 arn:aws:iam::123456789012:role/github-actions-deploy
 ```
 
-This single role can deploy all environments (devops01, devops03, prod01, etc.) in that account.
+This single role can deploy all environments (devops01, devops18, prod01, etc.) in that account.
 
 ### Usage in GitHub Actions
 
@@ -211,7 +211,7 @@ This single role can deploy all environments (devops01, devops03, prod01, etc.) 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    environment: devops03
+    environment: devops18
     permissions:
       id-token: write  # Required for OIDC
       contents: read

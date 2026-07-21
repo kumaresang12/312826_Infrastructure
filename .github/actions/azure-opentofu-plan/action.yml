@@ -14,7 +14,7 @@
 #   - uses: ./.github/actions/azure-opentofu-plan
 #     with:
 #       working-directory:            'azure/foundation'
-#       environment:                  'devops03'
+#       environment:                  'devops18'
 #       environment-type:             'sandbox'
 #       location:                     'eastus'
 #       subscription-id:              ${{ vars.AZURE_SUBSCRIPTION_ID }}

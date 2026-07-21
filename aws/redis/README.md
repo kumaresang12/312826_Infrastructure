@@ -56,12 +56,12 @@ tofu apply -var-file="tfvars/base.tfvars" -var-file="tfvars/development.tfvars"
 ```bash
 # Plan
 gh workflow run "OT Redis AWS Deployment" \
-  -f environment=devops03 \
+  -f environment=devops18 \
   -f stage=plan
 
 # Apply
 gh workflow run "OT Redis AWS Deployment" \
-  -f environment=devops03 \
+  -f environment=devops18 \
   -f stage=apply
 ```
 

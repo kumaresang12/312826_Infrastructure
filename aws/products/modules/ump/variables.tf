@@ -3,7 +3,7 @@
 # =============================================================================
 
 variable "environment_name" {
-  description = "Name of the environment (e.g., devops01, devops03, prod01)"
+  description = "Name of the environment (e.g., devops01, devops18, prod01)"
   type        = string
 }
 
@@ -59,6 +59,18 @@ variable "enable_oidc_role_mappers" {
   description = "Whether to create UMP identity provider mappers"
   type        = bool
   default     = true
+}
+
+variable "keycloak_default_group_mode" {
+  description = "Controls creation of new generic groups. 'restricted' creates them; 'permissive' skips them."
+  type        = string
+  default     = "restricted"
+}
+
+variable "enable_granular_env_access" {
+  description = "Whether to create the authorized_idp data source lookup and new generic groups."
+  type        = bool
+  default     = false
 }
 
 variable "enable_canvas_integration" {
@@ -120,7 +132,7 @@ variable "ump_path" {
 }
 
 variable "environment_base_url" {
-  description = "Base URL for the environment (e.g., https://devops03.riai.rockwellautomation.com)"
+  description = "Base URL for the environment (e.g., https://devops18.riai.rockwellautomation.com)"
   type        = string
   default     = ""
 }

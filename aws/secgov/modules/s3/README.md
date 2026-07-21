@@ -24,7 +24,7 @@ Provisions an S3 bucket for Evidence API file storage and an IRSA role for EKS p
 
 | Variable | Type | Default | Description |
 |----------|------|---------|-------------|
-| `environment_name` | string | — | Environment name (e.g., devops03) |
+| `environment_name` | string | — | Environment name (e.g., devops18) |
 | `client_id` | string | — | Client identifier |
 | `eks_oidc_provider_arn` | string | — | EKS OIDC provider ARN |
 | `eks_oidc_provider_url` | string | — | EKS OIDC provider URL |

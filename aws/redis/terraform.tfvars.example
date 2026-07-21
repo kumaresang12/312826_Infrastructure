@@ -4,12 +4,12 @@
 # Copy this file to your environment-specific tfvars directory
 # and adjust values as needed.
 #
-# Example: cp terraform.tfvars.example tfvars/devops03.tfvars
+# Example: cp terraform.tfvars.example tfvars/devops18.tfvars
 # =============================================================================
 
 # AWS Configuration
 aws_region       = "us-east-1"
-environment_name = "devops03"
+environment_name = "devops18"
 environment_type = "development"
 
 # Redis Configuration

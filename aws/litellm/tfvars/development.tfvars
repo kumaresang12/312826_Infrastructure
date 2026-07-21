@@ -92,6 +92,36 @@ litellm_model_secrets = {
 # =============================================================================
 litellm_model_list = [
   {
+    model_name = "azure-whisper"
+    litellm_params = {
+      model       = "azure/azure-whisper"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+      api_version = "2024-02-15-preview"
+    model_info = {
+      mode = "audio_transcription"
+    }
+    }
+  }, 
+  {
+    model_name = "gpt-5.2"
+    litellm_params = {
+      model       = "azure/gpt5_series/gpt-5.2"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-12-01-preview"
+    }
+  },
+  {
+    model_name = "azure-openai-text-embedding-ada-002"
+    litellm_params = {
+      model       = "azure/text-embedding-ada-002"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
+  {
     model_name = "gpt-image-2"
     litellm_params = {
       model       = "azure/gpt-image-2"
@@ -286,6 +316,20 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-claude-opus-4-5"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-opus-4-5-20251101-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-opus-4-5-us"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-opus-4-5-20251101-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "bedrock-claude-sonnet-4-6"
     litellm_params = {
       model           = "bedrock/global.anthropic.claude-sonnet-4-6"
@@ -324,6 +368,13 @@ litellm_model_list = [
     model_name = "cohere.embed-multilingual-v3"
     litellm_params = {
       model           = "bedrock/cohere.embed-multilingual-v3"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-amazon-titan-embed-text-v2"
+    litellm_params = {
+      model           = "bedrock/amazon.titan-embed-text-v2:0"
       aws_region_name = "us-east-1"
     }
   },
@@ -518,6 +569,7 @@ litellm_mcp_secrets = {
   PINKFISH_SERVER          = { secret_name = "riai/dev/pinkfish", secret_key = "server" }
   PINKFISH_SALESFORCE_PCID = { secret_name = "riai/dev/pinkfish", secret_key = "salesforce_pcid" }
   PINKFISH_EXCEL_PCID      = { secret_name = "riai/dev/pinkfish", secret_key = "excel_pcid" }
+  PARALLEL_AI_SEARCH_KEY   = { secret_name = "riai/dev/parallel.ai/search", secret_key = "api_key" }
 }
 
 litellm_mcp_servers = {
@@ -648,6 +700,14 @@ litellm_mcp_servers = {
       "allow_all_keys" = true
     }
     description = "Pinkfish Sidekick MCP server"
+  },
+  parallel_ai_search = {
+    alias          = "parallel_ai_search"
+    transport      = "http"
+    url            = "https://search.parallel.ai/mcp"
+    auth_type      = "bearer_token"
+    auth_value     = "os.environ/PARALLEL_AI_SEARCH_KEY"
+    description = "Parallel.ai Search MCP server"
   }
 }
 
