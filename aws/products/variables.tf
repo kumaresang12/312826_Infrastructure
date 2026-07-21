@@ -115,6 +115,12 @@ variable "enable_connectors" {
   default     = false
 }
 
+variable "enable_secgov" {
+  description = "Enable SecGov role lookups (workspace-admin) from the sec-gov-control-plane-backend-core client"
+  type        = bool
+  default     = false
+}
+
 variable "enable_construct" {
   description = "Enable Construct component Keycloak role/group/client deployment"
   type        = bool
@@ -731,4 +737,10 @@ variable "db_init_job_ttl_seconds" {
   description = "Time to live for completed Module database init jobs (in seconds)"
   type        = number
   default     = 300
+}
+
+variable "enable_granular_env_access" {
+  description = "Whether to create the authorized_idp data source lookup and new generic groups in product modules. Must match the keycloak enable_granular_env_access setting."
+  type        = bool
+  default     = false
 }

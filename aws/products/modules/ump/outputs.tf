@@ -79,4 +79,3 @@ output "ump_viewer_role_id" {
   description = "Keycloak role ID for ump-web-core viewer"
   value       = keycloak_role.ump_viewer.id
 }
-

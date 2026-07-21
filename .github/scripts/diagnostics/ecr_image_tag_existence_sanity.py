@@ -75,7 +75,7 @@ Usage
 
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 import json
 import logging
 import os
@@ -93,7 +93,7 @@ from utilities.test_result import TestResult  # noqa: E402  # pylint: disable=wr
 COMPONENT_NAME = "ecr-image-tag-existence-sanity"
 
 # Test default: keep explicit env value if provided by workflow/shell.
-os.environ.setdefault("REGION_NAME", "us-east-1")
+# os.environ.setdefault("REGION_NAME", "us-east-1")
 
 _base: SanityBase = SanityBase(COMPONENT_NAME, "ECR Image Tag/Digest Existence")
 logger: logging.Logger = _base.logger
@@ -598,6 +598,33 @@ def _canonical_registry_for_grouping(registry: str) -> str:
     return normalized
 
 
+def _status_rank(status: str) -> int:
+    """Return severity rank for registry rollups."""
+    normalized = status.strip().lower()
+    if normalized == "failed":
+        return 3
+    if normalized == "warned":
+        return 2
+    if normalized == "passed":
+        return 1
+    return 0
+
+
+def _merge_record_status(record: dict[str, Any], status: str, reason: str | None = None) -> None:
+    """Merge one check outcome into a per-image analysis record.
+
+    Status is merged using worst-case precedence: failed > warned > passed.
+    """
+    current = str(record.get("result_status", "passed"))
+    if _status_rank(status) > _status_rank(current):
+        record["result_status"] = status
+
+    if reason:
+        reasons = record.setdefault("result_reasons", [])
+        if isinstance(reasons, list) and reason not in reasons:
+            reasons.append(reason)
+
+
 def _summarize_by_registry(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Build grouped registry summary rows from per-image analysis records."""
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -606,7 +633,12 @@ def _summarize_by_registry(records: list[dict[str, Any]]) -> list[dict[str, Any]
 
     rows: list[dict[str, Any]] = []
     for registry, group in grouped.items():
-        location_type = "ECR" if any(str(g.get("location_type", "")) == "ECR" for g in group) else "External"
+        location_type = "External"
+        if any(str(g.get("location_type", "")) == "ECR" for g in group):
+            location_type = "ECR"
+        elif any(str(g.get("location_type", "")) == "Unknown" for g in group):
+            location_type = "Unknown"
+
         unique_repos = sorted({str(g.get("repository", "")) for g in group if g.get("repository")})
         mutable_images = sorted(
             {
@@ -616,6 +648,19 @@ def _summarize_by_registry(records: list[dict[str, Any]]) -> list[dict[str, Any]
             }
         )
         examples = ", ".join(unique_repos[:4])
+        passed_refs = sum(1 for g in group if str(g.get("result_status", "passed")) == "passed")
+        warned_refs = sum(1 for g in group if str(g.get("result_status", "passed")) == "warned")
+        failed_refs = sum(1 for g in group if str(g.get("result_status", "passed")) == "failed")
+        parse_error_refs = sum(1 for g in group if bool(g.get("parse_error", False)))
+
+        reasons_counter: Counter[str] = Counter()
+        for g in group:
+            reasons = g.get("result_reasons", [])
+            if isinstance(reasons, list):
+                for reason in reasons:
+                    if reason:
+                        reasons_counter[str(reason)] += 1
+        top_reasons = [reason for reason, _ in reasons_counter.most_common(3)]
 
         rows.append(
             {
@@ -625,11 +670,24 @@ def _summarize_by_registry(records: list[dict[str, Any]]) -> list[dict[str, Any]
                 "unique_repos": len(unique_repos),
                 "mutable_refs": sum(1 for g in group if bool(g.get("mutable", False))),
                 "mutable_images": mutable_images,
+                "passed_refs": passed_refs,
+                "warned_refs": warned_refs,
+                "failed_refs": failed_refs,
+                "parse_error_refs": parse_error_refs,
+                "top_reasons": top_reasons,
                 "examples": examples,
             }
         )
 
-    rows.sort(key=lambda row: (row["location_type"] != "ECR", -int(row["image_refs"]), str(row["registry"])))
+    rows.sort(
+        key=lambda row: (
+            -int(row["failed_refs"]),
+            -int(row["warned_refs"]),
+            row["location_type"] != "ECR",
+            -int(row["image_refs"]),
+            str(row["registry"]),
+        )
+    )
     return rows
 
 
@@ -639,31 +697,113 @@ def _print_registry_compact_table(records: list[dict[str, Any]]) -> list[dict[st
     Returns the rows so callers can reuse them in JSON output.
     """
     if not records:
-        logger.info("| Registry compact table                                                                                             -> INFO   [No image records collected.]")
+        logger.info("| Registry compact table                                                                                                                           -> INFO   [No image records collected.]")
         return []
 
     rows = _summarize_by_registry(records)
 
-    logger.info("| %s", "-" * 121)
-    logger.info("| Registry compact table                                                                                             -> INFO   [Grouped by image location]")
-    logger.info("| %-42s | %-8s | %5s | %5s | %6s | %-32s", "Image location", "Type", "Refs", "Repos", "Mut", "Mutable (short)")
-    logger.info("| %s", "-" * 121)
+    logger.info("| %s", "-" * 155)
+    logger.info("| Registry compact table                                                                                                                           -> INFO   [Grouped by image location + risk]")
+    logger.info(
+        "| %-42s | %-8s | %5s | %5s | %6s | %5s | %5s | %5s | %-36s",
+        "Image location",
+        "Type",
+        "Refs",
+        "Repos",
+        "Mut",
+        "Pass",
+        "Warn",
+        "Fail",
+        "Top reason",
+    )
+    logger.info("| %s", "-" * 155)
 
     for row in rows:
-        mutable_short = ", ".join(row["mutable_images"][:2]) if row["mutable_images"] else "-"
+        top_reason = row["top_reasons"][0] if row.get("top_reasons") else "-"
         logger.info(
-            "| %-42s | %-8s | %5d | %5d | %6d | %-32s",
+            "| %-42s | %-8s | %5d | %5d | %6d | %5d | %5d | %5d | %-36s",
             row["registry"][:42],
             row["location_type"],
             int(row["image_refs"]),
             int(row["unique_repos"]),
             int(row["mutable_refs"]),
-            mutable_short[:32],
+            int(row["passed_refs"]),
+            int(row["warned_refs"]),
+            int(row["failed_refs"]),
+            str(top_reason)[:36],
         )
 
-    logger.info("| %s", "-" * 121)
+    logger.info("| %s", "-" * 155)
 
     return rows
+
+
+def _write_outputs(
+    *,
+    ecr_region: str,
+    image_refs_count: int,
+    unique_ecr_refs_count: int,
+    pull_secret_checks: int,
+    inherited_pull_secret_checks: int,
+    registry_rows: list[dict[str, Any]],
+    analysis_records: list[dict[str, Any]],
+    workloads_discovered_total: int,
+    workloads_after_filter: int,
+    early_exit_reason: str | None,
+) -> None:
+    """Write summary/table JSON outputs with deterministic schema.
+
+    This helper is used for both normal completion and early-return paths so
+    machine consumers always receive consistent payload fields.
+    """
+    if JSON_OUTPUT:
+        payload = results.to_dict()
+        payload["env"] = _base.ENVIRONMENT_NAME
+        payload["include_namespaces"] = sorted(INCLUDE_NAMESPACES)
+        payload["exclude_namespaces"] = sorted(EXCLUDE_NAMESPACES)
+        payload["fail_on_non_ecr_image"] = FAIL_ON_NON_ECR_IMAGE
+        payload["fail_on_mutable_tags"] = FAIL_ON_MUTABLE_TAGS
+        payload["allowed_external_registries"] = sorted(ALLOWED_EXTERNAL_REGISTRIES)
+        payload["ecr_region"] = ecr_region
+        payload["workloads_discovered_total"] = workloads_discovered_total
+        payload["workloads_after_filter"] = workloads_after_filter
+        payload["image_references_checked"] = image_refs_count
+        payload["unique_ecr_references_checked"] = unique_ecr_refs_count
+        payload["image_pull_secret_references_checked"] = pull_secret_checks
+        payload["inherited_image_pull_secret_references_checked"] = inherited_pull_secret_checks
+        payload["early_exit_reason"] = early_exit_reason
+        payload["registry_compact_summary"] = registry_rows
+
+        output_path = Path(JSON_OUTPUT)
+        if output_path.parent and str(output_path.parent) != ".":
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+
+        with open(output_path, "w", encoding="utf-8") as handle:
+            json.dump(payload, handle, indent=2)
+
+        logger.info("JSON report written to %s", output_path)
+
+    if TABLE_JSON_OUTPUT:
+        table_payload = {
+            "component": COMPONENT_NAME,
+            "env": _base.ENVIRONMENT_NAME,
+            "ecr_region": ecr_region,
+            "workloads_discovered_total": workloads_discovered_total,
+            "workloads_after_filter": workloads_after_filter,
+            "image_references_checked": image_refs_count,
+            "unique_ecr_references_checked": unique_ecr_refs_count,
+            "image_pull_secret_references_checked": pull_secret_checks,
+            "inherited_image_pull_secret_references_checked": inherited_pull_secret_checks,
+            "early_exit_reason": early_exit_reason,
+            "registry_compact_summary": registry_rows,
+            "image_analysis_records": analysis_records,
+        }
+
+        TABLE_JSON_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+        with open(TABLE_JSON_OUTPUT, "w", encoding="utf-8") as handle:
+            json.dump(table_payload, handle, indent=2)
+
+        logger.info("Table JSON report written to %s", TABLE_JSON_OUTPUT)
 
 
 def run_checks() -> None:
@@ -679,6 +819,16 @@ def run_checks() -> None:
     a full report from one run instead of failing fast on first error.
     """
     _base.context_info()
+
+    early_exit_reason: str | None = None
+    workloads_discovered_total = 0
+    workloads_after_filter = 0
+    image_refs_count = 0
+    unique_ecr_refs_count = 0
+    pull_secret_checks = 0
+    inherited_pull_secret_checks = 0
+    analysis_records: list[dict[str, Any]] = []
+    registry_rows: list[dict[str, Any]] = []
 
     if not _base.has_environment_name():
         results.add_warned(
@@ -699,9 +849,23 @@ def run_checks() -> None:
             test_case=None,
         )
         results.print_results()
+        early_exit_reason = "missing_ecr_region"
+        _write_outputs(
+            ecr_region=ecr_region,
+            image_refs_count=image_refs_count,
+            unique_ecr_refs_count=unique_ecr_refs_count,
+            pull_secret_checks=pull_secret_checks,
+            inherited_pull_secret_checks=inherited_pull_secret_checks,
+            registry_rows=registry_rows,
+            analysis_records=analysis_records,
+            workloads_discovered_total=workloads_discovered_total,
+            workloads_after_filter=workloads_after_filter,
+            early_exit_reason=early_exit_reason,
+        )
         return
 
     workloads = _kubectl_json("get", "deploy,statefulset,daemonset", "-A", "-o", "json").get("items", [])
+    workloads_discovered_total = len(workloads)
 
     filtered_workloads: list[dict[str, Any]] = []
     for item in workloads:
@@ -709,13 +873,32 @@ def run_checks() -> None:
         if _namespace_selected(namespace):
             filtered_workloads.append(item)
 
+    workloads_after_filter = len(filtered_workloads)
+
     if not filtered_workloads:
         results.add_failed(
             "T1: Workloads discovered",
-            "No workloads found after namespace filtering; cannot run ECR image checks.",
+            (
+                "No workloads found after namespace filtering; cannot run ECR image checks. "
+                f"Discovered={workloads_discovered_total}, after_filter={workloads_after_filter}, "
+                f"include={sorted(INCLUDE_NAMESPACES)}, exclude={sorted(EXCLUDE_NAMESPACES)}"
+            ),
             test_case=None,
         )
         results.print_results()
+        early_exit_reason = "no_workloads_after_filter"
+        _write_outputs(
+            ecr_region=ecr_region,
+            image_refs_count=image_refs_count,
+            unique_ecr_refs_count=unique_ecr_refs_count,
+            pull_secret_checks=pull_secret_checks,
+            inherited_pull_secret_checks=inherited_pull_secret_checks,
+            registry_rows=registry_rows,
+            analysis_records=analysis_records,
+            workloads_discovered_total=workloads_discovered_total,
+            workloads_after_filter=workloads_after_filter,
+            early_exit_reason=early_exit_reason,
+        )
         return
 
     results.add_passed(
@@ -749,6 +932,19 @@ def run_checks() -> None:
             test_case=None,
         )
         results.print_results()
+        early_exit_reason = "no_image_references"
+        _write_outputs(
+            ecr_region=ecr_region,
+            image_refs_count=image_refs_count,
+            unique_ecr_refs_count=unique_ecr_refs_count,
+            pull_secret_checks=pull_secret_checks,
+            inherited_pull_secret_checks=inherited_pull_secret_checks,
+            registry_rows=registry_rows,
+            analysis_records=analysis_records,
+            workloads_discovered_total=workloads_discovered_total,
+            workloads_after_filter=workloads_after_filter,
+            early_exit_reason=early_exit_reason,
+        )
         return
 
     results.add_passed(
@@ -757,9 +953,10 @@ def run_checks() -> None:
         test_case=None,
     )
 
+    image_refs_count = len(image_refs)
+
     # Cache AWS lookups by registry/repository/tag/digest tuple.
     ecr_cache: dict[tuple[str, str, str | None, str | None], tuple[bool, str]] = {}
-    analysis_records: list[dict[str, Any]] = []
 
     for ref in image_refs:
         kind = ref["kind"]
@@ -778,6 +975,24 @@ def run_checks() -> None:
         digest = parsed["digest"]
 
         if parse_error or not registry or not repository:
+            analysis_records.append(
+                {
+                    "registry": str((registry or "unparsed")).lower(),
+                    "repository": str(repository or ""),
+                    "image": image,
+                    "kind": kind,
+                    "namespace": namespace,
+                    "workload": workload,
+                    "container": container,
+                    "tag": tag,
+                    "digest": digest,
+                    "mutable": bool(tag == "latest"),
+                    "location_type": "Unknown",
+                    "result_status": "failed",
+                    "result_reasons": [f"parse error: {parse_error or 'unknown parse error'}"],
+                    "parse_error": True,
+                }
+            )
             results.add_failed(
                 f"T2: Parse image reference [{container}]",
                 f"Invalid image '{image}': {parse_error or 'unknown parse error'}",
@@ -798,17 +1013,30 @@ def run_checks() -> None:
                 "digest": digest,
                 "mutable": tag == "latest",
                 "location_type": "External",
+                "result_status": "passed",
+                "result_reasons": [],
+                "parse_error": False,
             }
         )
 
         if tag == "latest":
             if FAIL_ON_MUTABLE_TAGS:
+                _merge_record_status(
+                    analysis_records[-1],
+                    "failed",
+                    "mutable tag 'latest' forbidden by policy",
+                )
                 results.add_failed(
                     f"T4: Mutable tag policy [{container}]",
                     f"Image '{image}' uses mutable tag 'latest' and policy is fail-on-mutable-tags.",
                     test_case=test_case,
                 )
             else:
+                _merge_record_status(
+                    analysis_records[-1],
+                    "warned",
+                    "mutable tag 'latest' used",
+                )
                 results.add_warned(
                     f"T4: Mutable tag policy [{container}]",
                     f"Image '{image}' uses mutable tag 'latest'.",
@@ -820,18 +1048,33 @@ def run_checks() -> None:
             # Critical policy branch: non-ECR images do not run AWS lookups,
             # they are evaluated only against configured registry policy.
             if _is_allowed_external_registry(registry):
+                _merge_record_status(
+                    analysis_records[-1],
+                    "warned",
+                    "allowed non-ECR registry",
+                )
                 results.add_warned(
                     f"T4: Non-ECR registry policy [{container}]",
                     f"Image '{image}' uses allowed external registry '{registry}'.",
                     test_case=test_case,
                 )
             elif FAIL_ON_NON_ECR_IMAGE:
+                _merge_record_status(
+                    analysis_records[-1],
+                    "failed",
+                    "non-ECR registry forbidden by policy",
+                )
                 results.add_failed(
                     f"T4: Non-ECR registry policy [{container}]",
                     f"Image '{image}' uses non-ECR registry '{registry}' and policy forbids it.",
                     test_case=test_case,
                 )
             else:
+                _merge_record_status(
+                    analysis_records[-1],
+                    "warned",
+                    "non-ECR registry used",
+                )
                 results.add_warned(
                     f"T4: Non-ECR registry policy [{container}]",
                     f"Image '{image}' uses non-ECR registry '{registry}'.",
@@ -857,6 +1100,7 @@ def run_checks() -> None:
 
         exists, reason = ecr_cache[cache_key]
         if exists:
+            _merge_record_status(analysis_records[-1], "passed", reason)
             details = f"Image exists in ECR: {registry}/{repository} ({'digest=' + digest if digest else 'tag=' + str(tag)})"
             results.add_passed(
                 f"T3: ECR image exists [{container}]",
@@ -864,6 +1108,7 @@ def run_checks() -> None:
                 test_case=test_case,
             )
         else:
+            _merge_record_status(analysis_records[-1], "failed", reason)
             details = f"Image missing/unresolvable in ECR: {registry}/{repository} ({'digest=' + digest if digest else 'tag=' + str(tag)}): {reason}"
             results.add_failed(
                 f"T3: ECR image exists [{container}]",
@@ -964,44 +1209,20 @@ def run_checks() -> None:
 
     results.print_results()
     registry_rows = _print_registry_compact_table(analysis_records)
+    unique_ecr_refs_count = len(ecr_cache)
 
-    if JSON_OUTPUT:
-        payload = results.to_dict()
-        payload["env"] = _base.ENVIRONMENT_NAME
-        payload["include_namespaces"] = sorted(INCLUDE_NAMESPACES)
-        payload["exclude_namespaces"] = sorted(EXCLUDE_NAMESPACES)
-        payload["fail_on_non_ecr_image"] = FAIL_ON_NON_ECR_IMAGE
-        payload["fail_on_mutable_tags"] = FAIL_ON_MUTABLE_TAGS
-        payload["allowed_external_registries"] = sorted(ALLOWED_EXTERNAL_REGISTRIES)
-        payload["ecr_region"] = ecr_region
-        payload["image_references_checked"] = len(image_refs)
-        payload["unique_ecr_references_checked"] = len(ecr_cache)
-        payload["image_pull_secret_references_checked"] = pull_secret_checks
-        payload["inherited_image_pull_secret_references_checked"] = inherited_pull_secret_checks
-        payload["registry_compact_summary"] = registry_rows
-
-        with open(JSON_OUTPUT, "w", encoding="utf-8") as handle:
-            json.dump(payload, handle, indent=2)
-
-        logger.info("JSON report written to %s", JSON_OUTPUT)
-
-    if TABLE_JSON_OUTPUT:
-        table_payload = {
-            "component": COMPONENT_NAME,
-            "env": _base.ENVIRONMENT_NAME,
-            "ecr_region": ecr_region,
-            "image_references_checked": len(image_refs),
-            "image_pull_secret_references_checked": pull_secret_checks,
-            "inherited_image_pull_secret_references_checked": inherited_pull_secret_checks,
-            "registry_compact_summary": registry_rows,
-            "image_analysis_records": analysis_records,
-        }
-
-        TABLE_JSON_OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-        with open(TABLE_JSON_OUTPUT, "w", encoding="utf-8") as handle:
-            json.dump(table_payload, handle, indent=2)
-
-        logger.info("Table JSON report written to %s", TABLE_JSON_OUTPUT)
+    _write_outputs(
+        ecr_region=ecr_region,
+        image_refs_count=image_refs_count,
+        unique_ecr_refs_count=unique_ecr_refs_count,
+        pull_secret_checks=pull_secret_checks,
+        inherited_pull_secret_checks=inherited_pull_secret_checks,
+        registry_rows=registry_rows,
+        analysis_records=analysis_records,
+        workloads_discovered_total=workloads_discovered_total,
+        workloads_after_filter=workloads_after_filter,
+        early_exit_reason=early_exit_reason,
+    )
 
 
 if __name__ == "__main__":
