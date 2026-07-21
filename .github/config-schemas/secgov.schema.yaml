@@ -1,6 +1,5 @@
-# SecGov runtime contract for the namespace collected by the generic comparator.
-# The SecGov audit-consumer prerequisite workflow validates additional namespaces;
-# this schema deliberately does not create a separate multi-namespace collector.
+# SecGov runtime contract. The generic collector gathers each audit-consumer
+# namespace through the shared multi-namespace component registration.
 terraform_source_refs:
   - {type: terraform, file: aws/secgov/main.tf, line: 67, line_end: 80, name: secgov_s3_irsa, reason: SecGov root module provisions the Kubernetes-facing S3 and IRSA foundation.}
   - {type: terraform, file: aws/secgov/main.tf, line: 129, line_end: 142, name: secgov_kafka_topics, reason: SecGov root module provisions the audit Kafka topics consumed by SecGov workloads.}
@@ -12,4 +11,4 @@ resource_rules:
   - {id: ignore-default-sa, kind: ServiceAccount, name_pattern: '^default$', severity: ignore, compare_mode: ignore, reason: Kubernetes-generated default ServiceAccount.}
   - {id: ignore-pods, kind: Pod, name_pattern: '.*', severity: ignore, compare_mode: ignore, reason: Controller-generated Pods are not compared directly.}
 runtime_rules:
-  - {id: secgov.namespace, kind: Namespace, name: secgov-audit, operator: field_matches, field: name, expected: secgov-audit, severity: critical, required: true, message: "SecGov comparison namespace must exist.", source_refs: [{type: script, file: .github/scripts/utilities/environment_compare.py, line: 101, line_end: 101, name: secgov_component_namespace, reason: Registered generic-collector namespace for the secgov component.}]}
+  - {id: secgov.namespace, kind: Namespace, name: secgov, operator: field_matches, field: exists, expected: true, severity: critical, required: true, message: "A required SecGov audit-consumer namespace must exist.", source_refs: [{type: workflow, file: .github/workflows/all_aws_check_availability.yml, line: 2251, line_end: 2260, name: secgov_audit_consumer_namespaces, reason: Defines all required SecGov audit-consumer namespaces.}]}

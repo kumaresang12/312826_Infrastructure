@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import os
 import sys
+import json
+import tempfile
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
@@ -19,7 +22,7 @@ def schema():
     return ec.load_schema(str(SCHEMA))
 
 
-def snap(environment, *, namespace="secgov-audit"):
+def snap(environment, *, namespace="audit"):
     return {
         "run": {"environment": environment, "component": "secgov", "namespace": namespace},
         "kubernetes": {
@@ -44,9 +47,37 @@ def test_namespace_contract_passes_and_schema_is_valid():
 
 
 def test_missing_registered_namespace_is_critical():
-    target = snap("target", namespace="wrong-namespace")
+    target = snap("target")
+    target["kubernetes"]["namespace"]["exists"] = False
     result = compare(target)
     assert finding(result, "secgov.namespace")["severity"] == "critical"
+
+
+def test_secgov_resolves_all_audit_consumer_namespaces():
+    assert ec.resolve_component_namespaces("secgov") == [
+        "audit", "audit-events", "audit-domain-event-router", "decision-audit-events",
+    ]
+
+
+def test_snapshot_command_collects_each_secgov_namespace(monkeypatch):
+    calls = []
+
+    def collect(**kwargs):
+        calls.append(kwargs["namespace"])
+        return snap(kwargs["environment"], namespace=kwargs["namespace"])
+
+    monkeypatch.setattr(ec, "collect_snapshot", collect)
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as file:
+        output = file.name
+    try:
+        args = Namespace(environment="dev01", component="secgov", namespace=None, output=output, include_secrets_metadata=True, include_configmaps_metadata=True, include_safe_value_metadata=False, enable_value_validation=False, rules_file=None)
+        assert ec.cmd_snapshot(args) == 0
+        snapshot = json.loads(Path(output).read_text(encoding="utf-8"))
+        assert calls == ec.resolve_component_namespaces("secgov")
+        assert snapshot["namespaces_collected"] == calls
+        assert [item["run"]["component"] for item in snapshot["components"]] == ["secgov"] * 4
+    finally:
+        os.unlink(output)
 
 
 def test_platform_resources_are_ignored():

@@ -98,7 +98,17 @@ COMPONENT_NAMESPACE_MAP: Final[dict[str, str]] = {
     "opa": "opa",
     "redis": "redis",
     "timescaledb": "timescaledb",
-    "secgov": "secgov-audit",
+}
+
+# A logical component may span multiple application namespaces while still
+# using the generic per-namespace collector and aggregate comparator.
+COMPONENT_MULTI_NAMESPACE_MAP: Final[dict[str, list[str]]] = {
+    "secgov": [
+        "audit",
+        "audit-events",
+        "audit-domain-event-router",
+        "decision-audit-events",
+    ],
 }
 
 DEFAULT_EXCLUDED_NAMESPACES: Final[set[str]] = {
@@ -875,7 +885,7 @@ def validate_selected_components(selected: list[str]) -> tuple[bool, str]:
         return False, "No components specified."
     if selected == ["all"]:
         return True, ""
-    valid_names = set(COMPONENT_NAMESPACE_MAP.keys())
+    valid_names = set(COMPONENT_NAMESPACE_MAP) | set(COMPONENT_MULTI_NAMESPACE_MAP)
     invalid = [c for c in selected if c not in valid_names]
     if invalid:
         valid_list = ", ".join(sorted(valid_names))
@@ -5500,6 +5510,13 @@ def resolve_namespace(component: str, namespace_override: str | None = None) -> 
     return COMPONENT_NAMESPACE_MAP.get(component, component)
 
 
+def resolve_component_namespaces(component: str, namespace_override: str | None = None) -> list[str]:
+    """Resolve all namespaces for a logical component without special collectors."""
+    if namespace_override:
+        return [namespace_override]
+    return COMPONENT_MULTI_NAMESPACE_MAP.get(component, [resolve_namespace(component)])
+
+
 def resolve_namespaces_for_all(
     include_namespaces: str | None = None, exclude_namespaces: str | None = None,
 ) -> list[str]:
@@ -5540,7 +5557,10 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
         print(f"ERROR: {error_msg}")
         return 1
 
-    namespace = resolve_namespace(component, args.namespace)
+    namespaces = resolve_component_namespaces(component, args.namespace)
+    if len(namespaces) > 1:
+        return cmd_snapshot_selected(args, [component])
+    namespace = namespaces[0]
     print(f"Collecting snapshot for environment={args.environment}, component={component}, namespace={namespace}")
 
     enable_validation = getattr(args, "enable_value_validation", False)
@@ -5666,32 +5686,32 @@ def cmd_snapshot_selected(args: argparse.Namespace, selected_components: list[st
     }
 
     for component in selected_components:
-        namespace = resolve_namespace(component)
-        print(f"  Collecting: {component} (namespace: {namespace}) ...", end=" ", flush=True)
-        try:
-            snapshot = collect_snapshot(
-                environment=args.environment, component=component, namespace=namespace,
-                include_secrets=args.include_secrets_metadata,
-                include_configmaps=args.include_configmaps_metadata,
-                include_configmap_values=enable_validation, validation_rules=validation_rules,
-                include_safe_value_metadata=include_safe_metadata,
-            )
-            all_snapshots["components"].append(snapshot)
-            all_snapshots["namespaces_collected"].append(namespace)
-            ns_exists = snapshot["kubernetes"]["namespace"]["exists"]
-            print(f"OK ({len(snapshot['kubernetes']['pods'])} pods)" if ns_exists else "namespace not found")
-        except Exception as e:
-            print(f"ERROR: {e}")
-            all_snapshots["components"].append({
-                "run": {"environment": args.environment, "cloud": "aws", "component": component,
-                        "namespace": namespace, "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
-                "kubernetes": {"namespace": {"name": namespace, "exists": False, "labels": {}},
-                               "deployments": [], "statefulsets": [], "pods": [], "services": [],
-                               "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
-                               "hpa": [], "pvc": []},
-                "summary": {"status": "error", "critical_count": 0, "warning_count": 0, "info_count": 0},
-                "error": str(e),
-            })
+        for namespace in resolve_component_namespaces(component):
+            print(f"  Collecting: {component} (namespace: {namespace}) ...", end=" ", flush=True)
+            try:
+                snapshot = collect_snapshot(
+                    environment=args.environment, component=component, namespace=namespace,
+                    include_secrets=args.include_secrets_metadata,
+                    include_configmaps=args.include_configmaps_metadata,
+                    include_configmap_values=enable_validation, validation_rules=validation_rules,
+                    include_safe_value_metadata=include_safe_metadata,
+                )
+                all_snapshots["components"].append(snapshot)
+                all_snapshots["namespaces_collected"].append(namespace)
+                ns_exists = snapshot["kubernetes"]["namespace"]["exists"]
+                print(f"OK ({len(snapshot['kubernetes']['pods'])} pods)" if ns_exists else "namespace not found")
+            except Exception as e:
+                print(f"ERROR: {e}")
+                all_snapshots["components"].append({
+                    "run": {"environment": args.environment, "cloud": "aws", "component": component,
+                            "namespace": namespace, "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
+                    "kubernetes": {"namespace": {"name": namespace, "exists": False, "labels": {}},
+                                   "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                                   "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                                   "hpa": [], "pvc": []},
+                    "summary": {"status": "error", "critical_count": 0, "warning_count": 0, "info_count": 0},
+                    "error": str(e),
+                })
 
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(all_snapshots, f, indent=2, default=str)
