@@ -48,11 +48,12 @@ ALB-specific environment variables:
   CODEGEN_ALB_CERT_ARN      — optional expected ACM certificate ARN for codegen ALB
   ALB_CERT_EXPIRY_WARN_DAYS — optional warning threshold in days (default: 30)
   ALB_CERT_EXPIRY_FAIL_DAYS — optional failure threshold in days (default: 7)
+  ALB_T4_ALLOW_INTERNET_FACING — treat internet-facing ALBs as expected in T4 (default: true)
   ALB_ROUTE_HTTP_PROBE_ENABLED — optional toggle for T19 route probes (default: true)
   ALB_ROUTE_HTTP_TIMEOUT_SECONDS — optional timeout for T19 probes (default: 5)
   ALB_ROUTE_HTTP_STRICT_TLS — optional TLS verification for T19 probes (default: true)
-    ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED — optional toggle for T20 probes (default: true)
-    ALB_ROUTE_NEGATIVE_PROBE_ENABLED — optional toggle for T21 probes (default: true)
+  ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED — optional toggle for T20 probes (default: true)
+  ALB_ROUTE_NEGATIVE_PROBE_ENABLED — optional toggle for T21 probes (default: true)
   ALB_SANITY_JSON_OUTPUT    — file path to write JSON report (optional)
 
 Usage:
@@ -123,6 +124,7 @@ def _bool_env(name: str, default: bool) -> bool:
 
 ALB_CERT_EXPIRY_WARN_DAYS = _int_env("ALB_CERT_EXPIRY_WARN_DAYS", 30) # Default: 30 days before expiry is a warning
 ALB_CERT_EXPIRY_FAIL_DAYS = _int_env("ALB_CERT_EXPIRY_FAIL_DAYS", 7) # Default: 7 days before expiry is a failure
+ALB_T4_ALLOW_INTERNET_FACING = _bool_env("ALB_T4_ALLOW_INTERNET_FACING", True) # Default: internet-facing ALBs are expected
 ALB_ROUTE_HTTP_PROBE_ENABLED = _bool_env("ALB_ROUTE_HTTP_PROBE_ENABLED", True) # Default: enable T19 route probes
 ALB_ROUTE_HTTP_STRICT_TLS = _bool_env("ALB_ROUTE_HTTP_STRICT_TLS", True) # Default: verify TLS for T19 route probes
 ALB_ROUTE_HTTP_TIMEOUT_SECONDS = max(1, _int_env("ALB_ROUTE_HTTP_TIMEOUT_SECONDS", 5)) # Default: 5s timeout for T19 route probes
@@ -358,7 +360,14 @@ def t4_alb_exists(
         arn = alb["LoadBalancerArn"]
         note = " — internet-facing (public)" if scheme == "internet-facing" else ""
         if scheme == "internet-facing":
-            run_results.add_warned(check, f"Scheme: {scheme}{note}", test_case=None)
+            if ALB_T4_ALLOW_INTERNET_FACING:
+                run_results.add_passed(
+                    check,
+                    f"Scheme: {scheme}{note} (allowed by ALB_T4_ALLOW_INTERNET_FACING=true)",
+                    test_case=None,
+                )
+            else:
+                run_results.add_warned(check, f"Scheme: {scheme}{note}", test_case=None)
         else:
             run_results.add_passed(check, f"Scheme: {scheme}", test_case=None)
         return arn
@@ -1497,8 +1506,9 @@ def run_alb_tests(
 
     Critical path:
       T12-T16 validate listener/rule structure.
-      T17 derives route contract matches used as gate input for T18-T21.
+      T17 derives route contract matches used as gate input for T18-T21 on Main ALB.
       T18-T21 are per-route and never early-fail globally.
+      Non-main ALBs emit one aggregated skip row for T17-T21.
     """
     _run_logger.info("--- %s (%s) ---", cfg.label, cfg.alb_name)
 
@@ -1530,6 +1540,12 @@ def run_alb_tests(
     t14_rules_have_nonempty_conditions(cfg, rules, run_results, _run_logger, tc)
     t15_rule_actions_well_formed(cfg, rules, elb, run_results, _run_logger, tc)
     t16_broad_path_shadowing_heuristic(cfg, rules, run_results, _run_logger, tc)
+
+    if cfg.label != "Main ALB":
+        check_name = "T17-T21 Routing tests"
+        check = f"{tc} [{check_name}]" if tc else check_name
+        run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
+        return
 
     # Route checks consume matched contracts from T17 and evaluate each route independently.
     route_rules = t17_main_alb_route_contracts(cfg, rules, run_results, _run_logger, tc)
