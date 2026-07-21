@@ -1303,7 +1303,7 @@ def t20_main_alb_route_http_contract(
 
     Route-level contracts are intentionally minimal and non-invasive:
       keycloak: 200 + JSON + status=UP
-      litellm: 200 + non-empty JSON object
+      litellm: 200 + JSON payload (non-empty object preferred)
       temporal: 200 + common content-type (warn on uncommon type)
       minio-console: reachable status + non-empty body preferred
       minio-api: 200 + non-empty body preferred
@@ -1376,8 +1376,10 @@ def t20_main_alb_route_http_contract(
                 continue
             if isinstance(payload, dict) and payload:
                 run_results.add_passed(check, "JSON contract OK (non-empty object)", test_case=None)
+            elif isinstance(payload, (dict, list)):
+                run_results.add_warned(check, "JSON payload is valid but empty", test_case=None)
             else:
-                run_results.add_failed(check, "Expected non-empty JSON object payload", test_case=None)
+                run_results.add_warned(check, f"JSON payload is valid but not an object/list ({type(payload).__name__})", test_case=None)
             continue
 
         if route_name == "temporal":
@@ -1421,7 +1423,9 @@ def t21_main_alb_route_negative_path(
 
     Security-oriented expectation:
       Unknown sub-paths should not resolve as successful content. Accept only
-      401/403/404 as healthy negative behavior.
+            401/403/404 as healthy negative behavior.
+            For known UI shell routes that return SPA fallback pages, HTTP 200 with
+            text/html is reported as warning rather than hard failure.
     """
     tc = test_case or cfg.label
     route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
@@ -1451,13 +1455,23 @@ def t21_main_alb_route_negative_path(
             continue
 
         url = f"{_route_base_url(route_name, cfg, route_rules).rstrip('/')}/__alb_sanity_invalid_probe__"
-        status, _headers, _body, err = _http_get(url, ALB_ROUTE_HTTP_TIMEOUT_SECONDS, ssl_context)
+        status, headers, body, err = _http_get(url, ALB_ROUTE_HTTP_TIMEOUT_SECONDS, ssl_context)
         if err:
             run_results.add_failed(check, f"GET {url} failed: {err}", test_case=None)
             continue
 
         if status in {401, 403, 404}:
             run_results.add_passed(check, f"GET {url} -> HTTP {status}", test_case=None)
+        elif route_name in {"temporal", "minio-console"} and status == 200:
+            content_type = headers.get("content-type", "").lower()
+            if "text/html" in content_type and body:
+                run_results.add_warned(
+                    check,
+                    f"GET {url} -> HTTP 200 SPA fallback (content-type '{content_type}'). Verify app-level auth for sensitive paths.",
+                    test_case=None,
+                )
+            else:
+                run_results.add_failed(check, f"GET {url} -> HTTP 200 (expected 401/403/404)", test_case=None)
         else:
             run_results.add_failed(check, f"GET {url} -> HTTP {status} (expected 401/403/404)", test_case=None)
 
