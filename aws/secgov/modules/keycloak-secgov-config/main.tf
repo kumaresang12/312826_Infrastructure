@@ -61,6 +61,9 @@ resource "keycloak_openid_client" "secgov_backend_core" {
   direct_access_grants_enabled = true
   service_accounts_enabled     = true
 
+  # Redirect URIs must be empty when standard and implicit flows are disabled.
+  valid_redirect_uris = []
+
   # Restrict token claims to explicitly mapped scopes only.
   full_scope_allowed = false
 }
