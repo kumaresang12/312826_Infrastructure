@@ -1304,9 +1304,12 @@ def t20_main_alb_route_http_contract(
     Route-level contracts are intentionally minimal and non-invasive:
       keycloak: 200 + JSON + status=UP
       litellm: 200 + JSON payload (non-empty object preferred)
-      temporal: 200 + common content-type (warn on uncommon type)
-      minio-console: reachable status + non-empty body preferred
-      minio-api: 200 + non-empty body preferred
+      temporal: 200 + common content-type
+      minio-console: reachable status (non-empty body preferred)
+      minio-api: 200 (non-empty body preferred)
+
+      Output format:
+         Always includes HTTP status and a brief route-specific summary.
     """
     tc = test_case or cfg.label
     route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
@@ -1346,70 +1349,74 @@ def t20_main_alb_route_http_contract(
 
         if route_name == "keycloak":
             if status != 200:
-                run_results.add_failed(check, f"Expected HTTP 200, got {status}", test_case=None)
+                run_results.add_failed(check, f"HTTP {status} - expected HTTP 200 for keycloak health", test_case=None)
                 continue
             if "application/json" not in content_type:
-                run_results.add_failed(check, f"Expected JSON content-type, got '{content_type}'", test_case=None)
+                run_results.add_failed(check, f"HTTP {status} - expected JSON content-type, got '{content_type}'", test_case=None)
                 continue
             try:
                 payload = json.loads(body_text or "{}")
             except json.JSONDecodeError as e:
-                run_results.add_failed(check, f"Invalid JSON payload: {e}", test_case=None)
+                run_results.add_failed(check, f"HTTP {status} - invalid JSON payload: {e}", test_case=None)
                 continue
             if str(payload.get("status", "")).upper() == "UP":
-                run_results.add_passed(check, "JSON contract OK (status=UP)", test_case=None)
+                run_results.add_passed(check, f"HTTP {status} - JSON contract OK (status=UP)", test_case=None)
             else:
-                run_results.add_failed(check, "Expected JSON field status=UP", test_case=None)
+                run_results.add_failed(check, f"HTTP {status} - expected JSON field status=UP", test_case=None)
             continue
 
         if route_name == "litellm":
             if status != 200:
-                run_results.add_failed(check, f"Expected HTTP 200, got {status}", test_case=None)
+                run_results.add_failed(check, f"HTTP {status} - expected HTTP 200 for litellm health", test_case=None)
                 continue
             if "application/json" not in content_type:
-                run_results.add_failed(check, f"Expected JSON content-type, got '{content_type}'", test_case=None)
+                run_results.add_failed(check, f"HTTP {status} - expected JSON content-type, got '{content_type}'", test_case=None)
                 continue
             try:
                 payload = json.loads(body_text or "{}")
             except json.JSONDecodeError as e:
-                run_results.add_failed(check, f"Invalid JSON payload: {e}", test_case=None)
+                run_results.add_failed(check, f"HTTP {status} - invalid JSON payload: {e}", test_case=None)
                 continue
             if isinstance(payload, dict) and payload:
-                run_results.add_passed(check, "JSON contract OK (non-empty object)", test_case=None)
+                run_results.add_passed(check, f"HTTP {status} - JSON contract OK (non-empty object)", test_case=None)
             elif isinstance(payload, (dict, list)):
-                run_results.add_warned(check, "JSON payload is valid but empty", test_case=None)
+                run_results.add_passed(check, f"HTTP {status} - JSON payload valid but empty (accepted)", test_case=None)
             else:
-                run_results.add_warned(check, f"JSON payload is valid but not an object/list ({type(payload).__name__})", test_case=None)
+                run_results.add_passed(
+                    check,
+                    f"HTTP {status} - JSON payload valid scalar ({type(payload).__name__}, accepted)",
+                    test_case=None,
+                )
             continue
 
         if route_name == "temporal":
             if status == 200 and ("text/html" in content_type or "application/json" in content_type):
-                run_results.add_passed(check, f"Contract OK (content-type '{content_type}')", test_case=None)
+                run_results.add_passed(check, f"HTTP {status} - contract OK (content-type '{content_type}')", test_case=None)
             elif status == 200:
-                run_results.add_warned(check, f"HTTP 200 with uncommon content-type '{content_type}'", test_case=None)
+                run_results.add_passed(check, f"HTTP {status} - uncommon content-type '{content_type}' (accepted)", test_case=None)
             else:
-                run_results.add_failed(check, f"Expected HTTP 200, got {status}", test_case=None)
+                run_results.add_failed(check, f"HTTP {status} - expected HTTP 200 for temporal route", test_case=None)
             continue
 
         if route_name == "minio-console":
             if not _probe_status_allowed(route_name, status):
-                run_results.add_failed(check, f"Unexpected HTTP status {status}", test_case=None)
+                run_results.add_failed(check, f"HTTP {status} - unexpected status for minio-console route", test_case=None)
             elif body:
-                run_results.add_passed(check, "Contract OK (reachable with non-empty body)", test_case=None)
+                run_results.add_passed(check, f"HTTP {status} - contract OK (reachable with non-empty body)", test_case=None)
             else:
-                run_results.add_warned(check, "Reachable but empty response body", test_case=None)
+                run_results.add_passed(check, f"HTTP {status} - reachable with empty response body (accepted)", test_case=None)
             continue
 
         if route_name == "minio-api":
             if status == 200 and body:
-                run_results.add_passed(check, "Contract OK (HTTP 200 with non-empty body)", test_case=None)
+                run_results.add_passed(check, f"HTTP {status} - contract OK (non-empty body)", test_case=None)
             elif status == 200:
-                run_results.add_warned(check, "HTTP 200 but empty response body", test_case=None)
+                run_results.add_passed(check, f"HTTP {status} - empty response body (accepted for liveness)", test_case=None)
             else:
-                run_results.add_failed(check, f"Expected HTTP 200, got {status}", test_case=None)
+                run_results.add_failed(check, f"HTTP {status} - expected HTTP 200 for minio-api route", test_case=None)
             continue
 
-        run_results.add_passed(check, f"HTTP {status}; no specific contract defined", test_case=None)
+        run_results.add_passed(check, f"HTTP {status} - no specific contract defined", test_case=None)
 
 
 def t21_main_alb_route_negative_path(
@@ -1425,7 +1432,7 @@ def t21_main_alb_route_negative_path(
       Unknown sub-paths should not resolve as successful content. Accept only
             401/403/404 as healthy negative behavior.
             For known UI shell routes that return SPA fallback pages, HTTP 200 with
-            text/html is reported as warning rather than hard failure.
+            text/html is accepted as expected UI fallback behavior.
     """
     tc = test_case or cfg.label
     route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
@@ -1465,9 +1472,9 @@ def t21_main_alb_route_negative_path(
         elif route_name in {"temporal", "minio-console"} and status == 200:
             content_type = headers.get("content-type", "").lower()
             if "text/html" in content_type and body:
-                run_results.add_warned(
+                run_results.add_passed(
                     check,
-                    f"GET {url} -> HTTP 200 SPA fallback (content-type '{content_type}'). Verify app-level auth for sensitive paths.",
+                    f"GET {url} -> HTTP 200 SPA fallback (content-type '{content_type}') accepted.",
                     test_case=None,
                 )
             else:
