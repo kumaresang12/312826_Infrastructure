@@ -129,6 +129,8 @@ resource "keycloak_openid_audience_protocol_mapper" "canvas_backend_control_towe
   add_to_id_token          = false
 }
 
+
+
 # Canvas Backend <-> UMP Backend Integration
 # Adds Canvas Backend client roles to UMP Backend client scope.
 
@@ -163,6 +165,39 @@ resource "keycloak_generic_role_mapper" "canvas_backend_control_plane_backend_vi
   role_id   = module.control_plane[0].control_plane_backend_viewer_role_id
 }
 
+# Canvas Backend <-> Integration Hub Backend Integration
+# Adds Integration Hub Backend client roles to Canvas Backend client scope.
+
+resource "keycloak_generic_role_mapper" "canvas_backend_integration_hub_backend_manager" {
+  count     = var.enable_canvas && var.enable_integration_hub ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.integration_hub[0].integration_hub_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "canvas_backend_integration_hub_backend_viewer" {
+  count     = var.enable_canvas && var.enable_integration_hub ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.integration_hub[0].integration_hub_backend_viewer_role_id
+}
+
+# Canvas Backend <-> Enterprise Memory Backend Integration
+# Adds Enterprise Memory Backend client roles to Canvas Backend client scope.
+
+resource "keycloak_generic_role_mapper" "canvas_backend_enterprise_memory_backend_manager" {
+  count     = var.enable_canvas && var.enable_enterprise_memory ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.enterprise_memory[0].enterprise_memory_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "canvas_backend_enterprise_memory_backend_viewer" {
+  count     = var.enable_canvas && var.enable_enterprise_memory ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.enterprise_memory[0].enterprise_memory_backend_viewer_role_id
+}
 # -----------------------------------------------------------------------------
 # authorized_idp role lookup (defined in keycloak module)
 # Used by products module groups that reference the env-access gate role.
