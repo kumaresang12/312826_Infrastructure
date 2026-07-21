@@ -167,6 +167,57 @@ resource "keycloak_generic_role_mapper" "canvas_backend_control_plane_backend_vi
   role_id   = module.control_plane[0].control_plane_backend_viewer_role_id
 }
 
+# Canvas Backend <-> Tools Backend Integration
+# Adds Tools Backend client roles to Canvas Backend client scope.
+
+resource "keycloak_generic_role_mapper" "canvas_backend_tools_backend_manager" {
+  count     = var.enable_canvas && var.enable_tools ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.tools[0].tools_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "canvas_backend_tools_backend_viewer" {
+  count     = var.enable_canvas && var.enable_tools ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.tools[0].tools_backend_viewer_role_id
+}
+
+# Integration Hub Backend <-> Control Plane Backend Integration
+# Adds Control Plane Backend client roles to Integration Hub Backend client scope.
+
+resource "keycloak_generic_role_mapper" "integration_hub_backend_control_plane_backend_manager" {
+  count     = var.enable_integration_hub && var.enable_control_plane ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  role_id   = module.control_plane[0].control_plane_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "integration_hub_backend_control_plane_backend_viewer" {
+  count     = var.enable_integration_hub && var.enable_control_plane ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  role_id   = module.control_plane[0].control_plane_backend_viewer_role_id
+}
+
+# Marketplace Backend <-> Control Plane Backend Integration
+# Adds Control Plane Backend client roles to Marketplace Backend client scope.
+
+resource "keycloak_generic_role_mapper" "marketplace_backend_control_plane_backend_manager" {
+  count     = var.enable_marketplace && var.enable_control_plane ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.marketplace[0].keycloak_backend_client_uuid
+  role_id   = module.control_plane[0].control_plane_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "marketplace_backend_control_plane_backend_viewer" {
+  count     = var.enable_marketplace && var.enable_control_plane ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.marketplace[0].keycloak_backend_client_uuid
+  role_id   = module.control_plane[0].control_plane_backend_viewer_role_id
+}
+
 # Canvas Backend <-> Integration Hub Backend Integration
 # Adds Integration Hub Backend client roles to Canvas Backend client scope.
 
