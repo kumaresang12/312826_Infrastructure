@@ -100,6 +100,7 @@ jobs:
       enable_connectors: ${{ steps.resolve.outputs.enable_connectors }}
       enable_ump: ${{ steps.resolve.outputs.enable_ump }}
       enable_construct: ${{ steps.resolve.outputs.enable_construct }}
+      enable_secgov: ${{ steps.resolve.outputs.enable_secgov }}
       enabled_products: ${{ steps.resolve.outputs.enabled_products }}
     steps:
       - name: Resolve Products from PRODUCTS_INSTALLED
