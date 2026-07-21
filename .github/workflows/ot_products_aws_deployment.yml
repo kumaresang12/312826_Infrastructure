@@ -139,6 +139,7 @@ jobs:
           CONNECTORS=false
           UMP=false
           CONSTRUCT=false
+          SECGOV=false
           
           ENABLED_PRODUCTS=""
           
@@ -211,7 +212,8 @@ jobs:
                   CONNECTORS=true
                   UMP=true
                   CONSTRUCT=true
-                  ENABLED_PRODUCTS="Marketplace, Canvas, Canvas IDE, Control Tower, Enterprise Memory, Integration Hub, Tools, Connectors, UMP, Construct"
+                  SECGOV=true
+                  ENABLED_PRODUCTS="Marketplace, Canvas, Canvas IDE, Control Tower, Enterprise Memory, Integration Hub, Tools, Connectors, UMP, Construct, SecGov"
                   echo "  ✅ Full Platform: ALL PRODUCTS ENABLED"
                   ;;
                 *)
@@ -242,6 +244,7 @@ jobs:
           echo "enable_connectors=$CONNECTORS" >> $GITHUB_OUTPUT
           echo "enable_ump=$UMP" >> $GITHUB_OUTPUT
           echo "enable_construct=$CONSTRUCT" >> $GITHUB_OUTPUT
+          echo "enable_secgov=$SECGOV" >> $GITHUB_OUTPUT
           echo "enabled_products=$ENABLED_PRODUCTS" >> $GITHUB_OUTPUT
           
           # Validate at least one product was selected
@@ -452,6 +455,7 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_secgov=${{ needs.resolve-products.outputs.enable_secgov }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -624,6 +628,7 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_secgov=${{ needs.resolve-products.outputs.enable_secgov }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -825,6 +830,7 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_secgov=${{ needs.resolve-products.outputs.enable_secgov }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
