@@ -55,6 +55,11 @@ output "keycloak_backend_client_id" {
   value       = keycloak_openid_client.enterprise_memory_backend.client_id
 }
 
+output "keycloak_backend_client_uuid" {
+  description = "Keycloak internal UUID of the Enterprise Memory Backend client"
+  value       = keycloak_openid_client.enterprise_memory_backend.id
+}
+
 # =============================================================================
 # Enterprise Memory Module Aurora Database Outputs
 # =============================================================================
