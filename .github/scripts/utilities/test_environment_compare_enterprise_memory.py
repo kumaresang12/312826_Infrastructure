@@ -24,10 +24,12 @@ def snap(environment):
         "run": {"environment": environment, "component": "enterprise-memory", "namespace": "enterprise-memory"},
         "kubernetes": {
             "namespace": {"name": "enterprise-memory", "exists": True, "labels": {}},
-            "deployments": [{"name": "enterprise-memory-app", "replicas": 1, "ready_replicas": 1, "images": ["example:1"], "container_names": ["enterprise-memory-app"], "volume_refs": [], "container_specs": [], "labels": {}}],
+            "deployments": [{"name": "enterprise-memory-app", "replicas": 1, "ready_replicas": 1, "images": ["example:1"], "container_names": ["app", "kafka-consumer-1"], "volume_refs": [], "container_specs": [{"name": "app", "ports": [{"name": "", "container_port": 8000, "protocol": "TCP"}], "readiness_probe": {"http_get": {"path": "/", "port": 8000}}, "liveness_probe": {"http_get": {"path": "/", "port": 8000}}, "resources": {"limits": {"cpu": "1", "memory": "2Gi"}, "requests": {"cpu": "250m", "memory": "512Mi"}}}, {"name": "kafka-consumer-1", "ports": [], "readiness_probe": {}, "liveness_probe": {}, "resources": {}}], "labels": {}}],
             "statefulsets": [],
             "services": [{"name": "enterprise-memory-app", "type": "ClusterIP", "selector": {}, "has_cluster_ip": True, "ports": [{"name": "http", "port": 8000, "target_port": 8000, "protocol": "TCP"}]}],
-            "configmaps": [], "secrets": [], "pods": [], "endpoints": [], "ingresses": [], "hpa": [], "pvc": [], "serviceaccounts": [],
+            "configmaps": [{"name": "enterprise-memory-config", "keys": ["KEYCLOAK_URL", "LITELLM_PROXY_URL", "KAFKA_BOOTSTRAP_SERVERS", "MILVUS_URL", "MINIO_ENDPOINT", "POSTGRES_HOST", "REDIS_HOST"], "values": {}}],
+            "secrets": [{"name": "enterprise-memory-secrets", "type": "Opaque", "keys": ["DATABASE_URL", "KEYCLOAK_CLIENT_SECRET", "LITELLM_API_KEY", "MILVUS_TOKEN", "MINIO_ACCESS_KEY", "MINIO_SECRET_KEY", "POSTGRES_PASSWORD", "REDIS_PASSWORD"]}],
+            "pods": [], "endpoints": [], "ingresses": [], "hpa": [], "pvc": [], "serviceaccounts": [],
         },
     }
 
@@ -62,6 +64,24 @@ def test_port_is_critical_and_image_drift_is_warning():
     result = compare(mutate)
     assert finding(result, "enterprise_memory.service_port")["severity"] == "critical"
     assert result["warnings"][0]["severity"] == "warning"
+
+
+@pytest.mark.parametrize(("collection", "key", "rule"), [("configmaps", "KAFKA_BOOTSTRAP_SERVERS", "enterprise_memory.config_kafka"), ("secrets", "KEYCLOAK_CLIENT_SECRET", "enterprise_memory.secret_keycloak")])
+def test_required_configuration_and_secret_metadata_are_critical(collection, key, rule):
+    def mutate(kubernetes):
+        kubernetes[collection][0]["keys"].remove(key)
+
+    assert finding(compare(mutate), rule)["severity"] == "critical"
+
+
+def test_container_contract_and_resource_sizing_drift():
+    def mutate(kubernetes):
+        kubernetes["deployments"][0]["container_specs"] = kubernetes["deployments"][0]["container_specs"][:1]
+        kubernetes["deployments"][0]["container_specs"][0]["resources"]["limits"]["cpu"] = "2"
+
+    result = compare(mutate)
+    assert finding(result, "enterprise_memory.containers")["severity"] == "critical"
+    assert finding(result, "enterprise_memory.app_cpu_limit_drift")["severity"] == "warning"
 
 
 def test_platform_resources_are_ignored():
