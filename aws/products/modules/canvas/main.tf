@@ -291,7 +291,6 @@ resource "keycloak_role" "canvas_opa_manager" {
   description = "OPA Manager role for Canvas Backend application"
 }
 
-
 # =============================================================================
 # Role Mappers - Add Canvas Backend roles to Canvas Web client scope
 # =============================================================================
