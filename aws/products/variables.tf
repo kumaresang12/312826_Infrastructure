@@ -738,3 +738,9 @@ variable "db_init_job_ttl_seconds" {
   type        = number
   default     = 300
 }
+
+variable "enable_granular_env_access" {
+  description = "Whether to create the authorized_idp data source lookup and new generic groups in product modules. Must match the keycloak enable_granular_env_access setting."
+  type        = bool
+  default     = false
+}

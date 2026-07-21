@@ -26,6 +26,7 @@ terraform {
 
 # authorized_idp role lookup (temporary)
 data "keycloak_role" "authorized_idp" {
+  count    = var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -81,6 +82,7 @@ resource "keycloak_group_roles" "ump_admin" {
     keycloak_role.ump_backend_manager.id,
     var.canvas_web_manager_role_id,
     var.canvas_backend_manager_role_id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
   ])
 }
 
@@ -104,6 +106,7 @@ resource "keycloak_group_roles" "ump_executor" {
     keycloak_role.ump_backend_viewer.id,
     var.canvas_web_viewer_role_id,
     var.canvas_backend_viewer_role_id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
   ])
 }
 
@@ -162,13 +165,13 @@ resource "keycloak_custom_identity_provider_mapper" "ump_executor" {
 # =============================================================================
 
 resource "keycloak_group" "ump_admin_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.ump_admin_new_group
 }
 
 resource "keycloak_group_roles" "ump_admin_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_admin_new[0].id
   role_ids = [
@@ -178,13 +181,13 @@ resource "keycloak_group_roles" "ump_admin_new" {
 }
 
 resource "keycloak_group" "ump_executor_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.ump_executor_new_group
 }
 
 resource "keycloak_group_roles" "ump_executor_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_executor_new[0].id
   role_ids = [

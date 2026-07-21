@@ -11,6 +11,7 @@
 
 # authorized_idp role lookup (temporary)
 data "keycloak_role" "authorized_idp" {
+  count    = var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -56,11 +57,12 @@ resource "keycloak_group" "control_tower_admin" {
 resource "keycloak_group_roles" "control_tower_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.control_tower_admin.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.control_tower_admin.id,
     keycloak_role.control_tower_manager.id,
     keycloak_role.control_tower_backend_manager.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_role" "control_tower_executor" {
@@ -77,11 +79,12 @@ resource "keycloak_group" "control_tower_executor" {
 resource "keycloak_group_roles" "control_tower_executor" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.control_tower_executor.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.control_tower_executor.id,
     keycloak_role.control_tower_viewer.id,
     keycloak_role.control_tower_backend_viewer.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "control_tower_admin" {
@@ -139,13 +142,13 @@ resource "keycloak_custom_identity_provider_mapper" "control_tower_executor" {
 # =============================================================================
 
 resource "keycloak_group" "control_tower_admin_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.control_tower_admin_new_group
 }
 
 resource "keycloak_group_roles" "control_tower_admin_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.control_tower_admin_new[0].id
   role_ids = [
@@ -155,13 +158,13 @@ resource "keycloak_group_roles" "control_tower_admin_new" {
 }
 
 resource "keycloak_group" "control_tower_executor_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.control_tower_executor_new_group
 }
 
 resource "keycloak_group_roles" "control_tower_executor_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.control_tower_executor_new[0].id
   role_ids = [
