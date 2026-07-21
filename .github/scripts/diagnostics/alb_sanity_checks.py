@@ -45,9 +45,9 @@ ALB-specific environment variables:
   CODEGEN_ALB_CERT_ARN      — optional expected ACM certificate ARN for codegen ALB
   ALB_CERT_EXPIRY_WARN_DAYS — optional warning threshold in days (default: 30)
   ALB_CERT_EXPIRY_FAIL_DAYS — optional failure threshold in days (default: 7)
-    ALB_ROUTE_HTTP_PROBE_ENABLED — optional toggle for T19 route probes (default: true)
-    ALB_ROUTE_HTTP_TIMEOUT_SECONDS — optional timeout for T19 probes (default: 8)
-    ALB_ROUTE_HTTP_STRICT_TLS — optional TLS verification for T19 probes (default: true)
+  ALB_ROUTE_HTTP_PROBE_ENABLED — optional toggle for T19 route probes (default: true)
+  ALB_ROUTE_HTTP_TIMEOUT_SECONDS — optional timeout for T19 probes (default: 5)
+  ALB_ROUTE_HTTP_STRICT_TLS — optional TLS verification for T19 probes (default: true)
   ALB_SANITY_JSON_OUTPUT    — file path to write JSON report (optional)
 
 Usage:
@@ -1067,7 +1067,7 @@ def t18_main_alb_route_target_health(
 
         matched_rules = route_rules.get(route_name, [])
         if not matched_rules:
-            run_results.add_skipped(check, "Skipped — route contract not satisfied (T17 failed)", test_case=None)
+            run_results.add_skipped(check, "Skipped — route contract not satisfied (T17 not passed)", test_case=None)
             continue
 
         tg_arns: set[str] = set()
@@ -1181,7 +1181,7 @@ def t19_main_alb_route_http_behavior(
         check = f"{tc} [{check_name}]" if tc else check_name
 
         if not route_rules.get(route_name):
-            run_results.add_skipped(check, "Skipped — route contract not satisfied (T17 failed)", test_case=None)
+            run_results.add_skipped(check, "Skipped — route contract not satisfied (T17 not passed)", test_case=None)
             continue
 
         url = _route_probe_url(route_name, cfg, route_rules)
