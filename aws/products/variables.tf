@@ -115,6 +115,12 @@ variable "enable_connectors" {
   default     = false
 }
 
+variable "enable_secgov" {
+  description = "Enable SecGov role lookups (workspace-admin) from the sec-gov-control-plane-backend-core client"
+  type        = bool
+  default     = false
+}
+
 variable "enable_construct" {
   description = "Enable Construct component Keycloak role/group/client deployment"
   type        = bool
