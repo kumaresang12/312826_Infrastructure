@@ -207,6 +207,13 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-claude-sonnet-4-6"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-sonnet-4-6"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "bedrock-claude-opus-4-7"
     litellm_params = {
       model           = "bedrock/global.anthropic.claude-opus-4-7"
