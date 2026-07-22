@@ -174,10 +174,12 @@ resource "keycloak_group_roles" "ump_admin_new" {
   count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_admin_new[0].id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.ump_manager.id,
     keycloak_role.ump_backend_manager.id,
-  ]
+    var.canvas_web_manager_role_id,
+    var.canvas_backend_manager_role_id,
+  ])
 }
 
 resource "keycloak_group" "ump_executor_new" {
@@ -190,10 +192,12 @@ resource "keycloak_group_roles" "ump_executor_new" {
   count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_executor_new[0].id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.ump_viewer.id,
     keycloak_role.ump_backend_viewer.id,
-  ]
+    var.canvas_web_viewer_role_id,
+    var.canvas_backend_viewer_role_id,
+  ])
 }
 
 # =============================================================================

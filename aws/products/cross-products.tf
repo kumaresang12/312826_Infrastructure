@@ -345,6 +345,12 @@ resource "keycloak_group_roles" "riai_default_group_roles" {
     var.enable_integration_hub ? module.integration_hub[0].integration_hub_backend_viewer_role_id : null,
     var.enable_integration_hub ? module.integration_hub[0].broker_read_token_role_id : null,
 
+    # --- Control Plane ---
+    var.enable_control_plane ? module.control_plane[0].control_plane_web_manager_role_id : null,
+    var.enable_control_plane ? module.control_plane[0].control_plane_web_viewer_role_id : null,
+    var.enable_control_plane ? module.control_plane[0].control_plane_backend_manager_role_id : null,
+    var.enable_control_plane ? module.control_plane[0].control_plane_backend_viewer_role_id : null,
+
     # --- UMP ---
     var.enable_ump ? module.ump[0].ump_manager_role_id : null,
     var.enable_ump ? module.ump[0].ump_viewer_role_id : null,
