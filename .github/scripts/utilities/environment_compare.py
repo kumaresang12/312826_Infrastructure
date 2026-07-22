@@ -111,6 +111,10 @@ COMPONENT_MULTI_NAMESPACE_MAP: Final[dict[str, list[str]]] = {
     ],
 }
 
+ENVIRONMENT_COMPONENT_PROFILES_PATH: Final[Path] = (
+    Path(__file__).resolve().parents[2] / "config-schemas" / "environment-component-profiles.yaml"
+)
+
 DEFAULT_EXCLUDED_NAMESPACES: Final[set[str]] = {
     "kube-system", "kube-public", "kube-node-lease", "cert-manager",
     "amazon-cloudwatch", "aws-load-balancer-controller", "external-secrets",
@@ -2411,11 +2415,14 @@ def _runtime_rule_passes(kubernetes: dict[str, Any], rule: dict[str, Any]) -> bo
 def evaluate_runtime_rules(
     source_kubernetes: dict[str, Any], target_kubernetes: dict[str, Any], schema: dict[str, Any], *,
     component: str, namespace: str, src_env: str, tgt_env: str,
+    namespace_rules_only: bool = False,
 ) -> list[dict[str, Any]]:
     """Execute schema-declared structural runtime rules for any component."""
     findings: list[dict[str, Any]] = []
     for rule in schema.get("runtime_rules", []) or []:
         if not isinstance(rule, dict):
+            continue
+        if namespace_rules_only and rule.get("kind") != "Namespace":
             continue
         if rule.get("namespace") and str(rule["namespace"]) != namespace:
             continue
@@ -3566,6 +3573,9 @@ def compare_snapshots(
     # Namespace comparison
     src_ns = src_k8s.get("namespace", {})
     tgt_ns = tgt_k8s.get("namespace", {})
+    source_namespace_exists = bool(src_ns.get("exists"))
+    target_namespace_exists = bool(tgt_ns.get("exists"))
+    both_namespaces_exist = source_namespace_exists and target_namespace_exists
     namespace_severity = SEVERITY_CRITICAL
     for rule in (schema or {}).get("runtime_rules", []) or []:
         if (
@@ -3577,7 +3587,7 @@ def compare_snapshots(
         ):
             namespace_severity = str(rule.get("severity", SEVERITY_CRITICAL))
             break
-    if src_ns.get("exists") and not tgt_ns.get("exists"):
+    if source_namespace_exists and not target_namespace_exists:
         diffs.append(_diff_entry(
             namespace_severity, "Namespace",
             f"Namespace '{src_ns.get('name')}' exists in source '{src_env}' but missing in target '{tgt_env}'",
@@ -3586,7 +3596,7 @@ def compare_snapshots(
             component=component, namespace=ns, resource_name=src_ns.get("name", ""),
             source_environment=src_env, target_environment=tgt_env,
         ))
-    elif not src_ns.get("exists") and tgt_ns.get("exists"):
+    elif not source_namespace_exists and target_namespace_exists:
         diffs.append(_diff_entry(
             SEVERITY_INFO, "Namespace",
             f"Namespace '{tgt_ns.get('name')}' exists in target '{tgt_env}' but missing in source '{src_env}'",
@@ -3608,14 +3618,17 @@ def compare_snapshots(
         ("hpa", "HPA", False),
         ("pvc", "PVC", False),
     ]
-    for k8s_key, res_type, critical in resource_configs:
-        diffs.extend(_compare_resource_lists(
-            src_k8s.get(k8s_key, []), tgt_k8s.get(k8s_key, []),
-            res_type, critical_if_missing=critical, resource_rules=resource_rules, **ctx,
-        ))
+    # A missing namespace is the actionable root cause. Do not emit a cascade
+    # of duplicate missing Service/Secret/ConfigMap findings below it.
+    if both_namespaces_exist:
+        for k8s_key, res_type, critical in resource_configs:
+            diffs.extend(_compare_resource_lists(
+                src_k8s.get(k8s_key, []), tgt_k8s.get(k8s_key, []),
+                res_type, critical_if_missing=critical, resource_rules=resource_rules, **ctx,
+            ))
 
     # Redis-specific cross-resource checks that need both StatefulSet + Service context.
-    if component == "redis":
+    if both_namespaces_exist and component == "redis":
         src_statefulset = next(
             (item for item in src_k8s.get("statefulsets", []) if item.get("name") == "redis"),
             None,
@@ -3654,21 +3667,28 @@ def compare_snapshots(
                     finding["target_observation"] = f"Service/{tgt_ref} is missing in namespace {ns}."
                 diffs.append(finding)
 
-    if component == "litellm":
+    if both_namespaces_exist and component == "litellm":
         diffs.extend(_compare_litellm_cross_resource_contracts(
             src_k8s, tgt_k8s,
             src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns,
         ))
-    if schema:
+    if schema and both_namespaces_exist:
         diffs.extend(evaluate_runtime_rules(
             src_k8s, tgt_k8s, schema, component=component, namespace=ns,
             src_env=src_env, tgt_env=tgt_env,
         ))
+    elif schema and not source_namespace_exists and not target_namespace_exists:
+        # Preserve explicitly modelled optional namespace checks, such as the
+        # SecGov Phase-1 consumer namespaces, without evaluating child rules.
+        diffs.extend(evaluate_runtime_rules(
+            src_k8s, tgt_k8s, schema, component=component, namespace=ns,
+            src_env=src_env, tgt_env=tgt_env, namespace_rules_only=True,
+        ))
 
     # Pod comparison. A component schema may ignore generated/ephemeral Pods
     # with the same resource_rules mechanism used for other resource kinds.
-    source_pods = src_k8s.get("pods", [])
-    target_pods = tgt_k8s.get("pods", [])
+    source_pods = src_k8s.get("pods", []) if both_namespaces_exist else []
+    target_pods = tgt_k8s.get("pods", []) if both_namespaces_exist else []
     if resource_rules:
         source_pods = [
             pod for pod in source_pods
@@ -3749,11 +3769,12 @@ def compare_snapshots(
 
     # Pass count: resources compared without findings
     compared_resources: set[tuple[str, str]] = set()
-    for k8s_key, _, _ in resource_configs:
-        for item in src_k8s.get(k8s_key, []):
-            compared_resources.add((k8s_key, item.get("name", "")))
-        for item in tgt_k8s.get(k8s_key, []):
-            compared_resources.add((k8s_key, item.get("name", "")))
+    if both_namespaces_exist:
+        for k8s_key, _, _ in resource_configs:
+            for item in src_k8s.get(k8s_key, []):
+                compared_resources.add((k8s_key, item.get("name", "")))
+            for item in tgt_k8s.get(k8s_key, []):
+                compared_resources.add((k8s_key, item.get("name", "")))
     resources_with_findings = {
         (d.get("category", ""), d.get("resource_name", ""))
         for d in (diffs + ignored_findings)
@@ -4282,6 +4303,17 @@ def generate_user_friendly_markdown(user_comparison: dict[str, Any]) -> str:
             )
         lines.append("")
 
+    not_compared_components = summary.get("not_compared_components", [])
+    if isinstance(not_compared_components, list) and not_compared_components:
+        lines.append("## Not compared by environment profile")
+        lines.append("")
+        lines.append("| Component | Reason |")
+        lines.append("|---|---|")
+        for entry in not_compared_components:
+            if isinstance(entry, dict):
+                lines.append(f"| {_md_cell(entry.get('component', ''))} | {_md_cell(entry.get('reason', ''))} |")
+        lines.append("")
+
     for comp_name in sorted(components.keys()):
         lines.append(f"## Component: {comp_name}")
         lines.append("")
@@ -4753,10 +4785,20 @@ def generate_all_step_summary(aggregate: dict[str, Any], scope_label: str = "") 
         lines.append(
             f"| {comp['name']} | {len(comp_bucket.get('critical', []))} "
             f"| {len(comp_bucket.get('warning', []))} | {len(comp_bucket.get('info', []))} "
-            f"| {len(comp_bucket.get('pass', []))} "
+            f"| {int(comp_bucket.get('pass_count', 0) or 0)} "
             f"| {ignored} | {area_str} |"
         )
     lines.append("")
+    not_compared_components = aggregate.get("not_compared_components", [])
+    if isinstance(not_compared_components, list) and not_compared_components:
+        lines.append("## Not compared by environment profile")
+        lines.append("")
+        lines.append("| Component | Reason |")
+        lines.append("|---|---|")
+        for entry in not_compared_components:
+            if isinstance(entry, dict):
+                lines.append(f"| {entry.get('component', '')} | {entry.get('reason', '')} |")
+        lines.append("")
     lines.append("> Full technical details are available in the artifacts.")
     lines.append("")
 
@@ -5563,6 +5605,49 @@ def supported_component_names() -> list[str]:
     return list(COMPONENT_NAMESPACE_MAP) + list(COMPONENT_MULTI_NAMESPACE_MAP)
 
 
+def load_environment_component_profile(
+    environment: str,
+    *,
+    profile_path: Path | None = None,
+) -> dict[str, Any]:
+    """Load optional component applicability for ``component=all`` safely.
+
+    A missing or malformed profile is intentionally non-blocking: all supported
+    components remain in scope. Explicit component selections never use this
+    profile and therefore remain strict comparisons.
+    """
+    supported = supported_component_names()
+    result: dict[str, Any] = {
+        "environment": environment,
+        "profile_found": False,
+        "applicable_components": supported,
+        "excluded_components": [],
+    }
+    path = profile_path or ENVIRONMENT_COMPONENT_PROFILES_PATH
+    if not path.is_file():
+        return result
+    try:
+        import yaml  # type: ignore[import-untyped]
+        with path.open("r", encoding="utf-8") as file:
+            data = yaml.safe_load(file) or {}
+    except (OSError, ImportError, ValueError):
+        return result
+    profiles = data.get("profiles", {}) if isinstance(data, dict) else {}
+    profile = profiles.get(environment.lower(), {}) if isinstance(profiles, dict) else {}
+    if not isinstance(profile, dict) or not profile:
+        return result
+    raw_excluded = profile.get("excluded_components", [])
+    if not isinstance(raw_excluded, list) or not all(isinstance(item, str) for item in raw_excluded):
+        return result
+    excluded = [component for component in supported if component in set(raw_excluded)]
+    result.update({
+        "profile_found": True,
+        "applicable_components": [component for component in supported if component not in excluded],
+        "excluded_components": excluded,
+    })
+    return result
+
+
 def resolve_namespaces_for_all(
     include_namespaces: str | None = None, exclude_namespaces: str | None = None,
 ) -> list[str]:
@@ -5590,10 +5675,21 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
         return 1
     if selected == ["all"]:
         # ``all`` is the supported Environment Comparison component set, not an
-        # unbounded discovery of cluster namespaces.  This preserves component
-        # identity for schema lookup (including multi-namespace SecGov) and
-        # prevents unrelated platform namespaces from polluting the report.
-        return cmd_snapshot_selected(args, supported_component_names())
+        # unbounded discovery of cluster namespaces.  The optional environment
+        # profile narrows only this automatic scope; explicit selections remain
+        # strict and are never silently filtered.
+        environment = getattr(args, "environment", "")
+        profile = load_environment_component_profile(environment)
+        selected_components = profile["applicable_components"]
+        print(f"  Environment profile: {environment} ({'found' if profile['profile_found'] else 'default'})")
+        if profile["excluded_components"]:
+            print(f"  Not applicable in this environment: {', '.join(profile['excluded_components'])}")
+        return cmd_snapshot_selected(
+            args,
+            selected_components,
+            all_mode=True,
+            environment_profile=profile,
+        )
     if len(selected) > 1:
         is_valid, error_msg = validate_selected_components(selected)
         if not is_valid:
@@ -5708,8 +5804,14 @@ def cmd_snapshot_all(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_snapshot_selected(args: argparse.Namespace, selected_components: list[str]) -> int:
-    """Handle snapshot for comma-separated selected components."""
+def cmd_snapshot_selected(
+    args: argparse.Namespace,
+    selected_components: list[str],
+    *,
+    all_mode: bool = False,
+    environment_profile: dict[str, Any] | None = None,
+) -> int:
+    """Handle snapshot for comma-separated or profile-scoped components."""
     print(f"Collecting selected components for environment={args.environment}")
     print(f"  Components: {', '.join(selected_components)}")
 
@@ -5725,13 +5827,23 @@ def cmd_snapshot_selected(args: argparse.Namespace, selected_components: list[st
 
     include_safe_metadata = getattr(args, "include_safe_value_metadata", False)
 
+    run_metadata: dict[str, Any] = {
+        "environment": args.environment, "cloud": "aws",
+        "component": ", ".join(selected_components),
+        "selected_components": selected_components,
+        "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    if all_mode:
+        run_metadata["all_mode"] = True
+        run_metadata["environment_component_profile"] = environment_profile or {
+            "environment": args.environment,
+            "profile_found": False,
+            "applicable_components": selected_components,
+            "excluded_components": [],
+        }
+
     all_snapshots: dict[str, Any] = {
-        "run": {
-            "environment": args.environment, "cloud": "aws",
-            "component": ", ".join(selected_components),
-            "selected_components": selected_components,
-            "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        },
+        "run": run_metadata,
         "namespaces_collected": [], "components": [],
     }
 
@@ -5918,8 +6030,45 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
     if comp_rules:
         print(f"  Loaded {len(comp_rules)} comparison rules")
 
-    src_components = {c["run"]["namespace"]: c for c in source.get("components", [])}
-    tgt_components = {c["run"]["namespace"]: c for c in target.get("components", [])}
+    source_run = source.get("run", {})
+    target_run = target.get("run", {})
+    source_selected = set(source_run.get("selected_components", []))
+    target_selected = set(target_run.get("selected_components", []))
+    profile_scoped_all = bool(source_run.get("all_mode")) and bool(target_run.get("all_mode"))
+    comparable_logical_components: set[str] | None = None
+    not_compared_components: list[dict[str, str]] = []
+    if profile_scoped_all:
+        comparable_logical_components = source_selected & target_selected
+        for component in sorted(source_selected - target_selected):
+            not_compared_components.append({
+                "component": component,
+                "reason": f"Not applicable in target environment profile '{tgt_env}'.",
+            })
+        for component in sorted(target_selected - source_selected):
+            not_compared_components.append({
+                "component": component,
+                "reason": f"Not applicable in source environment profile '{src_env}'.",
+            })
+        print(f"  Profile-scoped components to compare: {', '.join(sorted(comparable_logical_components))}")
+        if not_compared_components:
+            print("  Not compared by environment profile: " + ", ".join(
+                entry["component"] for entry in not_compared_components
+            ))
+
+    source_snapshots = source.get("components", [])
+    target_snapshots = target.get("components", [])
+    if comparable_logical_components is not None:
+        source_snapshots = [
+            snapshot for snapshot in source_snapshots
+            if snapshot.get("run", {}).get("component") in comparable_logical_components
+        ]
+        target_snapshots = [
+            snapshot for snapshot in target_snapshots
+            if snapshot.get("run", {}).get("component") in comparable_logical_components
+        ]
+
+    src_components = {c["run"]["namespace"]: c for c in source_snapshots}
+    tgt_components = {c["run"]["namespace"]: c for c in target_snapshots}
     all_namespaces = sorted(set(list(src_components.keys()) + list(tgt_components.keys())))
     print(f"  Total namespaces to compare: {len(all_namespaces)}")
 
@@ -6030,8 +6179,9 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
 
     aggregate = {
         "source_environment": src_env, "target_environment": tgt_env,
-        "scope": source.get("run", {}).get("selected_components", ["all"]),
+        "scope": sorted(comparable_logical_components) if comparable_logical_components is not None else source.get("run", {}).get("selected_components", ["all"]),
         "schema_registry_enabled": bool(schema_registry),
+        "not_compared_components": not_compared_components,
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "status": overall_status,
         "summary": {
@@ -6045,9 +6195,10 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
         "components": component_results,
     }
     user_aggregate = build_user_facing_comparison(aggregate)
+    user_aggregate["summary"]["not_compared_components"] = not_compared_components
 
     # Determine scope label
-    selected_components = source.get("run", {}).get("selected_components", [])
+    selected_components = sorted(comparable_logical_components) if comparable_logical_components is not None else source.get("run", {}).get("selected_components", [])
     scope_label = ", ".join(selected_components) if selected_components else "all components"
     if isinstance(aggregate["scope"], list):
         aggregate["scope"] = scope_label

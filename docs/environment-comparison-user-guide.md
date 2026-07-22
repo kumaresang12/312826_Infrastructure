@@ -82,8 +82,12 @@ target_environment: banking
 component: all
 ```
 
-`all` means all components registered in Environment Comparison. It does not
-compare arbitrary platform namespaces in the cluster.
+`all` means all components registered in Environment Comparison that are
+applicable to both environments according to the checked-in environment
+component profiles. It does not compare arbitrary platform namespaces in the
+cluster. Components intentionally absent from one environment are shown in a
+separate **Not compared by environment profile** section and do not affect the
+severity totals.
 
 ## What happens during a run
 

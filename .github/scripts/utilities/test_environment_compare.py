@@ -2056,12 +2056,55 @@ class TestComponentFiltering:
         import argparse
         from unittest.mock import patch
 
-        args = argparse.Namespace(component="all")
+        args = argparse.Namespace(component="all", environment="adobe")
         with patch.object(ec, "cmd_snapshot_selected", return_value=0) as snapshot_selected:
             assert ec.cmd_snapshot(args) == 0
 
-        assert snapshot_selected.call_args.args[1] == ec.supported_component_names()
+        selected = snapshot_selected.call_args.args[1]
+        assert selected == [component for component in ec.supported_component_names() if component != "timescaledb"]
         assert "secgov" in snapshot_selected.call_args.args[1]
+        assert snapshot_selected.call_args.kwargs["all_mode"] is True
+
+    def test_environment_component_profile_is_safe_and_environment_specific(self):
+        adobe = ec.load_environment_component_profile("adobe")
+        banking = ec.load_environment_component_profile("banking")
+        unknown = ec.load_environment_component_profile("unknown-environment")
+
+        assert adobe["profile_found"] is True
+        assert adobe["excluded_components"] == ["timescaledb"]
+        assert banking["excluded_components"] == ["integration-hub", "enterprise-memory"]
+        assert unknown["profile_found"] is False
+        assert unknown["applicable_components"] == ec.supported_component_names()
+
+    def test_missing_namespace_reports_only_the_root_contract_failure(self):
+        source = {
+            "run": {"environment": "source", "component": "example", "namespace": "example"},
+            "kubernetes": {
+                "namespace": {"name": "example", "exists": True, "labels": {}},
+                "deployments": [{"name": "example", "container_specs": []}], "statefulsets": [],
+                "pods": [], "services": [{"name": "example"}], "endpoints": [], "ingresses": [],
+                "configmaps": [{"name": "example-config", "keys": []}], "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        target = {
+            "run": {"environment": "target", "component": "example", "namespace": "example"},
+            "kubernetes": {
+                "namespace": {"name": "example", "exists": False, "labels": {}},
+                "deployments": [], "statefulsets": [], "pods": [], "services": [], "endpoints": [],
+                "ingresses": [], "configmaps": [], "secrets": [], "hpa": [], "pvc": [],
+            },
+        }
+        schema = {
+            "runtime_rules": [
+                {"id": "example.namespace", "kind": "Namespace", "namespace": "example", "operator": "field_matches", "field": "exists", "expected": True, "severity": "critical", "required": True, "source_refs": []},
+                {"id": "example.deployment", "kind": "Deployment", "name": "example", "operator": "resource_exists", "severity": "critical", "required": True, "source_refs": []},
+            ],
+        }
+
+        result = ec.compare_snapshots(source, target, schema=schema)
+        assert result["summary"]["critical_count"] == 1
+        assert result["critical"][0]["resource_name"] == "example"
+        assert result["critical"][0]["category"] == "Namespace"
 
     def test_multi_component_compare_writes_component_overview_artifacts(self):
         """The CLI aggregate path must create readable JSON, Markdown, and CSV outputs."""
@@ -2080,10 +2123,14 @@ class TestComponentFiltering:
                 },
             }
 
-        source = {"run": {"environment": "dev01", "selected_components": ["kafka", "minio"]},
-                  "components": [snapshot("kafka"), snapshot("minio")]}
-        target = {"run": {"environment": "adobe", "selected_components": ["kafka", "minio"]},
-                  "components": [snapshot("kafka"), snapshot("minio")]}
+        source = {
+            "run": {"environment": "adobe", "all_mode": True, "selected_components": ["kafka", "minio", "enterprise-memory"]},
+            "components": [snapshot("kafka"), snapshot("minio"), snapshot("enterprise-memory")],
+        }
+        target = {
+            "run": {"environment": "banking", "all_mode": True, "selected_components": ["kafka", "minio", "timescaledb"]},
+            "components": [snapshot("kafka"), snapshot("minio"), snapshot("timescaledb")],
+        }
 
         paths = []
         def temporary_path(suffix):
@@ -2115,7 +2162,12 @@ class TestComponentFiltering:
                 result = json.load(file)
             assert "## Component overview" in report
             assert "| kafka |" in report and "| minio |" in report
+            assert "## Not compared by environment profile" in report
+            assert "enterprise-memory" in report and "timescaledb" in report
             assert result["summary"]["components_compared"] == 2
+            assert {entry["component"] for entry in result["summary"]["not_compared_components"]} == {
+                "enterprise-memory", "timescaledb"
+            }
             assert os.path.exists(output_csv)
         finally:
             for path in paths:
