@@ -2002,6 +2002,31 @@ class TestGitHubSummaryHighLevel:
         assert "Critical" in output
         assert "Warning" in output
 
+    def test_multi_component_markdown_has_component_overview(self):
+        """Aggregate Markdown must retain a clear table for every component."""
+        user_comparison = {
+            "summary": {
+                "source": "dev01", "target": "adobe",
+                "schema_registry_enabled": True, "components_compared": 2,
+                "status_counts": {"critical": 0, "warning": 1, "info": 0, "ignored": 0, "pass": 7},
+            },
+            "components": {
+                "kafka": {
+                    "critical": [], "warning": [{"message": "example"}], "info": [], "ignored": [], "pass": [],
+                    "pass_count": 3, "area_counts": {"kubernetes_workload": 1},
+                },
+                "minio": {
+                    "critical": [], "warning": [], "info": [], "ignored": [], "pass": [],
+                    "pass_count": 4, "area_counts": {},
+                },
+            },
+        }
+
+        output = generate_user_friendly_markdown(user_comparison)
+        assert "## Component overview" in output
+        assert "| kafka | 0 | 1 | 0 | 3 | 0 | kubernetes_workload: 1 |" in output
+        assert "| minio | 0 | 0 | 0 | 4 | 0 | — |" in output
+
 
 # ===========================================================================
 # Tests for component filtering still works
@@ -2026,6 +2051,83 @@ class TestComponentFiltering:
         selected = parse_component_input("all")
         is_valid, err = validate_selected_components(selected)
         assert is_valid
+
+    def test_all_routes_to_all_supported_schema_components(self):
+        import argparse
+        from unittest.mock import patch
+
+        args = argparse.Namespace(component="all")
+        with patch.object(ec, "cmd_snapshot_selected", return_value=0) as snapshot_selected:
+            assert ec.cmd_snapshot(args) == 0
+
+        assert snapshot_selected.call_args.args[1] == ec.supported_component_names()
+        assert "secgov" in snapshot_selected.call_args.args[1]
+
+    def test_multi_component_compare_writes_component_overview_artifacts(self):
+        """The CLI aggregate path must create readable JSON, Markdown, and CSV outputs."""
+        import argparse
+        import json
+        import os
+        import tempfile
+
+        def snapshot(component):
+            return {
+                "run": {"environment": "dev01", "component": component, "namespace": component},
+                "kubernetes": {
+                    "namespace": {"name": component, "exists": True, "labels": {}},
+                    "deployments": [], "statefulsets": [], "pods": [], "services": [], "endpoints": [],
+                    "ingresses": [], "configmaps": [], "secrets": [], "hpa": [], "pvc": [], "serviceaccounts": [],
+                },
+            }
+
+        source = {"run": {"environment": "dev01", "selected_components": ["kafka", "minio"]},
+                  "components": [snapshot("kafka"), snapshot("minio")]}
+        target = {"run": {"environment": "adobe", "selected_components": ["kafka", "minio"]},
+                  "components": [snapshot("kafka"), snapshot("minio")]}
+
+        paths = []
+        def temporary_path(suffix):
+            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as file:
+                paths.append(file.name)
+                return file.name
+
+        source_path = temporary_path("-source.json")
+        target_path = temporary_path("-target.json")
+        output_json = temporary_path("-comparison_all.json")
+        output_md = temporary_path("-comparison_all.md")
+        output_csv = temporary_path("-comparison_findings.csv")
+        try:
+            with open(source_path, "w", encoding="utf-8") as file:
+                json.dump(source, file)
+            with open(target_path, "w", encoding="utf-8") as file:
+                json.dump(target, file)
+
+            args = argparse.Namespace(
+                source=source_path, target=target_path, output_json=output_json,
+                output_md=output_md, output_csv=output_csv, schema_dir=f"{output_json}.schemas", schema_file=None,
+                rules_file=None, step_summary=None, fail_on_critical=False,
+            )
+            assert ec.cmd_compare(args) == 0
+
+            with open(output_md, encoding="utf-8") as file:
+                report = file.read()
+            with open(output_json, encoding="utf-8") as file:
+                result = json.load(file)
+            assert "## Component overview" in report
+            assert "| kafka |" in report and "| minio |" in report
+            assert result["summary"]["components_compared"] == 2
+            assert os.path.exists(output_csv)
+        finally:
+            for path in paths:
+                if os.path.exists(path):
+                    os.unlink(path)
+            internal_path = output_json.replace(".json", "_internal_raw.json")
+            if os.path.exists(internal_path):
+                os.unlink(internal_path)
+            for suffix in ("_schema_gap.json", "_schema_gap.md", "_schema_templates_all.json"):
+                generated_path = output_json.replace(".json", suffix)
+                if os.path.exists(generated_path):
+                    os.unlink(generated_path)
 
     def test_invalid_component_rejected(self):
         selected = parse_component_input("minio,nonexistent")

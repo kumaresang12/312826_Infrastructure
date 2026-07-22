@@ -1,5 +1,9 @@
 # Environment comparison schema guide
 
+For a non-technical overview of why the workflow exists, how to start a run,
+and how to interpret the result artifacts, see the
+[Environment Comparison user guide](../../docs/environment-comparison-user-guide.md).
+
 This note defines the schema controls used by the environment comparison tool
 and explains how Terraform/OpenTofu references are used during schema creation.
 

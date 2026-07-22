@@ -15,7 +15,7 @@ on:
         type: string
         default: "devops18"
       component:
-        description: "Component(s) to compare. Use one component (redis), comma-separated list (redis,keycloak,minio), or all."
+        description: "Component(s) to compare. Use one component (redis), a comma-separated list (redis,keycloak,minio), or all supported Environment Comparison components."
         required: true
         type: string
         default: "keycloak"

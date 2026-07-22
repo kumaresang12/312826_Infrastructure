@@ -4181,6 +4181,7 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[st
                 bucket["schema_coverage"] = comp.get("schema_coverage", {})
             if comp.get("summary", {}).get("review_needed_count") is not None:
                 bucket["review_needed_count"] = comp.get("summary", {}).get("review_needed_count", 0)
+            bucket["area_counts"] = comp.get("area_counts", comp.get("summary", {}).get("area_counts", {}))
             bucket["pass_count"] = max(
                 len(bucket["pass"]),
                 int(comp.get("pass_count", 0) or 0),
@@ -4262,6 +4263,24 @@ def generate_user_friendly_markdown(user_comparison: dict[str, Any]) -> str:
     for status in USER_STATUS_ORDER:
         lines.append(f"| {status} | {counts.get(status, 0)} |")
     lines.append("")
+
+    if len(components) > 1:
+        lines.append("## Component overview")
+        lines.append("")
+        lines.append("| Component | Critical | Warning | Info | Pass | Ignored | Affected areas |")
+        lines.append("|---|---:|---:|---:|---:|---:|---|")
+        for comp_name in sorted(components.keys()):
+            comp_bucket = components.get(comp_name, {})
+            areas = comp_bucket.get("area_counts", {})
+            area_parts = [f"{area}: {count}" for area, count in sorted(areas.items())]
+            area_label = ", ".join(area_parts) if area_parts else "—"
+            lines.append(
+                f"| {comp_name} | {len(comp_bucket.get('critical', []))} "
+                f"| {len(comp_bucket.get('warning', []))} | {len(comp_bucket.get('info', []))} "
+                f"| {int(comp_bucket.get('pass_count', 0) or 0)} "
+                f"| {len(comp_bucket.get('ignored', []))} | {area_label} |"
+            )
+        lines.append("")
 
     for comp_name in sorted(components.keys()):
         lines.append(f"## Component: {comp_name}")
@@ -5539,6 +5558,11 @@ def resolve_component_namespaces(component: str, namespace_override: str | None 
     return COMPONENT_MULTI_NAMESPACE_MAP.get(component, [resolve_namespace(component)])
 
 
+def supported_component_names() -> list[str]:
+    """Return the stable, schema-aware component set used by ``component=all``."""
+    return list(COMPONENT_NAMESPACE_MAP) + list(COMPONENT_MULTI_NAMESPACE_MAP)
+
+
 def resolve_namespaces_for_all(
     include_namespaces: str | None = None, exclude_namespaces: str | None = None,
 ) -> list[str]:
@@ -5565,7 +5589,11 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
         print("ERROR: No component specified.")
         return 1
     if selected == ["all"]:
-        return cmd_snapshot_all(args)
+        # ``all`` is the supported Environment Comparison component set, not an
+        # unbounded discovery of cluster namespaces.  This preserves component
+        # identity for schema lookup (including multi-namespace SecGov) and
+        # prevents unrelated platform namespaces from polluting the report.
+        return cmd_snapshot_selected(args, supported_component_names())
     if len(selected) > 1:
         is_valid, error_msg = validate_selected_components(selected)
         if not is_valid:
