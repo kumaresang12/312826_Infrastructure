@@ -16,6 +16,17 @@ data "keycloak_role" "authorized_idp" {
   name     = local.authorized_idp_role_name
 }
 
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "enterprise_memory_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "enterprise-memory-opa-manager"
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
 
