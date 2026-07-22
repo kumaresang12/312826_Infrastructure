@@ -11,6 +11,7 @@ Application Load Balancers:
 
 For each ALB the following tests are executed:
 
+  T0  Marketplace CDN custom_domain matches expected env-based domain (main only)
   T1  CNAME pattern matches SSM base_domain
   T2  CNAME resolves in DNS (not NXDOMAIN)
   T3  CNAME target matches SSM alb_dns_name
@@ -271,6 +272,54 @@ def t1_cname_pattern(
             f"{cfg.ssm_base_domain}='{val}' != expected CNAME '{cfg.cname}'. "
             f"Update ih_agents_base_domain / codegen_apps_base_domain in tfvars.",
             test_case=None)
+
+
+def t0_marketplace_custom_domain_main(
+    cfg: AlbConfig,
+    ssm: BaseClient,
+    run_results: TestResult = results,
+    _run_logger: logging.Logger = logger,
+    test_case: str = "",
+) -> None:
+    """T0: Compare marketplace custom_domain SSM value to env-based expected domain.
+
+    Behavior (Main ALB only):
+      - PASS: SSM value exists and exactly matches <SUBDOMAIN_NAME>.<DOMAIN_NAME>
+      - FAIL: SSM value exists but mismatches expected value
+      - WARN: SSM parameter is missing (older environments may not have it yet)
+    """
+    if cfg.label != "Main ALB":
+        return
+
+    check_name = "T0: Marketplace CDN custom_domain matches env-based domain"
+    tc = test_case or cfg.label
+    check = f"{tc} [{check_name}]" if tc else check_name
+
+    ssm_param = f"/{_base.ENVIRONMENT_NAME}/riai/marketplace/cdn/custom_domain"
+    expected_domain = f"{_base.SUBDOMAIN_NAME}.{_base.DOMAIN_NAME}"
+
+    try:
+        actual = str(ssm.get_parameter(Name=ssm_param)["Parameter"]["Value"]).strip()
+    except ClientError as e:
+        code = str((e.response or {}).get("Error", {}).get("Code", ""))
+        if code == "ParameterNotFound":
+            run_results.add_warned(
+                check,
+                f"SSM parameter missing: {ssm_param} (expected in newer environments only).",
+                test_case=None,
+            )
+            return
+        run_results.add_failed(check, f"Failed to read SSM parameter {ssm_param}: {e}", test_case=None)
+        return
+
+    if actual == expected_domain:
+        run_results.add_passed(check, f"{ssm_param}='{actual}' matches expected domain '{expected_domain}'", test_case=None)
+    else:
+        run_results.add_failed(
+            check,
+            f"{ssm_param}='{actual}' != expected domain '{expected_domain}'",
+            test_case=None,
+        )
 
 
 def t2_dns_resolution(
@@ -1505,6 +1554,7 @@ def run_alb_tests(
     """Run all tests for a single ALB, recording results into run_results.
 
     Critical path:
+      T0 validates optional marketplace custom-domain alignment on Main ALB.
       T12-T16 validate listener/rule structure.
       T17 derives route contract matches used as gate input for T18-T21 on Main ALB.
       T18-T21 are per-route and never early-fail globally.
@@ -1519,6 +1569,7 @@ def run_alb_tests(
 
     tc = cfg.label  # test_case groups all checks under the ALB label in the results table
 
+    t0_marketplace_custom_domain_main(cfg, ssm, run_results, _run_logger, tc)
     t1_cname_pattern(cfg, ssm, run_results, _run_logger, tc)
 
     cname_ips = t2_dns_resolution(cfg, run_results, _run_logger, tc)
