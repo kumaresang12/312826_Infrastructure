@@ -13,6 +13,7 @@
 
 # authorized_idp role lookup (temporary)
 data "keycloak_role" "authorized_idp" {
+  count    = var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.authorized_idp_role_name
 }
@@ -60,11 +61,12 @@ resource "keycloak_group" "canvas_project_owners" {
 resource "keycloak_group_roles" "canvas_project_owners_roles" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.canvas_project_owners.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.canvas_project_owner.id,
     keycloak_role.canvas_manager.id,
     keycloak_role.canvas_backend_manager.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "canvas_project_owners" {
@@ -98,13 +100,13 @@ resource "keycloak_custom_identity_provider_mapper" "canvas_project_owners" {
 # =============================================================================
 
 resource "keycloak_group" "canvas_project_owners_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.canvas_project_owners_new_grp
 }
 
 resource "keycloak_group_roles" "canvas_project_owners_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.canvas_project_owners_new[0].id
   role_ids = [
@@ -237,6 +239,9 @@ resource "keycloak_openid_client" "canvas_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
+  # Enable full scope so all realm roles appear in the Scope tab
+  full_scope_allowed = true
+
   valid_redirect_uris = [
     "http://localhost:3000/auth/callback"
   ]
@@ -278,6 +283,14 @@ resource "keycloak_role" "canvas_backend_viewer" {
   name        = "viewer"
   description = "Viewer role for Canvas Backend application"
 }
+
+resource "keycloak_role" "canvas_opa_manager" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.canvas_backend.id
+  name        = "canvas-opa-manager"
+  description = "OPA Manager role for Canvas Backend application"
+}
+
 
 # =============================================================================
 # Role Mappers - Add Canvas Backend roles to Canvas Web client scope

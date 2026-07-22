@@ -16,6 +16,9 @@
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
 
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
+
   # Control Plane external URLs
   control_plane_external_url         = var.environment_base_url != "" ? "${var.environment_base_url}${var.control_plane_path}" : ""
   control_plane_backend_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.control_plane_backend_path}" : ""
@@ -40,6 +43,26 @@ locals {
 # Control Plane Realm Roles, Groups, and External OIDC Mappers
 # =============================================================================
 
+# authorized_idp role lookup
+data "keycloak_role" "authorized_idp" {
+  count    = var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
+# workspace_admin role lookup (from secgov)
+# Used by cross-products for restricted mode group assignments
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "workspace_admin" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "workspace-admin"
+}
+
 resource "keycloak_role" "control_plane_admin" {
   realm_id    = var.keycloak_realm_name
   name        = local.control_plane_admin_role
@@ -54,11 +77,13 @@ resource "keycloak_group" "control_plane_admin" {
 resource "keycloak_group_roles" "control_plane_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.control_plane_admin.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.control_plane_admin.id,
     keycloak_role.control_plane_manager.id,
     keycloak_role.control_plane_backend_manager.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+    (var.keycloak_default_group_mode != "permissive" || !var.enable_granular_env_access) ? data.keycloak_role.workspace_admin.id : null,
+  ])
 }
 
 resource "keycloak_role" "control_plane_operator" {
@@ -75,11 +100,13 @@ resource "keycloak_group" "control_plane_operator" {
 resource "keycloak_group_roles" "control_plane_operator" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.control_plane_operator.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.control_plane_operator.id,
     keycloak_role.control_plane_viewer.id,
     keycloak_role.control_plane_backend_viewer.id,
-  ]
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+    (var.keycloak_default_group_mode != "permissive" || !var.enable_granular_env_access) ? data.keycloak_role.workspace_admin.id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "control_plane_admin" {
@@ -133,13 +160,13 @@ resource "keycloak_custom_identity_provider_mapper" "control_plane_operator" {
 # =============================================================================
 
 resource "keycloak_group" "control_plane_admin_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.control_plane_admin_new_group
 }
 
 resource "keycloak_group_roles" "control_plane_admin_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.control_plane_admin_new[0].id
   role_ids = [
@@ -149,13 +176,13 @@ resource "keycloak_group_roles" "control_plane_admin_new" {
 }
 
 resource "keycloak_group" "control_plane_operator_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   name     = local.control_plane_operator_new_group
 }
 
 resource "keycloak_group_roles" "control_plane_operator_new" {
-  count    = var.keycloak_default_group_mode == "restricted" ? 1 : 0
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.control_plane_operator_new[0].id
   role_ids = [
@@ -374,6 +401,13 @@ resource "keycloak_role" "control_plane_backend_viewer" {
   client_id   = keycloak_openid_client.control_plane_backend.id
   name        = "viewer"
   description = "Viewer role for Control Plane Backend application"
+}
+
+resource "keycloak_role" "control_plane_opa_manager" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.control_plane_backend.id
+  name        = "control-plane-opa-manager"
+  description = "OPA Manager role for Control Plane Backend application"
 }
 
 # =============================================================================

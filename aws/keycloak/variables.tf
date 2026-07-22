@@ -282,9 +282,9 @@ variable "use_ssm_domain" {
 }
 
 variable "use_ssm_subdomain" {
-  description = "Whether to read subdomain_name from SSM Parameter Store (for Blue-Green deployments where subdomain differs from environment name). Defaults to false for backward compatibility."
+  description = "Whether to read subdomain_name from SSM Parameter Store (for Blue-Green deployments where subdomain differs from environment name)."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "enable_https" {
@@ -354,5 +354,11 @@ variable "oidc_access_claim_value" {
   description = "The Entra ID role claim value that grants environment access (e.g. 'riai-access'). Both riai-access-group-mapper and riai-default-group-mapper match against this claim."
   type        = string
   default     = "riai-access"
+}
+
+variable "enable_granular_env_access" {
+  description = "Whether to create the granular environment IDP login flow (authorized_idp realm role + deny-if-no-env-access post-login flow). Set to false for environments that do not restrict login via IDP group membership."
+  type        = bool
+  default     = false
 }
 
