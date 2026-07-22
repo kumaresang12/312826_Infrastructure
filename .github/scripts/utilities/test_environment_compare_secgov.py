@@ -50,7 +50,19 @@ def test_missing_registered_namespace_is_critical():
     target = snap("target")
     target["kubernetes"]["namespace"]["exists"] = False
     result = compare(target)
-    assert finding(result, "secgov.namespace")["severity"] == "critical"
+    assert result["critical"][0]["severity"] == "critical"
+    assert result["critical"][0]["resource_name"] == "audit"
+
+
+def test_phase_one_consumer_namespace_absence_is_warning():
+    source = snap("source", namespace="audit-events")
+    source["kubernetes"]["deployments"].append({"name": "audit-consumer-to-audit-events", "replicas": 1, "ready_replicas": 1, "images": ["example:1"], "container_names": [], "container_specs": [], "volume_refs": [], "labels": {}})
+    target = snap("target", namespace="audit-events")
+    target["kubernetes"]["namespace"]["exists"] = False
+    result = ec.compare_snapshots(source, target, schema=schema())
+    assert not result["critical"]
+    assert result["warnings"][0]["severity"] == "warning"
+    assert result["warnings"][0]["resource_name"] == "audit-events"
 
 
 def test_secgov_resolves_all_audit_consumer_namespaces():

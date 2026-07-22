@@ -1708,7 +1708,7 @@ _SCHEMA_SETTING_FIELDS: Final[set[str]] = {
 }
 _SAFE_POLICY_FIELDS: Final[set[str]] = {"allowed_values", "pattern"}
 _RUNTIME_RULE_FIELDS: Final[set[str]] = {
-    "id", "kind", "name", "name_pattern", "operator", "field", "pattern", "expected", "annotation",
+    "id", "kind", "name", "name_pattern", "namespace", "operator", "field", "pattern", "expected", "annotation",
     "key", "containers", "container", "command_tokens", "arg_tokens", "env", "port", "port_name",
     "probe", "path", "volume", "volume_name", "mount_path", "read_only", "service_type", "selector", "target_port",
     "secret_type", "severity", "required", "message", "source_refs", "terraform_references",
@@ -2417,8 +2417,19 @@ def evaluate_runtime_rules(
     for rule in schema.get("runtime_rules", []) or []:
         if not isinstance(rule, dict):
             continue
+        if rule.get("namespace") and str(rule["namespace"]) != namespace:
+            continue
         source_resource = _runtime_resource(source_kubernetes, rule)
         target_resource = _runtime_resource(target_kubernetes, rule)
+        if (
+            rule.get("kind") == "Namespace"
+            and rule.get("field") == "exists"
+            and bool((source_resource or {}).get("exists"))
+            and not bool((target_resource or {}).get("exists"))
+        ):
+            # compare_snapshots emits the source-only namespace finding and
+            # applies this rule's severity to it, avoiding a duplicate finding.
+            continue
         required = bool(rule.get("required", True))
         source_value: Any = None
         target_value: Any = None
@@ -3555,9 +3566,20 @@ def compare_snapshots(
     # Namespace comparison
     src_ns = src_k8s.get("namespace", {})
     tgt_ns = tgt_k8s.get("namespace", {})
+    namespace_severity = SEVERITY_CRITICAL
+    for rule in (schema or {}).get("runtime_rules", []) or []:
+        if (
+            isinstance(rule, dict)
+            and rule.get("kind") == "Namespace"
+            and rule.get("namespace") == ns
+            and rule.get("field") == "exists"
+            and rule.get("expected") is True
+        ):
+            namespace_severity = str(rule.get("severity", SEVERITY_CRITICAL))
+            break
     if src_ns.get("exists") and not tgt_ns.get("exists"):
         diffs.append(_diff_entry(
-            SEVERITY_CRITICAL, "Namespace",
+            namespace_severity, "Namespace",
             f"Namespace '{src_ns.get('name')}' exists in source '{src_env}' but missing in target '{tgt_env}'",
             direction="source-only", difference_type="resource_missing",
             classification_reason="Required namespace missing in target",
