@@ -95,6 +95,12 @@ variable "domain_name" {
   default     = ""
 }
 
+variable "marketplace_cdn_custom_domain" {
+  description = "Pre-constructed CDN custom domain (e.g., 'banking-bg-marketplace-cdn.reinventionai.accenture.com'). Built by the parent products module using subdomain_name."
+  type        = string
+  default     = ""
+}
+
 variable "marketplace_path" {
   description = "URL path for Marketplace"
   type        = string
