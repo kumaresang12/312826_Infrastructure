@@ -961,6 +961,80 @@ jobs:
           echo "Products: $RESULT - $SUMMARY"
 
       # ========================================
+      # COMPONENT 13: PINKFISH
+      # ========================================
+      - name: "[Pinkfish] OpenTofu Init"
+        id: pinkfish-init
+        if: vars.PINKFISH_ENABLED == 'true'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-init
+        with:
+          working-directory: aws/pinkfish
+          application-name: pinkfish
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: "[Pinkfish] Build Variables"
+        id: pinkfish-vars
+        if: steps.pinkfish-init.outcome == 'success'
+        env:
+          MCPFARM_ALIASES: ${{ vars.PINKFISH_MCPFARM_DOMAIN_ALIASES_JSON }}
+        run: |
+          ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}"
+          {
+            echo 'PINKFISH_VARS<<EOF'
+            echo 'deployment_mode=full'
+            echo "expected_aws_account_id=${ACCOUNT_ID}"
+            echo 'route53_zone_id=${{ vars.PINKFISH_ROUTE53_HOSTED_ZONE_ID }}'
+            echo 'pinkconnect_hostname=${{ vars.PINKFISH_PINKCONNECT_DOMAIN }}'
+            echo 'pinkconnect_origin_hostname=${{ vars.PINKFISH_PINKCONNECT_ORIGIN_DOMAIN }}'
+            echo 'mcpfarm_hostname=${{ vars.PINKFISH_MCPFARM_DOMAIN }}'
+            echo 'regional_certificate_arn=${{ vars.PINKFISH_ALB_CERTIFICATE_ARN }}'
+            [ -n "${{ vars.PINKFISH_CLOUDFRONT_CERTIFICATE_ARN }}" ] && echo 'cloudfront_certificate_arn=${{ vars.PINKFISH_CLOUDFRONT_CERTIFICATE_ARN }}'
+            [ -n "${{ vars.PINKFISH_ALARM_SNS_TOPIC_ARN }}" ] && echo 'alarm_notification_topic_arn=${{ vars.PINKFISH_ALARM_SNS_TOPIC_ARN }}'
+            [ -n "$MCPFARM_ALIASES" ] && echo "mcpfarm_aliases=${MCPFARM_ALIASES}"
+            echo EOF
+          } >> "$GITHUB_ENV"
+
+      - name: "[Pinkfish] OpenTofu Plan"
+        id: pinkfish-plan
+        if: steps.pinkfish-init.outcome == 'success'
+        continue-on-error: true
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: aws/pinkfish
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          managed-by: ${{ vars.MANAGED_BY }}
+          stage: plan
+          additional-vars: ${{ env.PINKFISH_VARS }}
+
+      - name: "[Pinkfish] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ vars.PINKFISH_ENABLED }}" != "true" ]; then
+            RESULT="skipped"
+          elif [ "${{ steps.pinkfish-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.pinkfish-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.pinkfish-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.pinkfish-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "PINKFISH_RESULT=$RESULT" >> "$GITHUB_ENV"
+          echo "PINKFISH_SUMMARY=$SUMMARY" >> "$GITHUB_ENV"
+          echo "Pinkfish: $RESULT - $SUMMARY"
+
+      # ========================================
       # CLEANUP: Remove Runner IP from EKS
       # ========================================
       - name: Restore EKS cluster access (cleanup runner IP)
@@ -1047,6 +1121,7 @@ jobs:
           format_status "Kafka" "$KAFKA_RESULT" "$KAFKA_SUMMARY"
           format_status "SecGov" "$SECGOV_RESULT" "$SECGOV_SUMMARY"
           format_status "Products" "$PRODUCTS_RESULT" "$PRODUCTS_SUMMARY"
+          format_status "Pinkfish" "$PINKFISH_RESULT" "$PINKFISH_SUMMARY"
           
           echo "" >> $GITHUB_STEP_SUMMARY
           
@@ -1095,7 +1170,8 @@ jobs:
               "litellm": { "result": "$LITELLM_RESULT", "summary": "$LITELLM_SUMMARY" },
               "kafka": { "result": "$KAFKA_RESULT", "summary": "$KAFKA_SUMMARY" },
               "secgov": { "result": "$SECGOV_RESULT", "summary": "$SECGOV_SUMMARY" },
-              "products": { "result": "$PRODUCTS_RESULT", "summary": "$PRODUCTS_SUMMARY" }
+              "products": { "result": "$PRODUCTS_RESULT", "summary": "$PRODUCTS_SUMMARY" },
+              "pinkfish": { "result": "$PINKFISH_RESULT", "summary": "$PINKFISH_SUMMARY" }
             }
           }
           EOF
