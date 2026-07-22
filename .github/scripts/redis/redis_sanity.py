@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import os                                       # noqa: E402  # pylint: disable=wrong-import-position
 import socket                                   # noqa: E402  # pylint: disable=wrong-import-position
 from time import perf_counter                   # noqa: E402  # pylint: disable=wrong-import-position
+import uuid                                     # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final, Optional              # noqa: E402  # pylint: disable=wrong-import-position
 
 # Local imports (resolved via sys.path above)
@@ -37,6 +38,7 @@ COMPONENT_NAME: Final[str] = "redis"
 
 # Initialise shared base (logging, results, env context)
 _base: SanityBase = SanityBase(COMPONENT_NAME, REDIS_ENDPOINT)
+IS_PRODUCTION: Final[bool] = _base.is_production()
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
@@ -64,6 +66,37 @@ def _send_redis_command(sock: socket.socket, *args: str) -> str:
     # Read response (up to 4KB should be more than enough for simple commands)
     response = sock.recv(4096).decode("utf-8").strip()
     return response
+
+
+def _parse_bulk_string(response: str) -> Optional[str]:
+    """Parse a Redis bulk-string response.
+
+    Expected formats:
+      - "$<len>\\r\\n<value>"  -> returns <value>
+      - "$-1" (nil)            -> returns None
+    """
+    if response.startswith("$-1"):
+        return None
+
+    if not response.startswith("$"):
+        return None
+
+    lines = response.splitlines()
+    if len(lines) < 2:
+        return None
+
+    return lines[1]
+
+
+def _parse_integer_response(response: str) -> Optional[int]:
+    """Parse a Redis integer response like ":1"."""
+    if not response.startswith(":"):
+        return None
+
+    try:
+        return int(response[1:])
+    except ValueError:
+        return None
 
 
 def _connect_to_redis() -> Optional[socket.socket]:
@@ -314,6 +347,92 @@ def check_info(sock: socket.socket, test_case: str = "TC-PRIVATE-REDIS-003") -> 
         return False
 
 
+def check_write_read_delete(sock: socket.socket, test_case: str = "TC-PRIVATE-REDIS-004") -> bool:
+    """Perform a reversible Redis write/read/delete verification.
+
+    Flow:
+      1. SET a temporary key with TTL
+      2. GET the value and verify exact match
+      3. DEL the key
+      4. GET again and verify key is gone
+    """
+    function_name = "SET/GET/DEL Check"
+    logger.info("===> Running %s write/read/delete check <===", COMPONENT_NAME_FRIENDLY)
+    request_started_at: float = perf_counter()
+
+    key = f"riai:sanity:{COMPONENT_NAME}:{test_case}:{uuid.uuid4().hex}"
+    value = f"ok-{uuid.uuid4().hex[:12]}"
+    ttl_seconds = "300"
+
+    try:
+        set_response = _send_redis_command(sock, "SET", key, value, "EX", ttl_seconds)
+        if not set_response.startswith("+OK"):
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            results.add_failed(
+                function_name,
+                f"SET failed for key={key}; response={set_response}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return False
+
+        get_response = _send_redis_command(sock, "GET", key)
+        retrieved_value = _parse_bulk_string(get_response)
+        if retrieved_value != value:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            results.add_failed(
+                function_name,
+                f"GET mismatch for key={key}; expected={value}; got={retrieved_value}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return False
+
+        del_response = _send_redis_command(sock, "DEL", key)
+        deleted_count = _parse_integer_response(del_response)
+        if deleted_count != 1:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            results.add_failed(
+                function_name,
+                f"DEL failed for key={key}; expected deleted_count=1; got={del_response}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return False
+
+        verify_delete_response = _send_redis_command(sock, "GET", key)
+        if _parse_bulk_string(verify_delete_response) is not None:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            results.add_failed(
+                function_name,
+                f"Post-delete verification failed for key={key}; response={verify_delete_response}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return False
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        results.add_passed(
+            function_name,
+            f"Temporary key lifecycle validated (set/get/del) for key={key}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        return True
+
+    except (OSError, socket.error) as e:
+        logger.error("--> %s SET/GET/DEL check failed: %s", COMPONENT_NAME_FRIENDLY, e)
+        logger.debug("Traceback details:", exc_info=True)
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            function_name,
+            f"endpoint={REDIS_HOST}:{REDIS_PORT}; {type(e).__name__}: {e}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        return False
+
+
 def redis_sanity_main() -> None:
     """Main function for the Redis sanity script.
 
@@ -321,6 +440,7 @@ def redis_sanity_main() -> None:
         1. Check TCP connectivity (and AUTH if password is set)
         2. Send PING and verify PONG response
         3. Retrieve server INFO for version and uptime
+        4. Perform reversible SET/GET/DEL validation (non-production only)
     """
     # Context information for summary logs
     _base.context_info()
@@ -337,6 +457,17 @@ def redis_sanity_main() -> None:
 
         # Step 3: INFO server check
         check_info(sock)
+
+        # Step 4: Reversible write/read/delete check (mutating; non-production only)
+        if IS_PRODUCTION:
+            results.add_skipped(
+                "SET/GET/DEL Check",
+                "Skipped in production mode (read-only): only non-mutating Redis checks are executed",
+                None,
+                test_case="TC-PRIVATE-REDIS-004",
+            )
+        else:
+            check_write_read_delete(sock)
     finally:
         sock.close()
         logger.debug("Socket to %s:%d closed", REDIS_HOST, REDIS_PORT)
