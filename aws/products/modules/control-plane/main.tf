@@ -82,7 +82,7 @@ resource "keycloak_group_roles" "control_plane_admin" {
     keycloak_role.control_plane_manager.id,
     keycloak_role.control_plane_backend_manager.id,
     var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
-    (var.keycloak_default_group_mode != "permissive" || !var.enable_granular_env_access) ? data.keycloak_role.workspace_admin[0].id : null,
+    (var.keycloak_default_group_mode != "permissive" || !var.enable_granular_env_access) ? data.keycloak_role.workspace_admin.id : null,
   ])
 }
 
@@ -105,7 +105,7 @@ resource "keycloak_group_roles" "control_plane_operator" {
     keycloak_role.control_plane_viewer.id,
     keycloak_role.control_plane_backend_viewer.id,
     var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
-    (var.keycloak_default_group_mode != "permissive" || !var.enable_granular_env_access) ? data.keycloak_role.workspace_admin[0].id : null,
+    (var.keycloak_default_group_mode != "permissive" || !var.enable_granular_env_access) ? data.keycloak_role.workspace_admin.id : null,
   ])
 }
 
