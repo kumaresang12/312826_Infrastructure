@@ -181,9 +181,9 @@ variable "use_ssm_domain" {
 }
 
 variable "use_ssm_subdomain" {
-  description = "Whether to read subdomain_name from SSM Parameter Store (for Blue-Green deployments where subdomain differs from environment name). Defaults to false for backward compatibility."
+  description = "Whether to read subdomain_name from SSM Parameter Store (for Blue-Green deployments where subdomain differs from environment name)."
   type        = bool
-  default     = false
+  default     = true
 }
 
 # -----------------------------------------------------------------------------

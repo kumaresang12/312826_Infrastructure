@@ -45,8 +45,8 @@ locals {
   # Marketplace external URL
   marketplace_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.marketplace_path}" : ""
 
-  # Marketplace CDN custom domain name
-  marketplace_cdn_domain_name = var.domain_name != "" ? "${var.environment_name}-marketplace-cdn.${var.domain_name}" : ""
+  # Marketplace CDN custom domain name — passed pre-built from parent products module.
+  marketplace_cdn_domain_name = var.marketplace_cdn_custom_domain
 
   # Marketplace Keycloak role/group names
   marketplace_admin_role        = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-admin"
