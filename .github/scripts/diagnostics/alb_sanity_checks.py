@@ -76,6 +76,7 @@ import socket
 import ssl
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from dataclasses import dataclass
@@ -250,10 +251,59 @@ def t1_cname_pattern(
     _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
-    """T1: SSM base_domain matches the expected CNAME."""
+    """T1: SSM domain source matches expected CNAME.
+
+    Main ALB source:
+      /<env>/riai/environment/base_url (scheme stripped, host compared)
+
+    Non-main ALB source:
+      existing component-specific base_domain SSM path
+    """
     check_name = "T1: CNAME pattern matches SSM base_domain"
     tc = test_case or cfg.label
     check = f"{tc} [{check_name}]" if tc else check_name
+
+    # Main ALB has no component base_domain path; use environment base_url host.
+    if cfg.label == "Main ALB":
+        ssm_param = f"/{_base.ENVIRONMENT_NAME}/riai/environment/base_url"
+        try:
+            raw_base_url = str(ssm.get_parameter(Name=ssm_param)["Parameter"]["Value"]).strip()
+        except ClientError as e:
+            run_results.add_failed(check, f"SSM param not found: {ssm_param} — {e}", test_case=None)
+            return
+
+        parsed = urllib.parse.urlparse(raw_base_url)
+        # If scheme is missing, parse again by assuming HTTPS for hostname extraction.
+        if not parsed.hostname:
+            parsed = urllib.parse.urlparse(f"https://{raw_base_url}")
+        ssm_hostname = (parsed.hostname or "").strip().lower()
+        expected_cname = cfg.cname.strip().lower()
+
+        if not ssm_hostname:
+            run_results.add_failed(
+                check,
+                f"Invalid base_url in {ssm_param}: '{raw_base_url}' (could not derive hostname)",
+                test_case=None,
+            )
+            return
+
+        if ssm_hostname == expected_cname:
+            run_results.add_passed(
+                check,
+                f"{ssm_param} host '{ssm_hostname}' matches expected CNAME '{cfg.cname}'",
+                test_case=None,
+            )
+            return
+
+        run_results.add_failed(
+            check,
+            (
+                f"{ssm_param} host '{ssm_hostname}' != expected CNAME '{cfg.cname}'. "
+                f"Subsequent checks continue with expected CNAME."
+            ),
+            test_case=None,
+        )
+        return
 
     if not cfg.ssm_base_domain:
         run_results.add_skipped(check, "No SSM base_domain path defined for this ALB", test_case=None)
@@ -269,7 +319,7 @@ def t1_cname_pattern(
     if val == cfg.cname:
         run_results.add_passed(check, f"{cfg.ssm_base_domain} = {val}", test_case=None)
     else:
-        run_results.add_warned(check,
+        run_results.add_failed(check,
             f"{cfg.ssm_base_domain}='{val}' != expected CNAME '{cfg.cname}'. "
             f"Update ih_agents_base_domain / codegen_apps_base_domain in tfvars.",
             test_case=None)
