@@ -11,9 +11,9 @@ Application Load Balancers:
 
 For each ALB the following tests are executed:
 
-  T0.1 Marketplace CDN custom_domain exists and matches expected pattern (main only)
-  T0.2 Marketplace CDN custom_domain resolves in DNS (main only)
-  T1  CNAME pattern matches SSM base_domain
+    T0.1 Marketplace CDN custom_domain exists and matches expected pattern (main only)
+    T0.2 Marketplace CDN custom_domain resolves in DNS (main only)
+    T1  CNAME matches expected domain source (Main: SSM base_url host; Others: SSM base_domain)
   T2  CNAME resolves in DNS (not NXDOMAIN)
   T3  CNAME target matches SSM alb_dns_name
   T4  ALB exists in AWS and scheme is reported
@@ -23,7 +23,7 @@ For each ALB the following tests are executed:
   T8  Certificate SANs cover the CNAME hostname (wildcard depth check)
   T9  Attached certificate ARN matches optional expected ARN
   T10 Certificate validity window is healthy (warn/fail before expiry)
-  T11 End-to-end HTTPS connectivity (TLS handshake succeeds)
+    T11 End-to-end HTTPS connectivity (TLS 1.2 required; TLS 1.3 optional)
   T12 Route: HTTPS listener rules are retrievable and include one default rule
   T13 Route: Non-default listener rule priorities are unique
   T14 Route: Non-default listener rules include non-empty conditions
@@ -269,7 +269,11 @@ def t1_cname_pattern(
         try:
             raw_base_url = str(ssm.get_parameter(Name=ssm_param)["Parameter"]["Value"]).strip()
         except ClientError as e:
-            run_results.add_failed(check, f"SSM param not found: {ssm_param} — {e}", test_case=None)
+            code = str((e.response or {}).get("Error", {}).get("Code", ""))
+            if code == "ParameterNotFound":
+                run_results.add_failed(check, f"SSM param not found: {ssm_param}", test_case=None)
+            else:
+                run_results.add_failed(check, f"Failed to read SSM param {ssm_param}: {e}", test_case=None)
             return
 
         parsed = urllib.parse.urlparse(raw_base_url)
@@ -365,21 +369,44 @@ def t0_marketplace_custom_domain_main(
         run_results.add_skipped(check_2, "Skipped — T0.1 read failure", test_case=None)
         return
 
-    if actual == expected_domain:
-        run_results.add_passed(check_1, f"{ssm_param}='{actual}' matches expected '{expected_domain}'", test_case=None)
+    parsed = urllib.parse.urlparse(actual)
+    if not parsed.hostname:
+        parsed = urllib.parse.urlparse(f"https://{actual}")
+    actual_hostname = (parsed.hostname or "").strip().lower()
+    expected_hostname = expected_domain.strip().lower()
+
+    if not actual_hostname:
+        run_results.add_failed(
+            check_1,
+            f"{ssm_param}='{actual}' is invalid (could not derive hostname)",
+            test_case=None,
+        )
+        run_results.add_failed(
+            check_2,
+            f"DNS resolution skipped due to invalid hostname value in {ssm_param}: '{actual}'",
+            test_case=None,
+        )
+        return
+
+    if actual_hostname == expected_hostname:
+        run_results.add_passed(
+            check_1,
+            f"{ssm_param} host '{actual_hostname}' matches expected '{expected_domain}'",
+            test_case=None,
+        )
     else:
         run_results.add_failed(
             check_1,
-            f"{ssm_param}='{actual}' != expected '{expected_domain}'",
+            f"{ssm_param} host '{actual_hostname}' != expected '{expected_domain}' (raw value: '{actual}')",
             test_case=None,
         )
 
     try:
-        infos = socket.getaddrinfo(actual, None)
+        infos = socket.getaddrinfo(actual_hostname, None)
         ips: set[str] = {str(item[4][0]) for item in infos}
         run_results.add_passed(check_2, f"Resolved to IPs: {', '.join(sorted(ips))}", test_case=None)
     except socket.gaierror as e:
-        run_results.add_failed(check_2, f"DNS resolution failed for '{actual}': {e}", test_case=None)
+        run_results.add_failed(check_2, f"DNS resolution failed for '{actual_hostname}': {e}", test_case=None)
 
 
 def t2_dns_resolution(
@@ -663,32 +690,59 @@ def t11_end_to_end_https(
     _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
-    """T11: End-to-end HTTPS connectivity — TLS handshake succeeds."""
-    check_name = f"T11: End-to-end HTTPS TLS handshake to '{cfg.cname}'"
+    """T11: End-to-end HTTPS connectivity with explicit TLS version probes.
+
+    Enforces TLS 1.2 support as a required baseline and reports TLS 1.3
+    support as optional informational context.
+    """
+    check_name = f"T11: End-to-end HTTPS TLS support to '{cfg.cname}' (TLS 1.2 required; TLS 1.3 optional)"
     tc = test_case or cfg.label
     check = f"{tc} [{check_name}]" if tc else check_name
 
-    context = ssl.create_default_context()
-    context.minimum_version = ssl.TLSVersion.TLSv1_2
-    try:
-        with socket.create_connection((cfg.cname, 443), timeout=10) as sock:
-            with context.wrap_socket(sock, server_hostname=cfg.cname) as ssock:
-                cipher = ssock.cipher()
-                if not cipher:
-                    run_results.add_failed(check, "TLS handshake succeeded but cipher details are unavailable.", test_case=None)
-                    return
-                run_results.add_passed(check,
-                    f"TLS handshake succeeded. Cipher: {cipher[0]}, Protocol: {cipher[1]}",
-                    test_case=None)
-    except ssl.SSLCertVerificationError as e:
-        run_results.add_failed(check,
-            f"SSL certificate verification failed: {e}. "
-            f"Certificate does not cover '{cfg.cname}' — check T8.",
-            test_case=None)
-    except ssl.SSLError as e:
-        run_results.add_failed(check, f"SSL error: {e}", test_case=None)
-    except (socket.gaierror, socket.timeout, OSError) as e:
-        run_results.add_failed(check, f"Connection failed: {e}", test_case=None)
+    def _handshake_with_context(context: ssl.SSLContext) -> tuple[Optional[str], Optional[str], Optional[str]]:
+        """Return (protocol, cipher, error_text) for one TLS handshake attempt."""
+        try:
+            with socket.create_connection((cfg.cname, 443), timeout=10) as sock:
+                with context.wrap_socket(sock, server_hostname=cfg.cname) as ssock:
+                    protocol = str(ssock.version() or "unknown")
+                    cipher_info = ssock.cipher()
+                    cipher_name = str(cipher_info[0]) if cipher_info else "unknown"
+                    return protocol, cipher_name, None
+        except ssl.SSLCertVerificationError as e:
+            return None, None, (
+                f"SSL certificate verification failed: {e}. "
+                f"Certificate does not cover '{cfg.cname}' — check T8."
+            )
+        except ssl.SSLError as e:
+            return None, None, f"SSL error: {e}"
+        except (socket.gaierror, socket.timeout, OSError) as e:
+            return None, None, f"Connection failed: {e}"
+
+    # Required baseline: enforce TLS 1.2 support explicitly.
+    context_12 = ssl.create_default_context()
+    context_12.minimum_version = ssl.TLSVersion.TLSv1_2
+    context_12.maximum_version = ssl.TLSVersion.TLSv1_2
+    protocol_12, cipher_12, error_12 = _handshake_with_context(context_12)
+    if error_12:
+        run_results.add_failed(check, f"TLS 1.2 handshake failed (required): {error_12}", test_case=None)
+        return
+
+    detail = f"TLS 1.2 supported. Negotiated protocol: {protocol_12}, cipher: {cipher_12};"
+
+    # Optional probe: check whether TLS 1.3 is also available.
+    if hasattr(ssl.TLSVersion, "TLSv1_3"):
+        context_13 = ssl.create_default_context()
+        context_13.minimum_version = ssl.TLSVersion.TLSv1_3
+        context_13.maximum_version = ssl.TLSVersion.TLSv1_3
+        protocol_13, cipher_13, error_13 = _handshake_with_context(context_13)
+        if error_13:
+            detail += f" TLS 1.3 optional probe: not supported or unavailable ({error_13})."
+        else:
+            detail += f" TLS 1.3 supported. Negotiated protocol: {protocol_13}, cipher: {cipher_13}."
+    else:
+        detail += " TLS 1.3 probe skipped (runtime does not expose TLSv1_3 constant)."
+
+    run_results.add_passed(check, detail, test_case=None)
 
 
 def t9_certificate_expected_arn(
