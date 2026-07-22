@@ -25,9 +25,7 @@ spec:
   ingress:
     # Allow traffic from namespaces with reinvention-ai label
     - from:
-        - namespaceSelector:
-            matchLabels:
-              app.kubernetes.io/part-of: reinvention-ai
+        - namespaceSelector: {}
       ports:
         - protocol: TCP
           port: 6379
