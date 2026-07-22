@@ -313,14 +313,20 @@ def t1_cname_pattern(
         run_results.add_skipped(check, "No SSM base_domain path defined for this ALB", test_case=None)
         return
     try:
-        val = ssm.get_parameter(Name=cfg.ssm_base_domain)["Parameter"]["Value"]
+        val = str(ssm.get_parameter(Name=cfg.ssm_base_domain)["Parameter"]["Value"])
     except ClientError as e:
         run_results.add_failed(check, f"SSM param not found: {cfg.ssm_base_domain} — {e}", test_case=None)
         return
 
+    def _canonical_domain(value: str) -> str:
+        return value.strip().rstrip(".").lower()
+
+    val_normalized = _canonical_domain(val)
+    expected_normalized = _canonical_domain(cfg.cname)
+
     # Intentional: validate against the routable service CNAME this sanity
     # script expects for the environment, not only against module defaults.
-    if val == cfg.cname:
+    if val_normalized == expected_normalized:
         run_results.add_passed(check, f"{cfg.ssm_base_domain} = {val}", test_case=None)
     else:
         run_results.add_failed(check,
