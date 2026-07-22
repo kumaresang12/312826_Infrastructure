@@ -56,6 +56,19 @@ data "keycloak_role" "control_plane_opa_manager" {
   name      = "control-plane-opa-manager"
 }
 
+# workspace_admin role lookup (from secgov)
+# Used by cross-products for restricted mode group assignments
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "workspace_admin" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "workspace-admin"
+}
+
 resource "keycloak_role" "control_plane_admin" {
   realm_id    = var.keycloak_realm_name
   name        = local.control_plane_admin_role
@@ -76,6 +89,7 @@ resource "keycloak_group_roles" "control_plane_admin" {
     keycloak_role.control_plane_backend_manager.id,
     data.keycloak_role.control_plane_opa_manager.id,
     var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+    (var.keycloak_default_group_mode != "permissive" || !var.enable_granular_env_access) ? data.keycloak_role.workspace_admin.id : null,
   ])
 }
 
@@ -98,6 +112,7 @@ resource "keycloak_group_roles" "control_plane_operator" {
     keycloak_role.control_plane_viewer.id,
     keycloak_role.control_plane_backend_viewer.id,
     var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+    (var.keycloak_default_group_mode != "permissive" || !var.enable_granular_env_access) ? data.keycloak_role.workspace_admin.id : null,
   ])
 }
 
