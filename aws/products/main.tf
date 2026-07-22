@@ -85,6 +85,11 @@ module "marketplace" {
 
   # CDN custom domain
   marketplace_cdn_acm_certificate_arn = var.marketplace_cdn_acm_certificate_arn
+  marketplace_cdn_custom_domain = (
+    local.resolved_domain_name != ""
+    ? "${local.subdomain_name}-marketplace-cdn.${local.resolved_domain_name}"
+    : ""
+  )
 
   # Tags
   tags = local.common_tags
