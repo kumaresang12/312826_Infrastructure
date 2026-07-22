@@ -11,7 +11,8 @@ Application Load Balancers:
 
 For each ALB the following tests are executed:
 
-  T0  Marketplace CDN custom_domain matches expected env-based domain (main only)
+  T0.1 Marketplace CDN custom_domain exists and matches expected pattern (main only)
+  T0.2 Marketplace CDN custom_domain resolves in DNS (main only)
   T1  CNAME pattern matches SSM base_domain
   T2  CNAME resolves in DNS (not NXDOMAIN)
   T3  CNAME target matches SSM alb_dns_name
@@ -281,45 +282,54 @@ def t0_marketplace_custom_domain_main(
     _run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
-    """T0: Compare marketplace custom_domain SSM value to env-based expected domain.
+    """T0.1/T0.2: Validate marketplace custom domain from SSM (Main ALB only).
 
-    Behavior (Main ALB only):
-      - PASS: SSM value exists and exactly matches <SUBDOMAIN_NAME>.<DOMAIN_NAME>
-      - FAIL: SSM value exists but mismatches expected value
-      - WARN: SSM parameter is missing (older environments may not have it yet)
+    Expected domain pattern:
+      <SUBDOMAIN_NAME>-marketplace-cdn.<DOMAIN_NAME>
+
+    Behavior:
+      - T0.1 SKIP when parameter is missing, else PASS/FAIL on exact match.
+      - T0.2 runs only when parameter exists and validates DNS resolution.
     """
     if cfg.label != "Main ALB":
         return
 
-    check_name = "T0: Marketplace CDN custom_domain matches env-based domain"
     tc = test_case or cfg.label
-    check = f"{tc} [{check_name}]" if tc else check_name
+    check_name_1 = "T0.1: Marketplace CDN custom_domain exists and matches expected pattern"
+    check_1 = f"{tc} [{check_name_1}]" if tc else check_name_1
+    check_name_2 = "T0.2: Marketplace CDN custom_domain resolves in DNS"
+    check_2 = f"{tc} [{check_name_2}]" if tc else check_name_2
 
     ssm_param = f"/{_base.ENVIRONMENT_NAME}/riai/marketplace/cdn/custom_domain"
-    expected_domain = f"{_base.SUBDOMAIN_NAME}.{_base.DOMAIN_NAME}"
+    expected_domain = f"{_base.SUBDOMAIN_NAME}-marketplace-cdn.{_base.DOMAIN_NAME}"
 
     try:
         actual = str(ssm.get_parameter(Name=ssm_param)["Parameter"]["Value"]).strip()
     except ClientError as e:
         code = str((e.response or {}).get("Error", {}).get("Code", ""))
         if code == "ParameterNotFound":
-            run_results.add_warned(
-                check,
-                f"SSM parameter missing: {ssm_param} (expected in newer environments only).",
-                test_case=None,
-            )
+            run_results.add_skipped(check_1, f"SSM parameter missing: {ssm_param}", test_case=None)
+            run_results.add_skipped(check_2, "Skipped — T0.1 parameter missing", test_case=None)
             return
-        run_results.add_failed(check, f"Failed to read SSM parameter {ssm_param}: {e}", test_case=None)
+        run_results.add_failed(check_1, f"Failed to read SSM parameter {ssm_param}: {e}", test_case=None)
+        run_results.add_skipped(check_2, "Skipped — T0.1 read failure", test_case=None)
         return
 
     if actual == expected_domain:
-        run_results.add_passed(check, f"{ssm_param}='{actual}' matches expected domain '{expected_domain}'", test_case=None)
+        run_results.add_passed(check_1, f"{ssm_param}='{actual}' matches expected '{expected_domain}'", test_case=None)
     else:
         run_results.add_failed(
-            check,
-            f"{ssm_param}='{actual}' != expected domain '{expected_domain}'",
+            check_1,
+            f"{ssm_param}='{actual}' != expected '{expected_domain}'",
             test_case=None,
         )
+
+    try:
+        infos = socket.getaddrinfo(actual, None)
+        ips: set[str] = {str(item[4][0]) for item in infos}
+        run_results.add_passed(check_2, f"Resolved to IPs: {', '.join(sorted(ips))}", test_case=None)
+    except socket.gaierror as e:
+        run_results.add_failed(check_2, f"DNS resolution failed for '{actual}': {e}", test_case=None)
 
 
 def t2_dns_resolution(
@@ -1554,7 +1564,7 @@ def run_alb_tests(
     """Run all tests for a single ALB, recording results into run_results.
 
     Critical path:
-      T0 validates optional marketplace custom-domain alignment on Main ALB.
+            T0.1/T0.2 validate optional marketplace custom-domain alignment on Main ALB.
       T12-T16 validate listener/rule structure.
       T17 derives route contract matches used as gate input for T18-T21 on Main ALB.
       T18-T21 are per-route and never early-fail globally.
