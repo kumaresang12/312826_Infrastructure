@@ -133,6 +133,8 @@ ALB_ROUTE_HTTP_STRICT_TLS = _bool_env("ALB_ROUTE_HTTP_STRICT_TLS", True) # Defau
 ALB_ROUTE_HTTP_TIMEOUT_SECONDS = max(1, _int_env("ALB_ROUTE_HTTP_TIMEOUT_SECONDS", 5)) # Default: 5s timeout for T19 route probes
 ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED = _bool_env("ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED", True) # Default: enable T20 contract probes
 ALB_ROUTE_NEGATIVE_PROBE_ENABLED = _bool_env("ALB_ROUTE_NEGATIVE_PROBE_ENABLED", True) # Default: enable T21 negative probes
+LITELLM_INTERNAL_ALB_TEST_ENABLED = _bool_env("LITELLM_INTERNAL_ALB_TEST_ENABLED", True) # Default: run internal LiteLLM ALB probe
+LITELLM_INTERNAL_ALB_TIMEOUT_SECONDS = max(1, _int_env("LITELLM_INTERNAL_ALB_TIMEOUT_SECONDS", 5)) # Default: 5s timeout
 
 # ---------------------------------------------------------------------------
 # ALB-specific config (env vars not covered by SanityBase)
@@ -145,6 +147,10 @@ CNAME_OVERRIDES: dict[str, str] = {
     "ih-agents": os.getenv("IH_AGENTS_CNAME_OVERRIDE", ""),
     "codegen":   os.getenv("CODEGEN_CNAME_OVERRIDE", ""),
 }
+
+LITELLM_INTERNAL_ALB_NAME = os.getenv("LITELLM_INTERNAL_ALB_NAME", "").strip()
+LITELLM_INTERNAL_ALB_CLUSTER_TAG_KEY = os.getenv("LITELLM_INTERNAL_ALB_CLUSTER_TAG_KEY", "elbv2.k8s.aws/cluster").strip()
+LITELLM_INTERNAL_ALB_HEALTH_PATH = os.getenv("LITELLM_INTERNAL_ALB_HEALTH_PATH", "/health/liveliness").strip() or "/health/liveliness"
 
 JSON_OUTPUT: str = os.getenv("ALB_SANITY_JSON_OUTPUT", "")
 
@@ -1661,6 +1667,326 @@ def t21_main_alb_route_negative_path(
             run_results.add_failed(check, f"GET {url} -> HTTP {status} (expected 401/403/404)", test_case=None)
 
 
+def _list_application_load_balancers(elb: BaseClient) -> list[dict]:
+    """Return all application load balancers in the current region."""
+    albs: list[dict] = []
+    marker = ""
+
+    while True:
+        kwargs: dict[str, str] = {}
+        if marker:
+            kwargs["Marker"] = marker
+
+        response = elb.describe_load_balancers(**kwargs)
+        albs.extend([lb for lb in response.get("LoadBalancers", []) if str(lb.get("Type", "")) == "application"])
+
+        marker = str(response.get("NextMarker", "") or "")
+        if not marker:
+            break
+
+    return albs
+
+
+def _alb_tags_by_arn(elb: BaseClient, alb_arns: list[str]) -> dict[str, dict[str, str]]:
+    """Return tag maps keyed by ALB ARN."""
+    out: dict[str, dict[str, str]] = {}
+    if not alb_arns:
+        return out
+
+    for i in range(0, len(alb_arns), 20):
+        chunk = alb_arns[i : i + 20]
+        response = elb.describe_tags(ResourceArns=chunk)
+        for item in response.get("TagDescriptions", []):
+            arn = str(item.get("ResourceArn", ""))
+            tag_map = {
+                str(tag.get("Key", "")): str(tag.get("Value", ""))
+                for tag in (item.get("Tags", []) or [])
+            }
+            out[arn] = tag_map
+
+    return out
+
+
+def _discover_litellm_internal_alb(
+    env: str,
+    elb: BaseClient,
+    explicit_alb_name: str,
+    cluster_tag_key: str,
+    excluded_alb_names: set[str] | None = None,
+) -> tuple[Optional[dict], str, list[dict[str, str | int]]]:
+    """Resolve internal LiteLLM ALB either by explicit name or by tag/name heuristic."""
+    expected_cluster = f"{env}-riai-eks"
+    excluded = {name.strip().lower() for name in (excluded_alb_names or set()) if name.strip()}
+    candidate_report: list[dict[str, str | int]] = []
+
+    if explicit_alb_name:
+        if explicit_alb_name.strip().lower() in excluded:
+            return None, (
+                f"explicit name '{explicit_alb_name}' is excluded because it is already covered "
+                "by standard ALB tests"
+            ), candidate_report
+        try:
+            response = elb.describe_load_balancers(Names=[explicit_alb_name])
+            lbs = response.get("LoadBalancers", []) or []
+            if lbs:
+                lb = lbs[0]
+                candidate_report.append(
+                    {
+                        "name": str(lb.get("LoadBalancerName", "")),
+                        "scheme": str(lb.get("Scheme", "")),
+                        "cluster_tag": "(explicit)",
+                        "score": 100,
+                        "reason": "explicit name override",
+                    }
+                )
+                return lb, f"explicit name '{explicit_alb_name}'", candidate_report
+            return None, f"explicit name '{explicit_alb_name}' did not return any ALB", candidate_report
+        except ClientError as e:
+            return None, f"explicit name lookup failed for '{explicit_alb_name}': {e}", candidate_report
+
+    all_albs = _list_application_load_balancers(elb)
+    litellm_candidates = [
+        lb for lb in all_albs
+        if "litellm" in str(lb.get("LoadBalancerName", "")).lower()
+        and str(lb.get("LoadBalancerName", "")).lower() not in excluded
+    ]
+    if not litellm_candidates:
+        return None, "no ALB name contains 'litellm'", candidate_report
+
+    arns = [str(lb.get("LoadBalancerArn", "")) for lb in litellm_candidates if lb.get("LoadBalancerArn")]
+    tags_by_arn = _alb_tags_by_arn(elb, arns)
+
+    scored: list[tuple[int, dict, str]] = []
+    for lb in litellm_candidates:
+        arn = str(lb.get("LoadBalancerArn", ""))
+        name = str(lb.get("LoadBalancerName", ""))
+        scheme = str(lb.get("Scheme", ""))
+        tag_map = tags_by_arn.get(arn, {})
+        cluster_tag_val = tag_map.get(cluster_tag_key, "")
+
+        score = 0
+        reasons: list[str] = []
+        if cluster_tag_val == expected_cluster:
+            score += 50
+            reasons.append(f"{cluster_tag_key}={expected_cluster}")
+        if scheme == "internal":
+            score += 20
+            reasons.append("scheme=internal")
+        if name.startswith("k8s-litellm-"):
+            score += 10
+            reasons.append("name starts with k8s-litellm-")
+
+        candidate_report.append(
+            {
+                "name": name,
+                "scheme": scheme,
+                "cluster_tag": cluster_tag_val or "(missing)",
+                "score": score,
+                "reason": ", ".join(reasons) if reasons else "name contains litellm",
+            }
+        )
+        scored.append((score, lb, ", ".join(reasons) if reasons else "name contains litellm"))
+
+    scored.sort(key=lambda item: item[0], reverse=True)
+    candidate_report.sort(key=lambda item: int(item.get("score", 0)), reverse=True)
+    if not scored or scored[0][0] <= 0:
+        return None, f"found litellm ALBs but none matched cluster tag '{cluster_tag_key}={expected_cluster}'", candidate_report
+
+    best = scored[0]
+    return best[1], f"heuristic match ({best[2]})", candidate_report
+
+
+def _http_get_plain(url: str, timeout_seconds: int) -> tuple[int, dict[str, str], bytes, Optional[str]]:
+    """Perform a lightweight HTTP GET for non-TLS endpoints."""
+    req = urllib.request.Request(
+        url,
+        method="GET",
+        headers={
+            "User-Agent": "alb-sanity-litellm-internal/1.0",
+            "Accept": "*/*",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_seconds) as resp:
+            status = int(getattr(resp, "status", 0) or 0)
+            headers = {str(k).lower(): str(v) for k, v in resp.headers.items()}
+            body = resp.read(4096)
+            return status, headers, body, None
+    except urllib.error.HTTPError as e:
+        status = int(getattr(e, "code", 0) or 0)
+        headers = {str(k).lower(): str(v) for k, v in getattr(e, "headers", {}).items()}
+        try:
+            body = e.read(4096)
+        except Exception:  # pylint: disable=broad-except
+            body = b""
+        return status, headers, body, None
+    except (urllib.error.URLError, socket.timeout, ssl.SSLError, OSError) as e:
+        return 0, {}, b"", str(e)
+
+
+def run_litellm_internal_alb_tests(
+    env: str,
+    region: str,
+    excluded_alb_names: set[str] | None = None,
+    run_results: TestResult = results,
+    _run_logger: logging.Logger = logger,
+) -> None:
+    """Run connectivity checks for the HTTP-only internal LiteLLM ALB."""
+    tc = "LiteLLM Internal ALB"
+
+    if not LITELLM_INTERNAL_ALB_TEST_ENABLED:
+        run_results.add_skipped(
+            f"{tc} [L0: Internal LiteLLM ALB probe enabled]",
+            "Skipped — LITELLM_INTERNAL_ALB_TEST_ENABLED=false",
+            test_case=None,
+        )
+        return
+
+    _run_logger.info("--- %s ---", tc)
+    session = boto3.Session(region_name=region)
+    elb = session.client("elbv2")
+
+    alb, discovery_detail, candidate_report = _discover_litellm_internal_alb(
+        env=env,
+        elb=elb,
+        explicit_alb_name=LITELLM_INTERNAL_ALB_NAME,
+        cluster_tag_key=LITELLM_INTERNAL_ALB_CLUSTER_TAG_KEY,
+        excluded_alb_names=excluded_alb_names,
+    )
+
+    check_candidates = f"{tc} [L1a: Potential environment ALBs discovered]"
+    if candidate_report:
+        candidate_lines = [
+            (
+                f"{str(item.get('name', ''))} "
+                f"(score={int(item.get('score', 0))}, "
+                f"scheme={str(item.get('scheme', ''))}, "
+                f"{LITELLM_INTERNAL_ALB_CLUSTER_TAG_KEY}={str(item.get('cluster_tag', ''))}, "
+                f"reason={str(item.get('reason', ''))})"
+            )
+            for item in candidate_report
+        ]
+        candidate_text = "; ".join(candidate_lines)
+        if len(candidate_report) > 1:
+            run_results.add_warned(
+                check_candidates,
+                f"Multiple potential ALBs found: {candidate_text}",
+                test_case=None,
+            )
+        else:
+            run_results.add_passed(
+                check_candidates,
+                f"Single potential ALB found: {candidate_text}",
+                test_case=None,
+            )
+    else:
+        run_results.add_skipped(
+            check_candidates,
+            "No potential Litellm ALB candidates found.",
+            test_case=None,
+        )
+
+    check_discovery = f"{tc} [L1: Internal LiteLLM ALB discovered]"
+    if not alb:
+        run_results.add_skipped(
+            check_discovery,
+            (
+                "Could not resolve internal LiteLLM ALB. "
+                f"Detail: {discovery_detail}. "
+                "Set LITELLM_INTERNAL_ALB_NAME to force a specific ALB name."
+            ),
+            test_case=None,
+        )
+        return
+
+    alb_name = str(alb.get("LoadBalancerName", ""))
+    alb_arn = str(alb.get("LoadBalancerArn", ""))
+    alb_dns = str(alb.get("DNSName", ""))
+    scheme = str(alb.get("Scheme", ""))
+
+    run_results.add_passed(
+        check_discovery,
+        f"Resolved ALB '{alb_name}' (scheme={scheme}, dns={alb_dns}) via {discovery_detail}",
+        test_case=None,
+    )
+
+    check_listener = f"{tc} [L2: HTTP listener (port 80) available]"
+    try:
+        listeners = elb.describe_listeners(LoadBalancerArn=alb_arn).get("Listeners", [])
+    except ClientError as e:
+        run_results.add_failed(check_listener, f"Failed to describe listeners: {e}", test_case=None)
+        return
+
+    http80 = [ln for ln in listeners if int(ln.get("Port", 0)) == 80 and str(ln.get("Protocol", "")).upper() == "HTTP"]
+    if not http80:
+        ports = [f"{ln.get('Port')}/{ln.get('Protocol')}" for ln in listeners]
+        run_results.add_failed(
+            check_listener,
+            f"No HTTP listener on port 80 found. Existing listeners: {ports}",
+            test_case=None,
+        )
+        return
+
+    https443 = [ln for ln in listeners if int(ln.get("Port", 0)) == 443]
+    if https443:
+        run_results.add_warned(
+            check_listener,
+            f"HTTP listener on port 80 exists; HTTPS/443 is also present ({len(https443)} listener(s)).",
+            test_case=None,
+        )
+    else:
+        run_results.add_passed(check_listener, "HTTP listener on port 80 exists and HTTPS/443 is absent.", test_case=None)
+
+    check_dns = f"{tc} [L3: ALB DNS resolves]"
+    try:
+        infos = socket.getaddrinfo(alb_dns, 80)
+        ips = sorted({str(item[4][0]) for item in infos})
+        run_results.add_passed(check_dns, f"{alb_dns} resolves to: {', '.join(ips)}", test_case=None)
+    except socket.gaierror as e:
+        run_results.add_failed(check_dns, f"DNS resolution failed for {alb_dns}: {e}", test_case=None)
+        return
+
+    check_connectivity = f"{tc} [L4: ALB HTTP connectivity]"
+    root_url = f"http://{alb_dns}/"
+    status_root, _headers_root, _body_root, err_root = _http_get_plain(root_url, LITELLM_INTERNAL_ALB_TIMEOUT_SECONDS)
+    if err_root:
+        run_results.add_failed(check_connectivity, f"GET {root_url} failed: {err_root}", test_case=None)
+        return
+
+    if status_root == 0:
+        run_results.add_failed(check_connectivity, f"GET {root_url} returned no HTTP status", test_case=None)
+    elif status_root >= 500:
+        run_results.add_warned(check_connectivity, f"GET {root_url} -> HTTP {status_root} (ALB reachable, backend may be degraded)", test_case=None)
+    else:
+        run_results.add_passed(check_connectivity, f"GET {root_url} -> HTTP {status_root}", test_case=None)
+
+    check_litellm = f"{tc} [L5: LiteLLM health endpoint over internal ALB]"
+    health_path = LITELLM_INTERNAL_ALB_HEALTH_PATH
+    if not health_path.startswith("/"):
+        health_path = f"/{health_path}"
+    health_url = f"http://{alb_dns}{health_path}"
+
+    status_health, _headers_health, body_health, err_health = _http_get_plain(
+        health_url,
+        LITELLM_INTERNAL_ALB_TIMEOUT_SECONDS,
+    )
+    if err_health:
+        run_results.add_failed(check_litellm, f"GET {health_url} failed: {err_health}", test_case=None)
+        return
+
+    body_preview = body_health.decode("utf-8", errors="replace").strip().replace("\n", " ")[:200]
+    if status_health == 200:
+        detail = f"GET {health_url} -> HTTP 200"
+        if body_preview:
+            detail += f"; response preview: {body_preview}"
+        run_results.add_passed(check_litellm, detail, test_case=None)
+    else:
+        detail = f"GET {health_url} -> HTTP {status_health} (expected 200)"
+        if body_preview:
+            detail += f"; response preview: {body_preview}"
+        run_results.add_failed(check_litellm, detail, test_case=None)
+
+
 # ---------------------------------------------------------------------------
 # Per-ALB runner — chains all tests for one ALB config
 # ---------------------------------------------------------------------------
@@ -1756,6 +2082,15 @@ def run_checks() -> None:
 
     for cfg in active.values():
         run_alb_tests(cfg, region)
+
+    already_covered_alb_names = {cfg.alb_name for cfg in active.values()}
+    run_litellm_internal_alb_tests(
+        env=env,
+        region=region,
+        excluded_alb_names=already_covered_alb_names,
+        run_results=results,
+        _run_logger=logger,
+    )
 
     results.print_results()
 
