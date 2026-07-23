@@ -18,8 +18,10 @@ ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = ROOT / ".github/config-schemas/secgov.schema.yaml"
 
 
-def schema():
-    return ec.load_schema(str(SCHEMA))
+def schema() -> dict:
+    loaded = ec.load_schema(str(SCHEMA))
+    assert loaded, f"Failed to load schema: {SCHEMA}"
+    return loaded
 
 
 def snap(environment, *, namespace="audit"):

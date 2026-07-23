@@ -5870,7 +5870,7 @@ def cmd_snapshot_selected(
                     "kubernetes": {"namespace": {"name": namespace, "exists": False, "labels": {}},
                                    "deployments": [], "statefulsets": [], "pods": [], "services": [],
                                    "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
-                                   "hpa": [], "pvc": []},
+                                   "hpa": [], "pvc": [], "serviceaccounts": []},
                     "summary": {"status": "error", "critical_count": 0, "warning_count": 0, "info_count": 0},
                     "error": str(e),
                 })

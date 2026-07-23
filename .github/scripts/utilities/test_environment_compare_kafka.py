@@ -9,8 +9,10 @@ import environment_compare as ec
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA_PATH = ROOT / '.github' / 'config-schemas' / 'kafka.schema.yaml'
 
-def _schema():
-    return ec.load_schema(str(SCHEMA_PATH))
+def _schema() -> dict:
+    loaded = ec.load_schema(str(SCHEMA_PATH))
+    assert loaded, f"Failed to load schema: {SCHEMA_PATH}"
+    return loaded
 
 def _service(name, ports, selector=None, service_type='ClusterIP'):
     return {'name': name, 'type': service_type, 'selector': selector or {}, 'has_cluster_ip': True, 'ports': [{'name': '', 'port': p, 'target_port': p, 'protocol': 'TCP'} for p in ports]}

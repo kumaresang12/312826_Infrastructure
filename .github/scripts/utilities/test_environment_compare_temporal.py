@@ -7,7 +7,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import environment_compare as ec
 ROOT=Path(__file__).resolve().parents[3]
 SCHEMA=ROOT/'.github/config-schemas/temporal.schema.yaml'
-def schema(): return ec.load_schema(str(SCHEMA))
+def schema() -> dict:
+ loaded = ec.load_schema(str(SCHEMA))
+ assert loaded, f"Failed to load schema: {SCHEMA}"
+ return loaded
 def workload(name): return {'name':name,'replicas':1,'ready_replicas':1,'images':['temporalio/server:1.29.1'],'container_names':[name],'volume_refs':[],'container_specs':[{'name':name,'image':'temporalio/server:1.29.1','resources':{'limits':{'cpu':'1','memory':'1Gi'}}}], 'labels':{}}
 def service(name,port,kind='ClusterIP'): return {'name':name,'type':kind,'selector':{},'has_cluster_ip':True,'ports':[{'name':'','port':port,'target_port':port,'protocol':'TCP'}]}
 def snap(env): return {'run':{'environment':env,'component':'temporal','namespace':'temporal'},'kubernetes':{'namespace':{'name':'temporal','exists':True,'labels':{}},'deployments':[workload(x) for x in ['temporal-frontend','temporal-history','temporal-matching','temporal-worker','temporal-web']],'statefulsets':[],'services':[service('temporal-frontend',7233),service('temporal-web',8080,'NodePort')],'configmaps':[],'secrets':[{'name':'temporal-default-store','type':'Opaque','keys':['password']},{'name':'temporal-visibility-store','type':'Opaque','keys':['password']}],'pods':[],'endpoints':[],'ingresses':[],'hpa':[],'pvc':[],'serviceaccounts':[]}}

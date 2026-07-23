@@ -5358,6 +5358,33 @@ class TestAllComponentsSafeMetadata:
         for call in calls:
             assert call["include_safe_value_metadata"] is True
 
+    def test_cmd_snapshot_selected_error_snapshot_has_serviceaccounts(self):
+        """Collection failures preserve the normal Kubernetes snapshot shape."""
+        import argparse
+        import json
+        import tempfile
+        import os
+
+        args = argparse.Namespace(
+            environment="dev01", include_secrets_metadata=True, include_configmaps_metadata=True,
+            enable_value_validation=False, rules_file=None, include_safe_value_metadata=False,
+            output="test_out.json",
+        )
+
+        with unittest.mock.patch.object(ec, "collect_snapshot", side_effect=RuntimeError("collection failed")):
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False) as f:
+                args.output = f.name
+            try:
+                assert ec.cmd_snapshot_selected(args, ["keycloak"]) == 0
+                with open(args.output, encoding="utf-8") as output_file:
+                    snapshot = json.load(output_file)
+            finally:
+                os.unlink(args.output)
+
+        error_snapshot = snapshot["components"][0]
+        assert error_snapshot["summary"]["status"] == "error"
+        assert error_snapshot["kubernetes"]["serviceaccounts"] == []
+
 
 # ===========================================================================
 # Schema Gap Report Tests

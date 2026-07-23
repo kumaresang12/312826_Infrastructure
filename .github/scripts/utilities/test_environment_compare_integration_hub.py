@@ -6,7 +6,10 @@ import pytest
 sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import environment_compare as ec
 ROOT=Path(__file__).resolve().parents[3]; SCHEMA=ROOT/'.github/config-schemas/integration-hub.schema.yaml'
-def schema(): return ec.load_schema(str(SCHEMA))
+def schema() -> dict:
+ loaded = ec.load_schema(str(SCHEMA))
+ assert loaded, f"Failed to load schema: {SCHEMA}"
+ return loaded
 def snap(env): return {'run':{'environment':env,'component':'integration-hub','namespace':'integration-hub'},'kubernetes':{'namespace':{'name':'integration-hub','exists':True,'labels':{}},'deployments':[{'name':'integration-hub','replicas':1,'ready_replicas':1,'images':['example:1'],'container_names':['integration-hub'],'volume_refs':[],'container_specs':[{'name':'integration-hub','image':'example:1','resources':{'limits':{'cpu':'1'}}}],'labels':{}}],'statefulsets':[],'services':[{'name':'integration-hub','type':'ClusterIP','selector':{'app.kubernetes.io/component':'api','app.kubernetes.io/managed-by':'kustomize','app.kubernetes.io/name':'integration-hub','app.kubernetes.io/part-of':'integration-hub'},'has_cluster_ip':True,'ports':[{'name':'http','port':8000,'target_port':8000,'protocol':'TCP'}]}],'configmaps':[{'name':'integration-hub-config','keys':['APP_ENV','DB_NAME','KEYCLOAK_CLIENT_ID','KEYCLOAK_REALM','KEYCLOAK_URL','LITELLM_PROXY_URL','POSTGRES_DB','REDIS_URL','EXECUTOR_TEMPORAL_ADDRESS','EXECUTOR_TEMPORAL_NAMESPACE'],'values':{}}],'secrets':[{'name':'integration-hub-secrets','type':'Opaque','keys':['DATABASE_URL','DOCUMENT_API_KEY','KEYCLOAK_CLIENT_SECRET','LITELLM_API_KEY','VALID_API_KEYS']}],'pods':[],'endpoints':[],'ingresses':[],'hpa':[],'pvc':[],'serviceaccounts':[]}}
 def compare(mut=None):
  t=snap('target'); mut and mut(t['kubernetes']); return ec.compare_snapshots(snap('source'),t,schema=schema())
