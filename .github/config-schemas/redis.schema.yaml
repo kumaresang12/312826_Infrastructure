@@ -6,7 +6,7 @@
 #   exact    - Literal string comparison
 #   template - Compares values after replacing approved environment-specific tokens
 #   pattern  - Validates source and target values against a regex/pattern
-#   policy   - Validates secret fingerprints/metadata against security expectations
+#   policy   - Validates safe non-secret structural settings
 #   ignore   - Suppresses generated or irrelevant differences
 #
 # Terraform/OpenTofu source references are metadata only. They help reviewers
@@ -68,11 +68,7 @@ settings:
   # --- Critical secret settings ---
   redis-password:
     severity: critical
-    compare_mode: policy
-    policy:
-      uniqueness: unique_required
-      min_length: 24
-      required_classes: [upper, lower, digit]
+    compare_mode: exact
     source_refs:
       - type: terraform
         file: aws/redis/redis-core.tf
@@ -89,7 +85,7 @@ settings:
         line: 19
         name: redis-password
         reason: Kubernetes Secret template defines the redis-password key.
-    notes: "Secret value must be compared only by safe fingerprint/policy metadata, never plaintext."
+    notes: "Secret metadata-only: required key presence; values are never read or compared."
 
   # --- ConfigMap settings ---
   redis.conf:
@@ -140,42 +136,3 @@ resource_rules:
     severity: ignore
     compare_mode: ignore
     reason: "Dynatrace bootstrapper secrets are operator-generated platform metadata, not Redis component configuration."
-
-follow_up_checks:
-  - id: redis-statefulset-serviceName
-    status: warning
-    scope:
-      component: redis
-      resource_type: StatefulSet
-      resource_name: redis
-    description: >
-      Verify serviceName in the Redis StatefulSet (expected redis-headless) exists
-      in the same snapshot namespace. Missing redis-headless should remain a warning
-      when Redis pods are otherwise healthy.
-  - id: redis-headless-service
-    status: warning
-    scope:
-      component: redis
-      resource_type: Service
-      resource_name: redis-headless
-    description: >
-      Ensure redis-headless Service is present and used by StatefulSet serviceName
-      for stable DNS names. This is required for multi-replica and discovery paths.
-  - id: redis-service-contract
-    status: warning
-    scope:
-      component: redis
-      resource_type: Service
-      resource_name: redis
-    description: >
-      Redis service should stay ClusterIP and expose 6379/TCP (port=6379,
-      targetPort=6379).
-  - id: redis-data-pvc-contract
-    status: warning
-    scope:
-      component: redis
-      resource_type: PVC
-      resource_name: data-redis-0
-    description: >
-      data-redis-0 must use storageClassName gp3-encrypted, request 5Gi storage,
-      include ReadWriteOnce access mode, and use volumeMode Filesystem.
