@@ -220,6 +220,12 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_id=${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_secret=${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}"$'\n'
           
+          # Optional: per-env Entra role claim value (for shared App Registration pattern)
+          # If not set, base.tfvars default "riai-access" is used (1 env = 1 App Reg pattern)
+          if [ -n "${{ vars.OIDC_ACCESS_CLAIM_VALUE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_access_claim_value=${{ vars.OIDC_ACCESS_CLAIM_VALUE }}"$'\n'
+          fi
+          
           # Optional SMTP password
           if [ -n "${{ secrets.SMTP_PASSWORD }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}smtp_password=${{ secrets.SMTP_PASSWORD }}"$'\n'
@@ -440,6 +446,12 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}sso_oidc_provider_id=${{ vars.SSO_OIDC_PROVIDER_ID }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_id=${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_secret=${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}"$'\n'
+          
+          # Optional: per-env Entra role claim value (for shared App Registration pattern)
+          # If not set, base.tfvars default "riai-access" is used (1 env = 1 App Reg pattern)
+          if [ -n "${{ vars.OIDC_ACCESS_CLAIM_VALUE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_access_claim_value=${{ vars.OIDC_ACCESS_CLAIM_VALUE }}"$'\n'
+          fi
           
           # Optional SMTP password
           if [ -n "${{ secrets.SMTP_PASSWORD }}" ]; then
@@ -698,6 +710,12 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}sso_oidc_provider_id=${{ vars.SSO_OIDC_PROVIDER_ID }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_id=${{ vars.OIDC_IDENTITY_PROVIDER_CLIENT_ID }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_client_secret=${{ secrets.OIDC_IDENTITY_PROVIDER_CLIENT_SECRET }}"$'\n'
+          
+          # Optional: per-env Entra role claim value (for shared App Registration pattern)
+          # If not set, base.tfvars default "riai-access" is used (1 env = 1 App Reg pattern)
+          if [ -n "${{ vars.OIDC_ACCESS_CLAIM_VALUE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_access_claim_value=${{ vars.OIDC_ACCESS_CLAIM_VALUE }}"$'\n'
+          fi
           
           # Optional SMTP password
           if [ -n "${{ secrets.SMTP_PASSWORD }}" ]; then
