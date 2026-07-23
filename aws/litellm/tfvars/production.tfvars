@@ -126,7 +126,7 @@ litellm_model_list = [
         }
     }
   },
-   {
+  {
     model_name = "vertex-gemini-3.1-flash-lite"
     litellm_params = {
       model       = "vertex_ai/gemini-3.1-flash-lite"
@@ -183,7 +183,7 @@ litellm_model_list = [
       api_version = "2025-04-01-preview"
     }
   },
-   {
+  {
     model_name = "gpt-5.5"
     litellm_params = {
       model       = "azure/gpt5_series/gpt-5.5"
