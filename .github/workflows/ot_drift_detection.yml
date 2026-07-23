@@ -961,32 +961,58 @@ jobs:
           echo "Products: $RESULT - $SUMMARY"
 
       # ========================================
-      # COMPONENT 13: PINKFISH
+      # COMPONENT 13: PINKFISH (per-account model)
       # ========================================
       - name: "[Pinkfish] OpenTofu Init"
         id: pinkfish-init
         if: vars.PINKFISH_ENABLED == 'true'
         continue-on-error: true
-        uses: ./.github/actions/opentofu-init
-        with:
-          working-directory: aws/pinkfish
-          application-name: pinkfish
-          environment: ${{ inputs.environment }}
-          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
-          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
-          aws-region: ${{ vars.AWS_REGION }}
+        working-directory: aws/pinkfish
+        shell: bash
+        env:
+          ACCOUNT_UPPER: ${{ steps.aws-vars.outputs.account_name_upper }}
+        run: |
+          set -euo pipefail
+          ACCOUNT_LOWER="$(echo "$ACCOUNT_UPPER" | tr '[:upper:]' '[:lower:]')"
+          BACKEND_BUCKET="${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}"
+          BACKEND_REGION="${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}"
+          STATE_KEY="pinkfish_${ACCOUNT_LOWER}.tfstate"
+          tofu init -input=false \
+            -backend-config="bucket=${BACKEND_BUCKET}" \
+            -backend-config="key=${STATE_KEY}" \
+            -backend-config="region=${BACKEND_REGION}" \
+            -backend-config="encrypt=true"
 
       - name: "[Pinkfish] Build Variables"
         id: pinkfish-vars
         if: steps.pinkfish-init.outcome == 'success'
+        shell: bash
         env:
           MCPFARM_ALIASES: ${{ vars.PINKFISH_MCPFARM_DOMAIN_ALIASES_JSON }}
+          ACCOUNT_UPPER: ${{ steps.aws-vars.outputs.account_name_upper }}
         run: |
           ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}"
+          ACCOUNT_LOWER="$(echo "$ACCOUNT_UPPER" | tr '[:upper:]' '[:lower:]')"
+          SSM_ENV_NAME="${{ vars.PINKFISH_ENVIRONMENT_NAME || '' }}"
+          [ -z "$SSM_ENV_NAME" ] && SSM_ENV_NAME="$ACCOUNT_LOWER"
+
+          # Determine environment_type from account
+          case "$ACCOUNT_LOWER" in
+            sandbox)     ENV_TYPE="sandbox" ;;
+            engineering) ENV_TYPE="development" ;;
+            staging)     ENV_TYPE="production" ;;
+            production)  ENV_TYPE="production" ;;
+            *)           ENV_TYPE="sandbox" ;;
+          esac
+
+          echo "PINKFISH_ENV_TYPE=$ENV_TYPE" >> "$GITHUB_ENV"
+          echo "PINKFISH_ENV_NAME=$SSM_ENV_NAME" >> "$GITHUB_ENV"
+
           {
             echo 'PINKFISH_VARS<<EOF'
-            echo 'deployment_mode=full'
+            echo "deployment_mode=full"
             echo "expected_aws_account_id=${ACCOUNT_ID}"
+            echo "environment_name=${SSM_ENV_NAME}"
             echo 'route53_zone_id=${{ vars.PINKFISH_ROUTE53_HOSTED_ZONE_ID }}'
             echo 'pinkconnect_hostname=${{ vars.PINKFISH_PINKCONNECT_DOMAIN }}'
             echo 'pinkconnect_origin_hostname=${{ vars.PINKFISH_PINKCONNECT_ORIGIN_DOMAIN }}'
@@ -1002,18 +1028,34 @@ jobs:
         id: pinkfish-plan
         if: steps.pinkfish-init.outcome == 'success'
         continue-on-error: true
-        uses: ./.github/actions/opentofu-plan
-        with:
-          working-directory: aws/pinkfish
-          environment: ${{ inputs.environment }}
-          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
-          aws-region: ${{ vars.AWS_REGION }}
-          client-id: ${{ vars.CLIENT_ID }}
-          product: ${{ vars.PRODUCT }}
-          owner: ${{ vars.OWNER }}
-          managed-by: ${{ vars.MANAGED_BY }}
-          stage: plan
-          additional-vars: ${{ env.PINKFISH_VARS }}
+        working-directory: aws/pinkfish
+        shell: bash
+        env:
+          TF_VAR_mcpfarm_aliases: ${{ vars.PINKFISH_MCPFARM_DOMAIN_ALIASES_JSON || '[]' }}
+        run: |
+          set -euo pipefail
+          # Build var args from PINKFISH_VARS (newline-separated key=value)
+          VAR_ARGS=(
+            -var-file="tfvars/base.tfvars"
+            -var-file="tfvars/${PINKFISH_ENV_TYPE}.tfvars"
+            -var="aws_region=${{ vars.AWS_REGION }}"
+          )
+          while IFS= read -r line; do
+            [ -n "$line" ] && VAR_ARGS+=(-var="$line")
+          done <<< "$PINKFISH_VARS"
+
+          tofu plan -input=false -detailed-exitcode "${VAR_ARGS[@]}" -out=pinkfish.tfplan 2>&1 || EXIT_CODE=$?
+          EXIT_CODE=${EXIT_CODE:-0}
+
+          if [ "$EXIT_CODE" -eq 0 ]; then
+            echo "plan_summary=No changes" >> "$GITHUB_OUTPUT"
+          elif [ "$EXIT_CODE" -eq 2 ]; then
+            SUMMARY="$(tofu show -no-color pinkfish.tfplan | grep -E '^Plan:' || echo 'Changes detected')"
+            echo "plan_summary=${SUMMARY}" >> "$GITHUB_OUTPUT"
+          else
+            echo "plan_summary=Plan failed" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
 
       - name: "[Pinkfish] Record Result"
         if: always()

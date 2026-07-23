@@ -103,6 +103,22 @@ replacement of DocumentDB, either ALB, either ECS service, DNS, or a
 certificate reference. Existing CloudFormation ownership must be detached
 before OpenTofu performs updates.
 
+## Deployment model
+
+Unlike other modules in this repository that deploy per-environment (devops18,
+prod01, etc.), Pinkfish uses a **per-account** model — one deployment per AWS
+account, matching the IAM bootstrap pattern.
+
+- Input: `account` (SANDBOX, ENGINEERING, PRODUCTION)
+- State key: `pinkfish_<account_lower>.tfstate` (e.g., `pinkfish_sandbox.tfstate`)
+- Approval environment: `pinkfish-<account_lower>` (e.g., `pinkfish-sandbox`)
+- SSM path: `/${environment_name}/riai/pinkfish/...`
+
+The `environment_name` variable controls the SSM namespace. It defaults to the
+account name (lowercase) but can be overridden via the `PINKFISH_ENVIRONMENT_NAME`
+repository variable for cases where the SSM path must match existing parameter
+paths (e.g., `pinkfish-sandbox`).
+
 ## Deployment modes
 
 | Mode | Purpose | Creates | Skips |
@@ -114,9 +130,13 @@ Set via `deployment_mode` variable or workflow input.
 
 ## GitHub Environment variables
 
+These are **repository-level** variables (not per-environment), since Pinkfish
+deploys per-account:
+
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `PINKFISH_ENABLED` | Yes | `true` to include in drift detection |
+| `PINKFISH_ENVIRONMENT_NAME` | Optional | SSM path namespace override (defaults to account_lower) |
 | `PINKFISH_ROUTE53_HOSTED_ZONE_ID` | Full | Route53 zone containing service DNS |
 | `PINKFISH_PINKCONNECT_DOMAIN` | Full | PinkConnect public hostname |
 | `PINKFISH_PINKCONNECT_ORIGIN_DOMAIN` | CloudFront | ALB origin hostname (distinct from CDN hostname) |

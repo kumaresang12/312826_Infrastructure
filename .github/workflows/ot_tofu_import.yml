@@ -152,9 +152,13 @@ jobs:
 
           if [ "${{ inputs.module }}" == "pinkfish" ]; then
             ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}"
+            ACCOUNT_LOWER="$(echo "${{ steps.aws-vars.outputs.account_name_upper }}" | tr '[:upper:]' '[:lower:]')"
+            SSM_ENV_NAME="${{ vars.PINKFISH_ENVIRONMENT_NAME || '' }}"
+            [ -z "$SSM_ENV_NAME" ] && SSM_ENV_NAME="$ACCOUNT_LOWER"
             VAR_ARGS+=(
               -var="deployment_mode=full"
               -var="expected_aws_account_id=${ACCOUNT_ID}"
+              -var="environment_name=${SSM_ENV_NAME}"
               -var="route53_zone_id=${{ vars.PINKFISH_ROUTE53_HOSTED_ZONE_ID }}"
               -var="pinkconnect_hostname=${{ vars.PINKFISH_PINKCONNECT_DOMAIN }}"
               -var="pinkconnect_origin_hostname=${{ vars.PINKFISH_PINKCONNECT_ORIGIN_DOMAIN }}"

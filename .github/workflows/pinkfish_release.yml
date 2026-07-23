@@ -1,20 +1,25 @@
 # =============================================================================
-# Pinkfish release selector and deployment
+# Pinkfish release selector and deployment (per-account model)
 # =============================================================================
 # Images must already exist in ECR. Vendor tarballs are received, verified,
 # loaded, tagged, and pushed manually outside GitHub and this repository.
 # =============================================================================
 
 name: Pinkfish Release
-run-name: "Pinkfish Release [${{ inputs.environment }} / ${{ inputs.bundle_version }}]"
+run-name: "Pinkfish Release [${{ inputs.account }} / ${{ inputs.bundle_version }}]"
 
 on:
   workflow_dispatch:
     inputs:
-      environment:
-        description: Target GitHub Environment
+      account:
+        description: 'AWS Account'
         required: true
-        type: string
+        type: choice
+        options:
+          - SANDBOX
+          - ENGINEERING
+          - STAGING
+          - PRODUCTION
       bundle_version:
         description: Pinkfish bundle version
         required: true
@@ -56,13 +61,14 @@ jobs:
   validate-images:
     name: Validate existing ECR images
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
     permissions:
       id-token: write
       contents: read
     outputs:
-      account_name_upper: ${{ steps.account-name.outputs.value }}
-      account_id: ${{ steps.account.outputs.value }}
+      account_name_upper: ${{ steps.derive.outputs.account_name_upper }}
+      account_name_lower: ${{ steps.derive.outputs.account_name_lower }}
+      account_id: ${{ steps.derive.outputs.account_id }}
+      aws_region: ${{ steps.derive.outputs.aws_region }}
       pinkconnect_uri: ${{ steps.images.outputs.pinkconnect_uri }}
       pinkconnect_digest: ${{ steps.images.outputs.pinkconnect_digest }}
       mcpfarm_uri: ${{ steps.images.outputs.mcpfarm_uri }}
@@ -96,43 +102,41 @@ jobs:
             fi
           done
 
-      - name: Resolve account name
-        id: account-name
-        shell: bash
-        run: |
-          set -euo pipefail
-          VALUE="$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')"
-          if [ -z "$VALUE" ]; then
-            echo "::error::AWS_ACCOUNT_NAME is not configured"
-            exit 1
-          fi
-          echo "value=$VALUE" >> "$GITHUB_OUTPUT"
-
-      - name: Resolve account ID
-        id: account
+      - name: Derive account configuration
+        id: derive
         shell: bash
         env:
-          VALUE: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.account-name.outputs.value)] }}
+          ACCOUNT_INPUT: ${{ inputs.account }}
         run: |
           set -euo pipefail
-          if [ -z "$VALUE" ]; then
-            echo "::error::AWS_${{ steps.account-name.outputs.value }}_ACCOUNT_ID is not configured"
+          ACCOUNT_UPPER="$(echo "$ACCOUNT_INPUT" | tr '[:lower:]' '[:upper:]')"
+          ACCOUNT_LOWER="$(echo "$ACCOUNT_INPUT" | tr '[:upper:]' '[:lower:]')"
+
+          ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', env.ACCOUNT_INPUT)] }}"
+          if [ -z "$ACCOUNT_ID" ]; then
+            echo "::error::AWS_${ACCOUNT_UPPER}_ACCOUNT_ID is not configured"
             exit 1
           fi
-          echo "value=$VALUE" >> "$GITHUB_OUTPUT"
+
+          # Default region for Pinkfish
+          REGION="us-east-1"
+
+          echo "account_name_upper=$ACCOUNT_UPPER" >> "$GITHUB_OUTPUT"
+          echo "account_name_lower=$ACCOUNT_LOWER" >> "$GITHUB_OUTPUT"
+          echo "account_id=$ACCOUNT_ID" >> "$GITHUB_OUTPUT"
+          echo "aws_region=$REGION" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS credentials
         uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
-          aws-account-id: ${{ steps.account.outputs.value }}
-          aws-region: ${{ vars.AWS_REGION }}
-          environment: ${{ inputs.environment }}
+          aws-account-id: ${{ steps.derive.outputs.account_id }}
+          aws-region: ${{ steps.derive.outputs.aws_region }}
+          role-name: github-actions-deploy
 
-      - name: Verify account and region
+      - name: Verify account
         shell: bash
         env:
-          EXPECTED_ACCOUNT_ID: ${{ steps.account.outputs.value }}
-          AWS_REGION: ${{ vars.AWS_REGION }}
+          EXPECTED_ACCOUNT_ID: ${{ steps.derive.outputs.account_id }}
         run: |
           set -euo pipefail
           ACTUAL_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
@@ -145,7 +149,7 @@ jobs:
         id: images
         shell: bash
         env:
-          AWS_REGION: ${{ vars.AWS_REGION }}
+          AWS_REGION: ${{ steps.derive.outputs.aws_region }}
           PINKCONNECT_REPOSITORY: ${{ inputs.pinkconnect_repository }}
           PINKCONNECT_TAG: ${{ inputs.pinkconnect_image_tag }}
           MCPFARM_REPOSITORY: ${{ inputs.mcpfarm_repository }}
@@ -183,7 +187,7 @@ jobs:
       - name: Enforce ECR scan gate
         shell: bash
         env:
-          AWS_REGION: ${{ vars.AWS_REGION }}
+          AWS_REGION: ${{ steps.derive.outputs.aws_region }}
           MAXIMUM_HIGH_FINDINGS: ${{ inputs.maximum_high_findings }}
           PINKCONNECT_REPOSITORY: ${{ inputs.pinkconnect_repository }}
           PINKCONNECT_TAG: ${{ inputs.pinkconnect_image_tag }}
@@ -247,7 +251,8 @@ jobs:
     name: Publish validated release selectors
     runs-on: ubuntu-latest
     needs: validate-images
-    environment: ${{ inputs.environment }}
+    environment:
+      name: pinkfish-${{ needs.validate-images.outputs.account_name_lower }}
     permissions:
       id-token: write
       contents: read
@@ -256,14 +261,14 @@ jobs:
         uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
           aws-account-id: ${{ needs.validate-images.outputs.account_id }}
-          aws-region: ${{ vars.AWS_REGION }}
-          environment: ${{ inputs.environment }}
+          aws-region: ${{ needs.validate-images.outputs.aws_region }}
+          role-name: github-actions-deploy
 
       - name: Publish release selectors
         shell: bash
         env:
-          AWS_REGION: ${{ vars.AWS_REGION }}
-          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          AWS_REGION: ${{ needs.validate-images.outputs.aws_region }}
+          ACCOUNT_LOWER: ${{ needs.validate-images.outputs.account_name_lower }}
           BUNDLE_VERSION: ${{ inputs.bundle_version }}
           PINKCONNECT_URI: ${{ needs.validate-images.outputs.pinkconnect_uri }}
           PINKCONNECT_DIGEST: ${{ needs.validate-images.outputs.pinkconnect_digest }}
@@ -271,7 +276,8 @@ jobs:
           MCPFARM_DIGEST: ${{ needs.validate-images.outputs.mcpfarm_digest }}
         run: |
           set -euo pipefail
-          PREFIX="/${ENVIRONMENT_NAME}/riai/pinkfish/releases"
+          SSM_ENV_NAME="${{ vars.PINKFISH_ENVIRONMENT_NAME || env.ACCOUNT_LOWER }}"
+          PREFIX="/${SSM_ENV_NAME}/riai/pinkfish/releases"
           SELECTORS=(
             bundle_version
             pinkconnect_image_uri
@@ -354,7 +360,7 @@ jobs:
     needs: [validate-images, publish-release]
     uses: ./.github/workflows/ot_pinkfish_aws_deployment.yml
     with:
-      environment: ${{ inputs.environment }}
+      account: ${{ inputs.account }}
       deployment_mode: full
       stage: apply
     secrets: inherit
