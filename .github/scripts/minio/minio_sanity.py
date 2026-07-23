@@ -651,6 +651,13 @@ def check_s3_object_lifecycle(
     function_name: Final[str] = f"{component_name_friendly} [S3 Object Lifecycle Check]"
     request_started_at: float = perf_counter()
 
+    run_logger.info(
+        "===> [%s] Running %s S3 object lifecycle check (PUT/GET/DELETE) at %s <===",
+        test_case,
+        component_name_friendly,
+        minio_endpoint,
+    )
+
     has_credentials: bool = bool(
         minio_root_user and minio_root_user.strip() and
         minio_root_password and minio_root_password.strip()
@@ -692,14 +699,12 @@ def check_s3_object_lifecycle(
         return
 
     run_logger.debug(
-        "[%s] Target bucket resolved: bucket='%s', source='%s'",
-        test_case,
+        "Target bucket resolved: bucket='%s', source='%s'",
         bucket_name,
         bucket_source,
     )
-    run_logger.info(
-        "===> [%s] Using MinIO bucket '%s' (source: %s) for object lifecycle test <===",
-        test_case,
+    run_logger.debug(
+        "Using MinIO bucket '%s' (source: %s) for object lifecycle test",
         bucket_name,
         bucket_source,
     )
@@ -719,16 +724,9 @@ def check_s3_object_lifecycle(
     object_path = f"/{bucket_name}/{quote(object_key, safe='/-_.~')}"
     object_url = f"{minio_endpoint}{object_path}"
 
-    run_logger.info(
-        "===> [%s] Running %s object lifecycle in bucket '%s' (%s) <===",
-        test_case,
-        component_name_friendly,
-        bucket_name,
-        bucket_source,
-    )
-    run_logger.debug("[%s] Prepared object key: %s", test_case, object_key)
-    run_logger.debug("[%s] Prepared payload bytes: %d", test_case, len(payload_bytes))
-    run_logger.debug("[%s] Expected payload sha256: %s", test_case, expected_sha256)
+    run_logger.debug("Prepared object key: %s", object_key)
+    run_logger.debug("Prepared payload bytes: %d", len(payload_bytes))
+    run_logger.debug("Expected payload sha256: %s", expected_sha256)
 
     put_succeeded = False
     try:
@@ -749,7 +747,7 @@ def check_s3_object_lifecycle(
         with urlopen(put_request, timeout=timeout_seconds) as put_response:
             if not 200 <= put_response.status < 300:
                 raise ValueError(f"PUT returned HTTP {put_response.status}")
-            run_logger.debug("[%s] PUT succeeded for key '%s' with HTTP %d", test_case, object_key, put_response.status)
+            run_logger.debug("PUT succeeded for key '%s' with HTTP %d", object_key, put_response.status)
         put_succeeded = True
 
         # GET object and verify checksum
@@ -769,21 +767,20 @@ def check_s3_object_lifecycle(
                 raise ValueError(f"GET returned HTTP {get_response.status}")
             response_bytes = get_response.read()
             run_logger.debug(
-                "[%s] GET succeeded for key '%s' with HTTP %d (bytes=%d)",
-                test_case,
+                "GET succeeded for key '%s' with HTTP %d (bytes=%d)",
                 object_key,
                 get_response.status,
                 len(response_bytes),
             )
 
         actual_sha256 = hashlib.sha256(response_bytes).hexdigest()
-        run_logger.debug("[%s] Actual payload sha256: %s", test_case, actual_sha256)
+        run_logger.debug("Actual payload sha256: %s", actual_sha256)
         if actual_sha256 != expected_sha256:
             raise ValueError(
                 "Object checksum mismatch after GET "
                 f"(expected={expected_sha256}, actual={actual_sha256})"
             )
-        run_logger.debug("[%s] Content verification passed for key '%s'", test_case, object_key)
+        run_logger.debug("Content verification passed for key '%s'", object_key)
 
         # DELETE object
         delete_request = Request(object_url, method="DELETE")
@@ -800,9 +797,14 @@ def check_s3_object_lifecycle(
         with urlopen(delete_request, timeout=timeout_seconds) as delete_response:
             if not 200 <= delete_response.status < 300:
                 raise ValueError(f"DELETE returned HTTP {delete_response.status}")
-            run_logger.debug("[%s] DELETE succeeded for key '%s' with HTTP %d", test_case, object_key, delete_response.status)
+            run_logger.debug("DELETE succeeded for key '%s' with HTTP %d", object_key, delete_response.status)
 
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_logger.debug(
+            "--> %s S3 object lifecycle check passed (Response time: %d ms)!",
+            component_name_friendly,
+            response_time_ms,
+        )
         run_results.add_passed(
             function_name,
             (
@@ -837,7 +839,7 @@ def check_s3_object_lifecycle(
                 for header_name, header_value in cleanup_headers.items():
                     cleanup_request.add_header(header_name, header_value)
                 with urlopen(cleanup_request, timeout=timeout_seconds):
-                    run_logger.debug("[%s] Final cleanup DELETE attempted for key '%s'", test_case, object_key)
+                    run_logger.debug("Final cleanup DELETE attempted for key '%s'", object_key)
             except (HTTPError, URLError, OSError, ValueError) as cleanup_error:
                 run_logger.warning(
                     "Cleanup warning for MinIO object '%s' in bucket '%s': %s",
@@ -877,19 +879,14 @@ def check_s3_api(
     has_credentials: bool = bool(minio_root_user and minio_root_user.strip()
                                  and minio_root_password and minio_root_password.strip())
 
-    if has_credentials:
-        run_logger.info(
-            "===> Verifying %s S3 API at %s (authenticated as '%s') <===",
-            component_name_friendly,
-            s3_url,
-            minio_root_user,
-        )
-    else:
-        run_logger.info(
-            "===> Verifying %s S3 API at %s (unauthenticated — credentials not provided) <===",
-            component_name_friendly,
-            s3_url,
-        )
+    auth_mode = "authenticated" if has_credentials else "unauthenticated"
+    run_logger.info(
+        "===> [%s] Running %s S3 API check at %s (%s) <===",
+        test_case,
+        component_name_friendly,
+        s3_url,
+        auth_mode,
+    )
     request_started_at: float = perf_counter()
 
     try:
