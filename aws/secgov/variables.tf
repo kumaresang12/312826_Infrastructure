@@ -239,7 +239,7 @@ variable "kafka_cluster_name" {
 }
 
 variable "kafka_topic_partitions" {
-  description = "Partition count per SecGov topic"
+  description = "Partition count per SecGov, OpenTelemetry, and OPA workspace topic"
   type = object({
     audit_events               = number
     decision_audit_events      = number
