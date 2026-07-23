@@ -165,7 +165,7 @@ tools_databases = {
 # Database definition for talent acquisition
 
 talent_acquisition_databases = {
-  tools = {
+  talent_acquisition = {
     database_name = "talentacquisition"
     db_user       = "talentacquisition_user"
     db_schema     = "talentacquisition"
