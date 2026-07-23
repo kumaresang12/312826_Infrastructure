@@ -505,8 +505,11 @@ data "aws_iam_policy_document" "ecr_access" {
       "ecr:TagResource",
       "ecr:ListTagsForResource",
       "ecr:DeleteRepository",
-      "ecr:SetRepositoryPolicy",
+      "ecr:GetLifecyclePolicy",
+      "ecr:PutLifecyclePolicy",
+      "ecr:DeleteLifecyclePolicy",
       "ecr:GetRepositoryPolicy",
+      "ecr:SetRepositoryPolicy",
       "ecr:DeleteRepositoryPolicy"
     ]
     resources = ["*"]
