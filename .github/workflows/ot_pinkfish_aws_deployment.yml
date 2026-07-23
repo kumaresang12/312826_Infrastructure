@@ -108,12 +108,12 @@ jobs:
     outputs:
       account_name_upper: ${{ steps.derive.outputs.account_name_upper }}
       account_name_lower: ${{ steps.derive.outputs.account_name_lower }}
-      account_id: ${{ steps.derive.outputs.account_id }}
+      account_id: ${{ steps.resolve-vars.outputs.account_id }}
       aws_region: ${{ steps.derive.outputs.aws_region }}
-      backend_bucket: ${{ steps.derive.outputs.backend_bucket }}
-      backend_region: ${{ steps.derive.outputs.backend_region }}
+      backend_bucket: ${{ steps.resolve-vars.outputs.backend_bucket }}
+      backend_region: ${{ steps.resolve-vars.outputs.backend_region }}
       environment_type: ${{ steps.derive.outputs.environment_type }}
-      alb_certificate_arn: ${{ steps.derive.outputs.alb_certificate_arn }}
+      alb_certificate_arn: ${{ steps.resolve-vars.outputs.alb_certificate_arn }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -128,26 +128,8 @@ jobs:
           ACCOUNT_UPPER="$(echo "$ACCOUNT_INPUT" | tr '[:lower:]' '[:upper:]')"
           ACCOUNT_LOWER="$(echo "$ACCOUNT_INPUT" | tr '[:upper:]' '[:lower:]')"
 
-          # Resolve account ID from repository variables (standard pattern)
-          ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', env.ACCOUNT_INPUT)] }}"
-          if [ -z "$ACCOUNT_ID" ]; then
-            echo "::error::AWS_${ACCOUNT_UPPER}_ACCOUNT_ID is not configured as a repository variable"
-            exit 1
-          fi
-
-          # Resolve backend bucket (standard pattern)
-          BACKEND_BUCKET="${{ vars[format('OT_BACKEND_BUCKET_{0}', env.ACCOUNT_INPUT)] }}"
-          if [ -z "$BACKEND_BUCKET" ]; then
-            echo "::error::OT_BACKEND_BUCKET_${ACCOUNT_UPPER} is not configured"
-            exit 1
-          fi
-
-          # Resolve backend region (standard pattern with fallback)
-          BACKEND_REGION="${{ vars[format('OT_BACKEND_REGION_{0}', env.ACCOUNT_INPUT)] }}"
-          [ -z "$BACKEND_REGION" ] && BACKEND_REGION="us-east-1"
-
-          # Resolve ALB certificate ARN (standard pattern: repo-level AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN)
-          ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', env.ACCOUNT_INPUT)] }}"
+          # Write the normalized uppercase name for vars[] lookups in subsequent steps
+          echo "account_upper=$ACCOUNT_UPPER" >> "$GITHUB_OUTPUT"
 
           # Map account to environment type and region
           case "$ACCOUNT_LOWER" in
@@ -160,11 +142,45 @@ jobs:
 
           echo "account_name_upper=$ACCOUNT_UPPER" >> "$GITHUB_OUTPUT"
           echo "account_name_lower=$ACCOUNT_LOWER" >> "$GITHUB_OUTPUT"
-          echo "account_id=$ACCOUNT_ID" >> "$GITHUB_OUTPUT"
           echo "aws_region=$REGION" >> "$GITHUB_OUTPUT"
+          echo "environment_type=$ENV_TYPE" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve repository variables
+        id: resolve-vars
+        shell: bash
+        env:
+          ACCOUNT_UPPER: ${{ steps.derive.outputs.account_upper }}
+        run: |
+          set -euo pipefail
+
+          # Resolve account ID
+          ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.derive.outputs.account_upper)] }}"
+          if [ -z "$ACCOUNT_ID" ]; then
+            echo "::error::AWS_${ACCOUNT_UPPER}_ACCOUNT_ID is not configured as a repository variable"
+            exit 1
+          fi
+
+          # Resolve backend bucket
+          BACKEND_BUCKET="${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.derive.outputs.account_upper)] }}"
+          if [ -z "$BACKEND_BUCKET" ]; then
+            echo "::error::OT_BACKEND_BUCKET_${ACCOUNT_UPPER} is not configured"
+            exit 1
+          fi
+
+          # Resolve backend region (with fallback)
+          BACKEND_REGION="${{ vars[format('OT_BACKEND_REGION_{0}', steps.derive.outputs.account_upper)] }}"
+          [ -z "$BACKEND_REGION" ] && BACKEND_REGION="us-east-1"
+
+          # Resolve ALB certificate ARN (required for HTTPS listeners)
+          ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.derive.outputs.account_upper)] }}"
+          if [ -z "$ALB_CERT_ARN" ]; then
+            echo "::error::AWS_${ACCOUNT_UPPER}_ALB_CERTIFICATE_ARN is not configured — required for HTTPS listeners"
+            exit 1
+          fi
+
+          echo "account_id=$ACCOUNT_ID" >> "$GITHUB_OUTPUT"
           echo "backend_bucket=$BACKEND_BUCKET" >> "$GITHUB_OUTPUT"
           echo "backend_region=$BACKEND_REGION" >> "$GITHUB_OUTPUT"
-          echo "environment_type=$ENV_TYPE" >> "$GITHUB_OUTPUT"
           echo "alb_certificate_arn=$ALB_CERT_ARN" >> "$GITHUB_OUTPUT"
 
       - name: Validate deployment request
@@ -189,14 +205,14 @@ jobs:
       - name: Configure AWS credentials
         uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
         with:
-          aws-account-id: ${{ steps.derive.outputs.account_id }}
+          aws-account-id: ${{ steps.resolve-vars.outputs.account_id }}
           aws-region: ${{ steps.derive.outputs.aws_region }}
           role-name: github-actions-deploy
 
       - name: Verify AWS caller
         shell: bash
         env:
-          EXPECTED_ACCOUNT_ID: ${{ steps.derive.outputs.account_id }}
+          EXPECTED_ACCOUNT_ID: ${{ steps.resolve-vars.outputs.account_id }}
         run: |
           set -euo pipefail
           ACTUAL_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
@@ -254,7 +270,7 @@ jobs:
           ADDITIONAL_VARS=""
           ADDITIONAL_VARS="${ADDITIONAL_VARS}deployment_mode=${DEPLOYMENT_MODE}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}expected_aws_account_id=${ACCOUNT_ID}"$'\n'
-          [ -n "$ALB_CERT_ARN" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}regional_certificate_arn=${ALB_CERT_ARN}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}regional_certificate_arn=${ALB_CERT_ARN}"$'\n'
 
           echo "ADDITIONAL_VARS<<EOF" >> "$GITHUB_ENV"
           echo "$ADDITIONAL_VARS" >> "$GITHUB_ENV"
@@ -316,7 +332,7 @@ jobs:
           ADDITIONAL_VARS=""
           ADDITIONAL_VARS="${ADDITIONAL_VARS}deployment_mode=${DEPLOYMENT_MODE}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}expected_aws_account_id=${ACCOUNT_ID}"$'\n'
-          [ -n "$ALB_CERT_ARN" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}regional_certificate_arn=${ALB_CERT_ARN}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}regional_certificate_arn=${ALB_CERT_ARN}"$'\n'
 
           echo "ADDITIONAL_VARS<<EOF" >> "$GITHUB_ENV"
           echo "$ADDITIONAL_VARS" >> "$GITHUB_ENV"
@@ -417,7 +433,7 @@ jobs:
           ADDITIONAL_VARS=""
           ADDITIONAL_VARS="${ADDITIONAL_VARS}deployment_mode=${DEPLOYMENT_MODE}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}expected_aws_account_id=${ACCOUNT_ID}"$'\n'
-          [ -n "$ALB_CERT_ARN" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}regional_certificate_arn=${ALB_CERT_ARN}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}regional_certificate_arn=${ALB_CERT_ARN}"$'\n'
 
           echo "ADDITIONAL_VARS<<EOF" >> "$GITHUB_ENV"
           echo "$ADDITIONAL_VARS" >> "$GITHUB_ENV"

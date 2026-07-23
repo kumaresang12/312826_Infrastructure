@@ -153,14 +153,19 @@ jobs:
             ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}"
             ACCOUNT_LOWER="$(echo "${{ steps.aws-vars.outputs.account_name_upper }}" | tr '[:upper:]' '[:lower:]')"
 
-            # ALB certificate: repo-level AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN (same as foundation)
+            # ALB certificate: repo-level AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN (required for HTTPS listeners)
             ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+            if [ -z "$ALB_CERT_ARN" ]; then
+              echo "::error::AWS_${{ steps.aws-vars.outputs.account_name_upper }}_ALB_CERTIFICATE_ARN is not configured"
+              exit 1
+            fi
 
             VAR_ARGS+=(
               -var="deployment_mode=full"
               -var="expected_aws_account_id=${ACCOUNT_ID}"
+              -var="environment_name=${ACCOUNT_LOWER}"
+              -var="regional_certificate_arn=${ALB_CERT_ARN}"
             )
-            [ -n "$ALB_CERT_ARN" ] && VAR_ARGS+=(-var="regional_certificate_arn=${ALB_CERT_ARN}")
           fi
 
           # Products-specific variables

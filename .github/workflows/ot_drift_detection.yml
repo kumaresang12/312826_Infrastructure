@@ -1015,7 +1015,8 @@ jobs:
             echo 'PINKFISH_VARS<<EOF'
             echo "deployment_mode=full"
             echo "expected_aws_account_id=${ACCOUNT_ID}"
-            [ -n "$ALB_CERT_ARN" ] && echo "regional_certificate_arn=${ALB_CERT_ARN}"
+            echo "environment_name=${ACCOUNT_LOWER}"
+            echo "regional_certificate_arn=${ALB_CERT_ARN}"
             echo EOF
           } >> "$GITHUB_ENV"
 
