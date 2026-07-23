@@ -45,8 +45,8 @@ locals {
   # Marketplace external URL
   marketplace_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.marketplace_path}" : ""
 
-  # Marketplace CDN custom domain name
-  marketplace_cdn_domain_name = var.domain_name != "" ? "${var.environment_name}-marketplace-cdn.${var.domain_name}" : ""
+  # Marketplace CDN custom domain name — passed pre-built from parent products module.
+  marketplace_cdn_domain_name = var.marketplace_cdn_custom_domain
 
   # Marketplace Keycloak role/group names
   marketplace_admin_role        = "${var.keycloak_name_prefix}-marketplace-${var.keycloak_name_env_code}-admin"
@@ -88,7 +88,6 @@ resource "keycloak_group_roles" "marketplace_admin" {
     keycloak_role.marketplace_admin.id,
     keycloak_role.marketplace_admin_client.id,
     keycloak_role.marketplace_backend_admin.id,
-    data.keycloak_role.marketplace_opa_manager.id,
     var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
   ])
 }
@@ -326,21 +325,6 @@ resource "keycloak_group_roles" "marketplace_user_new" {
 }
 
 # =============================================================================
-# Data Sources - SecGov OPA Manager Role
-# =============================================================================
-
-data "keycloak_openid_client" "secgov_backend_core" {
-  realm_id  = var.keycloak_realm_name
-  client_id = "sec-gov-control-plane-backend-core"
-}
-
-data "keycloak_role" "marketplace_opa_manager" {
-  realm_id  = var.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core.id
-  name      = "marketplace-opa-manager"
-}
-
-# =============================================================================
 # Keycloak OIDC Public Client for Marketplace
 # =============================================================================
 
@@ -566,7 +550,12 @@ resource "keycloak_role" "marketplace_backend_viewer" {
   description = "Viewer role for Marketplace Backend application"
 }
 
-
+resource "keycloak_role" "marketplace_opa_manager" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.marketplace_backend.id
+  name        = "marketplace-opa-manager"
+  description = "OPA Manager role for Marketplace Backend application"
+}
 
 # =============================================================================
 # Role Mappers - Add Marketplace Backend roles to Marketplace Web client scope

@@ -161,3 +161,14 @@ tools_databases = {
     db_password   = ""
   }
 }
+
+# Database definition for talent acquisition
+
+talent_acquisition_databases = {
+  talent_acquisition = {
+    database_name = "talentacquisition"
+    db_user       = "talentacquisition_user"
+    db_schema     = "talentacquisition"
+    db_password   = ""
+  }
+}

@@ -16,17 +16,6 @@ data "keycloak_role" "authorized_idp" {
   name     = local.authorized_idp_role_name
 }
 
-data "keycloak_openid_client" "secgov_backend_core" {
-  realm_id  = var.keycloak_realm_name
-  client_id = "sec-gov-control-plane-backend-core"
-}
-
-data "keycloak_role" "control_tower_opa_manager" {
-  realm_id  = var.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core.id
-  name      = "control-tower-opa-manager"
-}
-
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
 
@@ -72,7 +61,6 @@ resource "keycloak_group_roles" "control_tower_admin" {
     keycloak_role.control_tower_admin.id,
     keycloak_role.control_tower_manager.id,
     keycloak_role.control_tower_backend_manager.id,
-    data.keycloak_role.control_tower_opa_manager.id,
     var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
   ])
 }
@@ -349,7 +337,12 @@ resource "keycloak_role" "control_tower_backend_viewer" {
   description = "Viewer role for Control Tower Backend application"
 }
 
-
+resource "keycloak_role" "control_tower_opa_manager" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.control_tower_backend.id
+  name        = "control-tower-opa-manager"
+  description = "OPA Manager role for Control Tower Backend application"
+}
 
 # =============================================================================
 # Role Mappers - Add Control Tower Backend roles to Control Tower Web client scope

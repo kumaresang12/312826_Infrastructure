@@ -153,20 +153,20 @@ jobs:
 
             if [ -n "$PRODUCTS_INSTALLED" ]; then
               IFS=',' read -ra PRODUCTS <<< "$PRODUCTS_INSTALLED"
-              for p in marketplace canvas canvas_ide control_tower enterprise_memory integration_hub tools connectors ump construct; do
+              for p in marketplace canvas canvas_ide control_tower enterprise_memory integration_hub tools connectors ump construct talent_acquisition; do
                 VAR_ARGS+=(-var="enable_${p}=false")
               done
               for product in "${PRODUCTS[@]}"; do
                 product=$(echo "$product" | xargs | tr '[:upper:]' '[:lower:]')
                 case "$product" in
-                  marketplace|canvas|canvas_ide|control_tower|tools|connectors|ump|construct)
+                  marketplace|canvas|canvas_ide|control_tower|tools|connectors|ump|construct|talent_acquisition)
                     VAR_ARGS+=(-var="enable_${product}=true") ;;
                   ent_memory|enterprise_memory)
                     VAR_ARGS+=(-var="enable_enterprise_memory=true") ;;
                   integration_hub)
                     VAR_ARGS+=(-var="enable_integration_hub=true") ;;
                   full_platform)
-                    for p in marketplace canvas canvas_ide control_tower enterprise_memory integration_hub tools connectors ump construct; do
+                    for p in marketplace canvas canvas_ide control_tower enterprise_memory integration_hub tools connectors ump construct talent_acquisition; do
                       VAR_ARGS+=(-var="enable_${p}=true")
                     done ;;
                 esac
