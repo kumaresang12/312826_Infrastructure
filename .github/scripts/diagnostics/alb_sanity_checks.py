@@ -1946,17 +1946,58 @@ def run_litellm_internal_alb_tests(
     root_url = f"http://{alb_dns}/"
     status_root, _headers_root, _body_root, err_root = _http_get_plain(root_url, LITELLM_INTERNAL_ALB_TIMEOUT_SECONDS)
     if err_root:
-        run_results.add_failed(check_connectivity, f"GET {root_url} failed: {err_root}", test_case=None)
-        return
+        tcp_probe_details: list[str] = []
+        for ip in ips:
+            try:
+                with socket.create_connection((ip, 80), timeout=min(3, LITELLM_INTERNAL_ALB_TIMEOUT_SECONDS)):
+                    tcp_probe_details.append(f"{ip}:80 reachable")
+            except (socket.timeout, OSError) as tcp_error:
+                tcp_probe_details.append(f"{ip}:80 unreachable ({tcp_error})")
 
-    if status_root == 0:
+        run_results.add_failed(
+            check_connectivity,
+            (
+                f"GET {root_url} failed: {err_root}; "
+                f"timeout={LITELLM_INTERNAL_ALB_TIMEOUT_SECONDS}s; "
+                f"TCP probes: {'; '.join(tcp_probe_details)}"
+            ),
+            test_case=None,
+        )
+
+    elif status_root == 0:
         run_results.add_failed(check_connectivity, f"GET {root_url} returned no HTTP status", test_case=None)
     elif status_root >= 500:
         run_results.add_warned(check_connectivity, f"GET {root_url} -> HTTP {status_root} (ALB reachable, backend may be degraded)", test_case=None)
     else:
         run_results.add_passed(check_connectivity, f"GET {root_url} -> HTTP {status_root}", test_case=None)
 
-    check_additional = "Other Internal ALB [L5: Additional environment ALBs beyond expected set]"
+    check_litellm = f"{tc} [L5: LiteLLM health endpoint over internal ALB]"
+    health_path = LITELLM_INTERNAL_ALB_HEALTH_PATH
+    if not health_path.startswith("/"):
+        health_path = f"/{health_path}"
+    health_url = f"http://{alb_dns}{health_path}"
+
+    status_health, _headers_health, body_health, err_health = _http_get_plain(
+        health_url,
+        LITELLM_INTERNAL_ALB_TIMEOUT_SECONDS,
+    )
+    if err_health:
+        run_results.add_failed(check_litellm, f"GET {health_url} failed: {err_health}", test_case=None)
+        return
+
+    body_preview = body_health.decode("utf-8", errors="replace").strip().replace("\n", " ")[:200]
+    if status_health == 200:
+        detail = f"GET {health_url} -> HTTP 200"
+        if body_preview:
+            detail += f"; response preview: {body_preview}"
+        run_results.add_passed(check_litellm, detail, test_case=None)
+    else:
+        detail = f"GET {health_url} -> HTTP {status_health} (expected 200)"
+        if body_preview:
+            detail += f"; response preview: {body_preview}"
+        run_results.add_failed(check_litellm, detail, test_case=None)
+
+    check_additional = "Other Internal ALB [L6: Additional environment ALBs beyond expected set]"
     env_local_albs = _environment_albs_by_cluster_tag(
         env=env,
         elb=elb,
@@ -1986,32 +2027,6 @@ def run_litellm_internal_alb_tests(
             "No additional environment ALBs found beyond expected set.",
             test_case=None,
         )
-
-    check_litellm = f"{tc} [L6: LiteLLM health endpoint over internal ALB]"
-    health_path = LITELLM_INTERNAL_ALB_HEALTH_PATH
-    if not health_path.startswith("/"):
-        health_path = f"/{health_path}"
-    health_url = f"http://{alb_dns}{health_path}"
-
-    status_health, _headers_health, body_health, err_health = _http_get_plain(
-        health_url,
-        LITELLM_INTERNAL_ALB_TIMEOUT_SECONDS,
-    )
-    if err_health:
-        run_results.add_failed(check_litellm, f"GET {health_url} failed: {err_health}", test_case=None)
-        return
-
-    body_preview = body_health.decode("utf-8", errors="replace").strip().replace("\n", " ")[:200]
-    if status_health == 200:
-        detail = f"GET {health_url} -> HTTP 200"
-        if body_preview:
-            detail += f"; response preview: {body_preview}"
-        run_results.add_passed(check_litellm, detail, test_case=None)
-    else:
-        detail = f"GET {health_url} -> HTTP {status_health} (expected 200)"
-        if body_preview:
-            detail += f"; response preview: {body_preview}"
-        run_results.add_failed(check_litellm, detail, test_case=None)
 
 
 # ---------------------------------------------------------------------------
