@@ -80,6 +80,7 @@ resource "keycloak_group_roles" "ump_admin" {
     keycloak_role.ump_admin.id,
     keycloak_role.ump_manager.id,
     keycloak_role.ump_backend_manager.id,
+    data.keycloak_role.ump_opa_manager.id,
     var.canvas_web_manager_role_id,
     var.canvas_backend_manager_role_id,
     var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
@@ -174,12 +175,10 @@ resource "keycloak_group_roles" "ump_admin_new" {
   count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_admin_new[0].id
-  role_ids = compact([
+  role_ids = [
     keycloak_role.ump_manager.id,
     keycloak_role.ump_backend_manager.id,
-    var.canvas_web_manager_role_id,
-    var.canvas_backend_manager_role_id,
-  ])
+  ]
 }
 
 resource "keycloak_group" "ump_executor_new" {
@@ -192,16 +191,27 @@ resource "keycloak_group_roles" "ump_executor_new" {
   count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_executor_new[0].id
-  role_ids = compact([
+  role_ids = [
     keycloak_role.ump_viewer.id,
     keycloak_role.ump_backend_viewer.id,
-    var.canvas_web_viewer_role_id,
-    var.canvas_backend_viewer_role_id,
-  ])
+  ]
 }
 
+# =============================================================================# Data Sources - SecGov OPA Manager Role
 # =============================================================================
-# Keycloak OIDC Public Client for UMP
+
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "ump_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "ump-opa-manager"
+}
+
+# =============================================================================# Keycloak OIDC Public Client for UMP
 # =============================================================================
 
 resource "keycloak_openid_client" "ump" {
@@ -367,12 +377,7 @@ resource "keycloak_role" "ump_backend_viewer" {
   description = "Viewer role for UMP Backend application"
 }
 
-resource "keycloak_role" "ump_opa_manager" {
-  realm_id    = var.keycloak_realm_name
-  client_id   = keycloak_openid_client.ump_backend.id
-  name        = "ump-opa-manager"
-  description = "OPA Manager role for UMP Backend application"
-}
+
 
 # =============================================================================
 # Role Mappers - Add UMP Backend roles to UMP Web client scope

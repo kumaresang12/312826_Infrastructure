@@ -103,12 +103,6 @@ variable "enable_ump" {
   default     = false
 }
 
-variable "enable_talent_acquisition" {
-  description = "Enable Talent Acquisition product deployment"
-  type        = bool
-  default     = false
-}
-
 variable "enable_tools" {
   description = "Enable Tools component Keycloak role/group/mappers deployment"
   type        = bool
@@ -388,28 +382,6 @@ variable "ump_path" {
 }
 
 # -----------------------------------------------------------------------------
-# Talent Acquisition Configuration
-# -----------------------------------------------------------------------------
-
-variable "talent_acquisition_path" {
-  description = "URL path for Talent Acquisition (e.g., /riai/talent-acquisition)"
-  type        = string
-  default     = "/riai/talent-acquisition"
-}
-
-variable "talent_acquisition_namespace" {
-  description = "Kubernetes namespace where talent-acquisition pods run"
-  type        = string
-  default     = "talent-acquisition"
-}
-
-variable "talent_acquisition_service_account_name" {
-  description = "Kubernetes service account name for talent-acquisition IRSA"
-  type        = string
-  default     = "sa"
-}
-
-# -----------------------------------------------------------------------------
 # Tools Configuration
 # -----------------------------------------------------------------------------
 
@@ -507,12 +479,6 @@ variable "controlplane_db_namespace" {
   description = "Kubernetes namespace for controlplanedb"
   type        = string
   default     = "controlplane-db"
-}
-
-variable "talent_acquisition_db_namespace" {
-  description = "Kubernetes namespace for talent-acquisition-db"
-  type        = string
-  default     = "talent-acquisition-db"
 }
 
 variable "canvas_databases" {
@@ -653,32 +619,6 @@ variable "integrationhub_databases" {
     ])
     error_message = "integrationhub_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
   }
-}
-
-variable "talent_acquisition_databases" {
-  description = "Talent Acquisition databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
-  type = map(object({
-    database_name = string
-    db_user       = string
-    db_schema     = string
-    db_password   = optional(string, "")
-  }))
-  default = {}
-
-  validation {
-    condition     = alltrue([for db in values(var.talent_acquisition_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
-    error_message = "talent_acquisition_databases db_password values must not contain single quotes."
-  }
-
-  validation {
-    condition = alltrue([
-      for db in values(var.talent_acquisition_databases) :
-      !try(db.url_safe_password, false) ||
-      try(db.db_password, "") == "" ||
-      can(regex("^[A-Za-z0-9_-]+$", db.db_password))
-    ])
-    error_message = "talent_acquisition_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
-  }  
 }
 
 variable "tools_databases" {

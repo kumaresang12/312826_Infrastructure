@@ -11,9 +11,9 @@ Application Load Balancers:
 
 For each ALB the following tests are executed:
 
-    T0.1 Marketplace CDN custom_domain exists and matches expected pattern (main only)
-    T0.2 Marketplace CDN custom_domain resolves in DNS (main only)
-    T1  CNAME matches expected domain source (Main: SSM base_url host; Others: SSM base_domain)
+  T0.1 Marketplace CDN custom_domain exists and matches expected pattern (main only)
+  T0.2 Marketplace CDN custom_domain resolves in DNS (main only)
+  T1  CNAME matches expected domain source (Main: SSM base_url host; Others: SSM base_domain)
   T2  CNAME resolves in DNS (not NXDOMAIN)
   T3  CNAME target matches SSM alb_dns_name
   T4  ALB exists in AWS and scheme is reported
@@ -23,7 +23,7 @@ For each ALB the following tests are executed:
   T8  Certificate SANs cover the CNAME hostname (wildcard depth check)
   T9  Attached certificate ARN matches optional expected ARN
   T10 Certificate validity window is healthy (warn/fail before expiry)
-    T11 End-to-end HTTPS connectivity (TLS 1.2 required; TLS 1.3 optional)
+  T11 End-to-end HTTPS connectivity (TLS 1.2 required; TLS 1.3 optional)
   T12 Route: HTTPS listener rules are retrievable and include one default rule
   T13 Route: Non-default listener rule priorities are unique
   T14 Route: Non-default listener rules include non-empty conditions
@@ -1674,7 +1674,7 @@ def run_alb_tests(
     """Run all tests for a single ALB, recording results into run_results.
 
     Critical path:
-            T0.1/T0.2 validate optional marketplace custom-domain alignment on Main ALB.
+      T0.1/T0.2 validate optional marketplace custom-domain alignment on Main ALB.
       T12-T16 validate listener/rule structure.
       T17 derives route contract matches used as gate input for T18-T21 on Main ALB.
       T18-T21 are per-route and never early-fail globally.
@@ -1773,5 +1773,3 @@ def run_checks() -> None:
 
 if __name__ == "__main__":
     sys.exit(_base.execute(run_checks))
-
-

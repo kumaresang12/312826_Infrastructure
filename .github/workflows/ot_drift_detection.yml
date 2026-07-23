@@ -906,8 +906,6 @@ jobs:
                 tools) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=true"$'\n' ;;
                 connectors) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=true"$'\n' ;;
                 ump) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=true"$'\n' ;;
-                construct) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=true"$'\n' ;;
-                talent_acquisition) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_talent_acquisition=true"$'\n' ;;
                 full_platform)
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=true"$'\n'
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=true"$'\n'
@@ -918,8 +916,6 @@ jobs:
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=true"$'\n'
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=true"$'\n'
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=true"$'\n'
-                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=true"$'\n'
-                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_talent_acquisition=true"$'\n'
                   ;;
               esac
             done

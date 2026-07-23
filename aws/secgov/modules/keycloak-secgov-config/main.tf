@@ -147,6 +147,76 @@ resource "keycloak_role" "workspace_admin" {
   description = "Workspace administrator — workspace-level administration and management"
 }
 
+/**
+ * control-plane-opa-manager role: OPA policy manager for Control Plane product.
+ */
+resource "keycloak_role" "control_plane_opa_manager" {
+  realm_id    = data.keycloak_realm.secgov.id
+  client_id   = keycloak_openid_client.secgov_backend_core.id
+  name        = "control-plane-opa-manager"
+  description = "OPA Manager role for Control Plane product"
+}
+
+/**
+ * control-tower-opa-manager role: OPA policy manager for Control Tower product.
+ */
+resource "keycloak_role" "control_tower_opa_manager" {
+  realm_id    = data.keycloak_realm.secgov.id
+  client_id   = keycloak_openid_client.secgov_backend_core.id
+  name        = "control-tower-opa-manager"
+  description = "OPA Manager role for Control Tower product"
+}
+
+/**
+ * hub-opa-manager role: OPA policy manager for Integration Hub product.
+ */
+resource "keycloak_role" "hub_opa_manager" {
+  realm_id    = data.keycloak_realm.secgov.id
+  client_id   = keycloak_openid_client.secgov_backend_core.id
+  name        = "hub-opa-manager"
+  description = "OPA Manager role for Integration Hub product"
+}
+
+/**
+ * canvas-opa-manager role: OPA policy manager for Canvas product.
+ */
+resource "keycloak_role" "canvas_opa_manager" {
+  realm_id    = data.keycloak_realm.secgov.id
+  client_id   = keycloak_openid_client.secgov_backend_core.id
+  name        = "canvas-opa-manager"
+  description = "OPA Manager role for Canvas product"
+}
+
+/**
+ * ump-opa-manager role: OPA policy manager for UMP product.
+ */
+resource "keycloak_role" "ump_opa_manager" {
+  realm_id    = data.keycloak_realm.secgov.id
+  client_id   = keycloak_openid_client.secgov_backend_core.id
+  name        = "ump-opa-manager"
+  description = "OPA Manager role for UMP product"
+}
+
+/**
+ * marketplace-opa-manager role: OPA policy manager for Marketplace product.
+ */
+resource "keycloak_role" "marketplace_opa_manager" {
+  realm_id    = data.keycloak_realm.secgov.id
+  client_id   = keycloak_openid_client.secgov_backend_core.id
+  name        = "marketplace-opa-manager"
+  description = "OPA Manager role for Marketplace product"
+}
+
+/**
+ * enterprise-memory-opa-manager role: OPA policy manager for Enterprise Memory product.
+ */
+resource "keycloak_role" "enterprise_memory_opa_manager" {
+  realm_id    = data.keycloak_realm.secgov.id
+  client_id   = keycloak_openid_client.secgov_backend_core.id
+  name        = "enterprise-memory-opa-manager"
+  description = "OPA Manager role for Enterprise Memory product"
+}
+
 # =============================================================================
 # Realm Groups
 # Six groups that map users to their functional access level.
