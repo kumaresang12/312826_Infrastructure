@@ -1431,6 +1431,16 @@ data "aws_iam_policy_document" "elb_autoscaling_access" {
       resources = ["*"]
     }
   }
+
+  dynamic "statement" {
+    for_each = var.enable_autoscaling_access ? [1] : []
+    content {
+      sid       = "ApplicationAutoScalingAccess"
+      effect    = "Allow"
+      actions   = ["application-autoscaling:*"]
+      resources = ["*"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "elb_autoscaling_access" {
