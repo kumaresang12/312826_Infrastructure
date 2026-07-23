@@ -19,7 +19,7 @@ docdb_instance_class              = "db.t4g.medium"
 docdb_instance_count              = 1
 docdb_deletion_protection         = false
 docdb_backup_retention_days       = 7
-docdb_manage_master_user_password = false
+docdb_backup_retention_days       = 7
 
 pinkconnect = {
   cpu            = 512

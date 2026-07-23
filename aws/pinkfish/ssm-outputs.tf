@@ -68,9 +68,7 @@ locals {
     "kms/logs_alias_arn"           = aws_kms_alias.logs[0].arn
   } : {}
 
-  ssm_docdb_secret_output = var.docdb_manage_master_user_password ? {
-    "documentdb/master_user_secret_arn" = try(aws_docdb_cluster.this.master_user_secret[0].secret_arn, "")
-  } : {}
+  ssm_docdb_secret_output = {}
 
   ssm_edge_outputs = var.enable_cloudfront ? {
     "edge/cloudfront_distribution_id" = aws_cloudfront_distribution.pinkconnect[0].id
@@ -120,4 +118,11 @@ resource "aws_ssm_parameter" "output" {
   description = "Non-sensitive Pinkfish infrastructure output: ${each.key}"
   type        = "String"
   value       = each.value
+}
+
+resource "aws_ssm_parameter" "docdb_master_password" {
+  name        = "${local.ssm_prefix}/documentdb/master_password"
+  description = "DocumentDB master password"
+  type        = "SecureString"
+  value       = random_password.docdb_master.result
 }

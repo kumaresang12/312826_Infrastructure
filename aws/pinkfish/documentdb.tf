@@ -1,3 +1,8 @@
+resource "random_password" "docdb_master" {
+  length  = 32
+  special = false
+}
+
 resource "aws_docdb_subnet_group" "this" {
   name       = "${local.resource_prefix}pinkconnect-docdb"
   subnet_ids = aws_subnet.private[*].id
@@ -36,7 +41,7 @@ resource "aws_docdb_cluster" "this" {
   engine                          = "docdb"
   engine_version                  = var.docdb_engine_version
   master_username                 = var.docdb_master_username
-  manage_master_user_password     = var.docdb_manage_master_user_password
+  master_password                 = random_password.docdb_master.result
   db_subnet_group_name            = aws_docdb_subnet_group.this.name
   db_cluster_parameter_group_name = aws_docdb_cluster_parameter_group.this.name
   vpc_security_group_ids          = [aws_security_group.documentdb.id]
