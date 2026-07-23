@@ -18,14 +18,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # Standard-library imports
 import hashlib                                  # noqa: E402  # pylint: disable=wrong-import-position
 import hmac                                     # noqa: E402  # pylint: disable=wrong-import-position
+import json                                     # noqa: E402  # pylint: disable=wrong-import-position
 import logging                                  # noqa: E402  # pylint: disable=wrong-import-position
 import os                                       # noqa: E402  # pylint: disable=wrong-import-position
+import uuid                                     # noqa: E402  # pylint: disable=wrong-import-position
 from datetime import datetime, timezone         # noqa: E402  # pylint: disable=wrong-import-position
 from time import perf_counter                   # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                        # noqa: E402  # pylint: disable=wrong-import-position
-from urllib.parse import urlparse, urljoin      # noqa: E402  # pylint: disable=wrong-import-position
+from urllib.parse import quote, urlparse, urljoin      # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request, build_opener, HTTPRedirectHandler  # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError    # noqa: E402  # pylint: disable=wrong-import-position
+import xml.etree.ElementTree as ET              # noqa: E402  # pylint: disable=wrong-import-position
 
 # Local imports (resolved via sys.path above)
 from utilities.utility import mask_sensitive_data   # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
@@ -50,6 +53,7 @@ COMPONENT_NAME: Final[str] = "minio"
 
 # Initialise shared base (logging, results, env context)
 _base: SanityBase = SanityBase(COMPONENT_NAME, MINIO_ENDPOINT)
+IS_PRODUCTION: Final[bool] = _base.is_production()
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
@@ -497,6 +501,7 @@ def _sign_s3_request(
     access_key: str,
     secret_key: str,
     region_name: str,
+    payload: bytes = b"",
 ) -> dict[str, str]:
     """Helper function: Compute AWS Signature V4 headers for an S3 request (stdlib only).
 
@@ -518,7 +523,7 @@ def _sign_s3_request(
     amz_date = now.strftime("%Y%m%dT%H%M%SZ")
     date_stamp = now.strftime("%Y%m%d")
 
-    payload_hash = hashlib.sha256(b"").hexdigest()  # empty body for GET
+    payload_hash = hashlib.sha256(payload).hexdigest()
 
     # --- Step 1: Canonical request -------------------------------------------
     canonical_headers = f"host:{host}\nx-amz-content-sha256:{payload_hash}\nx-amz-date:{amz_date}\n"
@@ -573,6 +578,246 @@ def _sign_s3_request(
         "x-amz-content-sha256": payload_hash,
         "Host": host,
     }
+
+
+def _parse_first_bucket_name(list_buckets_xml: str) -> str | None:
+    """Extract the first bucket name from S3 ListBuckets XML."""
+    try:
+        root = ET.fromstring(list_buckets_xml)
+    except ET.ParseError:
+        return None
+
+    bucket_elements = root.findall(".//{*}Buckets/{*}Bucket/{*}Name")
+    for element in bucket_elements:
+        if element.text and element.text.strip():
+            return element.text.strip()
+    return None
+
+
+def _resolve_target_bucket(
+    minio_endpoint: str,
+    timeout_seconds: int,
+    minio_root_user: str,
+    minio_root_password: str,
+    region_name: str,
+) -> tuple[str | None, str]:
+    """Resolve bucket for object lifecycle checks.
+
+    Priority:
+      1. MINIO_SANITY_BUCKET env var
+      2. First bucket returned by authenticated ListBuckets
+    """
+    configured_bucket = os.getenv("MINIO_SANITY_BUCKET", "").strip()
+    if configured_bucket:
+        return configured_bucket, "MINIO_SANITY_BUCKET"
+
+    s3_url = f"{minio_endpoint}/"
+    request = Request(s3_url, method="GET")
+    headers = _sign_s3_request(
+        "GET",
+        s3_url,
+        minio_root_user,
+        minio_root_password,
+        region_name,
+    )
+    for header_name, header_value in headers.items():
+        request.add_header(header_name, header_value)
+
+    with urlopen(request, timeout=timeout_seconds) as response:
+        body = response.read().decode("utf-8")
+
+    first_bucket = _parse_first_bucket_name(body)
+    if not first_bucket:
+        return None, "no buckets available and MINIO_SANITY_BUCKET not set"
+    return first_bucket, "first bucket from ListBuckets"
+
+
+def check_s3_object_lifecycle(
+    minio_endpoint: str = MINIO_ENDPOINT,
+    timeout_seconds: int = MINIO_CONNECTION_TIMEOUT,
+    component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
+    run_logger: logging.Logger = logger,
+    run_results: TestResult = results,
+    minio_root_user: str = MINIO_ROOT_USER,
+    minio_root_password: str = MINIO_ROOT_PASSWORD,
+    region_name: str = REGION_NAME,
+    test_case: str = "TC-PRIVATE-MINIO-006",
+) -> None:
+    """Reversible object lifecycle check: PUT -> GET -> DELETE.
+
+    This helper is intentionally separated so it can be reused by future
+    MinIO integration scenarios.
+    """
+    function_name: Final[str] = f"{component_name_friendly} [S3 Object Lifecycle Check]"
+    request_started_at: float = perf_counter()
+
+    has_credentials: bool = bool(
+        minio_root_user and minio_root_user.strip() and
+        minio_root_password and minio_root_password.strip()
+    )
+    if not has_credentials:
+        run_results.add_skipped(
+            function_name,
+            "S3 object lifecycle requires MINIO_ROOT_USER and MINIO_ROOT_PASSWORD",
+            None,
+            test_case=test_case,
+        )
+        return
+
+    try:
+        bucket_name, bucket_source = _resolve_target_bucket(
+            minio_endpoint=minio_endpoint,
+            timeout_seconds=timeout_seconds,
+            minio_root_user=minio_root_user,
+            minio_root_password=minio_root_password,
+            region_name=region_name,
+        )
+    except (HTTPError, URLError, OSError, ValueError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_failed(
+            function_name,
+            f"Failed resolving target bucket for object lifecycle: {type(e).__name__}: {e}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        return
+
+    if not bucket_name:
+        run_results.add_skipped(
+            function_name,
+            "No target bucket available (configure MINIO_SANITY_BUCKET or create at least one bucket)",
+            None,
+            test_case=test_case,
+        )
+        return
+
+    run_id = uuid.uuid4().hex
+    object_key = f"riai/sanity/{COMPONENT_NAME}/{test_case}/{run_id}.json"
+    payload = {
+        "component": COMPONENT_NAME,
+        "test_case": test_case,
+        "run_id": run_id,
+        "environment": _base.ENVIRONMENT_NAME,
+        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+    }
+    payload_bytes = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    expected_sha256 = hashlib.sha256(payload_bytes).hexdigest()
+
+    object_path = f"/{bucket_name}/{quote(object_key, safe='/-_.~')}"
+    object_url = f"{minio_endpoint}{object_path}"
+
+    run_logger.info(
+        "===> [%s] Running %s object lifecycle in bucket '%s' (%s) <===",
+        test_case,
+        component_name_friendly,
+        bucket_name,
+        bucket_source,
+    )
+
+    put_succeeded = False
+    try:
+        # PUT object
+        put_request = Request(object_url, data=payload_bytes, method="PUT")
+        put_headers = _sign_s3_request(
+            "PUT",
+            object_url,
+            minio_root_user,
+            minio_root_password,
+            region_name,
+            payload=payload_bytes,
+        )
+        for header_name, header_value in put_headers.items():
+            put_request.add_header(header_name, header_value)
+        put_request.add_header("Content-Type", "application/json")
+
+        with urlopen(put_request, timeout=timeout_seconds) as put_response:
+            if not 200 <= put_response.status < 300:
+                raise ValueError(f"PUT returned HTTP {put_response.status}")
+        put_succeeded = True
+
+        # GET object and verify checksum
+        get_request = Request(object_url, method="GET")
+        get_headers = _sign_s3_request(
+            "GET",
+            object_url,
+            minio_root_user,
+            minio_root_password,
+            region_name,
+        )
+        for header_name, header_value in get_headers.items():
+            get_request.add_header(header_name, header_value)
+
+        with urlopen(get_request, timeout=timeout_seconds) as get_response:
+            if get_response.status != 200:
+                raise ValueError(f"GET returned HTTP {get_response.status}")
+            response_bytes = get_response.read()
+
+        actual_sha256 = hashlib.sha256(response_bytes).hexdigest()
+        if actual_sha256 != expected_sha256:
+            raise ValueError(
+                "Object checksum mismatch after GET "
+                f"(expected={expected_sha256}, actual={actual_sha256})"
+            )
+
+        # DELETE object
+        delete_request = Request(object_url, method="DELETE")
+        delete_headers = _sign_s3_request(
+            "DELETE",
+            object_url,
+            minio_root_user,
+            minio_root_password,
+            region_name,
+        )
+        for header_name, header_value in delete_headers.items():
+            delete_request.add_header(header_name, header_value)
+
+        with urlopen(delete_request, timeout=timeout_seconds) as delete_response:
+            if not 200 <= delete_response.status < 300:
+                raise ValueError(f"DELETE returned HTTP {delete_response.status}")
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_passed(
+            function_name,
+            (
+                f"bucket={bucket_name}; key={object_key}; "
+                f"PUT/GET/DELETE validated; sha256={expected_sha256}"
+            ),
+            response_time_ms,
+            test_case=test_case,
+        )
+
+    except (HTTPError, URLError, OSError, ValueError) as e:
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        run_results.add_failed(
+            function_name,
+            f"bucket={bucket_name}; key={object_key}; {type(e).__name__}: {e}",
+            response_time_ms,
+            test_case=test_case,
+        )
+
+    finally:
+        # Best-effort cleanup if PUT might have persisted an object.
+        if put_succeeded:
+            try:
+                cleanup_request = Request(object_url, method="DELETE")
+                cleanup_headers = _sign_s3_request(
+                    "DELETE",
+                    object_url,
+                    minio_root_user,
+                    minio_root_password,
+                    region_name,
+                )
+                for header_name, header_value in cleanup_headers.items():
+                    cleanup_request.add_header(header_name, header_value)
+                with urlopen(cleanup_request, timeout=timeout_seconds):
+                    pass
+            except (HTTPError, URLError, OSError, ValueError) as cleanup_error:
+                run_logger.warning(
+                    "Cleanup warning for MinIO object '%s' in bucket '%s': %s",
+                    object_key,
+                    bucket_name,
+                    cleanup_error,
+                )
 
 
 def check_s3_api(
@@ -728,6 +973,17 @@ def minio_sanity_main() -> None:
 
     # Step 4: S3 API check
     check_s3_api()
+
+    # Step 5: Reversible S3 object lifecycle (non-production only)
+    if IS_PRODUCTION:
+        results.add_skipped(
+            f"{COMPONENT_NAME_FRIENDLY} [S3 Object Lifecycle Check]",
+            "Skipped in production mode (read-only): object PUT/GET/DELETE mutation is disabled",
+            None,
+            test_case="TC-PRIVATE-MINIO-006",
+        )
+    else:
+        check_s3_object_lifecycle()
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
