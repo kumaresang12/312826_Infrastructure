@@ -1,5 +1,6 @@
 environment_type = "development"
 
+# Matches current live deployment
 nat_gateway_count                 = 1
 enable_vpc_endpoints              = false
 enable_vpc_flow_logs              = true
