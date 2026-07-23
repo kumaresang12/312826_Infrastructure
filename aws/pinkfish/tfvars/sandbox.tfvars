@@ -20,8 +20,6 @@ docdb_instance_count           = 1
 docdb_deletion_protection      = false
 docdb_backup_retention_days    = 7
 
-docdb_backup_retention_days    = 7
-
 pinkconnect_hostname = "pinkfish-sandbox.riai-le.accenture.com"
 mcpfarm_hostname     = "mcp-pinkfish-sandbox.riai-le.accenture.com"
 mcpfarm_aliases      = ["mcp.pinkfish-sandbox.riai-le.accenture.com"]
