@@ -508,6 +508,8 @@ data "aws_iam_policy_document" "ecr_access" {
       "ecr:GetLifecyclePolicy",
       "ecr:PutLifecyclePolicy",
       "ecr:DeleteLifecyclePolicy",
+      "ecr:StartImageScan",
+      "ecr:DescribeImageScanFindings",
       "ecr:GetRepositoryPolicy",
       "ecr:SetRepositoryPolicy",
       "ecr:DeleteRepositoryPolicy"
