@@ -241,18 +241,32 @@ variable "kafka_cluster_name" {
 variable "kafka_topic_partitions" {
   description = "Partition count per SecGov topic"
   type = object({
-    audit_events          = number
-    decision_audit_events = number
-    otel_logs             = number
-    otel_metrics          = number
-    otel_traces           = number
+    audit_events               = number
+    decision_audit_events      = number
+    otel_logs                  = number
+    otel_metrics               = number
+    otel_traces                = number
+    opa_manage_workspace       = number
+    opa_upsert_workspace       = number
+    opa_upsert_workspace_role   = number
+    opa_upsert_workspace_action = number
+    opa_delete_workspace       = number
+    opa_delete_workspace_role   = number
+    opa_delete_workspace_action = number
   })
   default = {
-    audit_events          = 3
-    decision_audit_events = 3
-    otel_logs             = 6
-    otel_metrics          = 6
-    otel_traces           = 6
+    audit_events               = 3
+    decision_audit_events      = 3
+    otel_logs                  = 6
+    otel_metrics               = 6
+    otel_traces                = 6
+    opa_manage_workspace       = 3
+    opa_upsert_workspace       = 3
+    opa_upsert_workspace_role   = 3
+    opa_upsert_workspace_action = 3
+    opa_delete_workspace       = 3
+    opa_delete_workspace_role   = 3
+    opa_delete_workspace_action = 3
   }
 
   validation {
@@ -261,9 +275,16 @@ variable "kafka_topic_partitions" {
       var.kafka_topic_partitions.decision_audit_events >= 3 &&
       var.kafka_topic_partitions.otel_logs >= 3 &&
       var.kafka_topic_partitions.otel_metrics >= 3 &&
-      var.kafka_topic_partitions.otel_traces >= 3
+      var.kafka_topic_partitions.otel_traces >= 3 &&
+      var.kafka_topic_partitions.opa_manage_workspace >= 3 &&
+      var.kafka_topic_partitions.opa_upsert_workspace >= 3 &&
+      var.kafka_topic_partitions.opa_upsert_workspace_role >= 3 &&
+      var.kafka_topic_partitions.opa_upsert_workspace_action >= 3 &&
+      var.kafka_topic_partitions.opa_delete_workspace >= 3 &&
+      var.kafka_topic_partitions.opa_delete_workspace_role >= 3 &&
+      var.kafka_topic_partitions.opa_delete_workspace_action >= 3
     )
-    error_message = "All SecGov and OpenTelemetry topics must use at least 3 partitions."
+    error_message = "All SecGov, OpenTelemetry, and OPA workspace topics must use at least 3 partitions."
   }
 }
 
