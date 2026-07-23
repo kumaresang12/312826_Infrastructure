@@ -504,6 +504,7 @@ data "aws_iam_policy_document" "ecr_access" {
       "ecr:DescribeImages",
       "ecr:TagResource",
       "ecr:ListTagsForResource",
+      "ecr:DeleteRepository",
       "ecr:SetRepositoryPolicy",
       "ecr:GetRepositoryPolicy",
       "ecr:DeleteRepositoryPolicy"
