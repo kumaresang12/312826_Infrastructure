@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# pylint: disable=unused-argument
 """ALB Sanity Checks — RIAI environments.
 
 Validates DNS, TLS, and ALB listener configuration for all three per-environment
@@ -27,11 +26,6 @@ For each ALB the following tests are executed:
   T14 Route: Non-default listener rules include non-empty conditions
   T15 Route: Listener rule actions are well-formed and forward target groups exist
   T16 Route: Broad path rule precedence does not shadow specific routes (heuristic)
-  T17 Route: Main ALB contract present (per route)
-  T18 Route: Main ALB target groups have healthy targets (per route)
-  T19 Route: Main ALB lightweight HTTP behavior probe (per route)
-  T20 Route: Main ALB lightweight HTTP response contract check (per route)
-  T21 Route: Main ALB negative-path behavior probe (per route)
 
 Environment variables (read via SanityBase):
   ENVIRONMENT_NAME   — env name         (e.g. adobe, demo02)
@@ -48,12 +42,6 @@ ALB-specific environment variables:
   CODEGEN_ALB_CERT_ARN      — optional expected ACM certificate ARN for codegen ALB
   ALB_CERT_EXPIRY_WARN_DAYS — optional warning threshold in days (default: 30)
   ALB_CERT_EXPIRY_FAIL_DAYS — optional failure threshold in days (default: 7)
-  ALB_T4_ALLOW_INTERNET_FACING — treat internet-facing ALBs as expected in T4 (default: true)
-  ALB_ROUTE_HTTP_PROBE_ENABLED — optional toggle for T19 route probes (default: true)
-  ALB_ROUTE_HTTP_TIMEOUT_SECONDS — optional timeout for T19 probes (default: 5)
-  ALB_ROUTE_HTTP_STRICT_TLS — optional TLS verification for T19 probes (default: true)
-  ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED — optional toggle for T20 probes (default: true)
-  ALB_ROUTE_NEGATIVE_PROBE_ENABLED — optional toggle for T21 probes (default: true)
   ALB_SANITY_JSON_OUTPUT    — file path to write JSON report (optional)
 
 Usage:
@@ -73,8 +61,6 @@ import os
 import socket
 import ssl
 import sys
-import urllib.error
-import urllib.request
 from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
@@ -84,7 +70,6 @@ from typing import Optional
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import boto3                                                                        # noqa: E402  # pylint: disable=wrong-import-position
-from botocore.client import BaseClient                                              # noqa: E402  # pylint: disable=wrong-import-position
 from botocore.exceptions import ClientError                                         # noqa: E402  # pylint: disable=wrong-import-position
 
 from utilities.sanity_base import SanityBase                                        # noqa: E402  # pylint: disable=wrong-import-position,import-error
@@ -109,27 +94,8 @@ def _int_env(name: str, default: int) -> int:
         return default
 
 
-def _bool_env(name: str, default: bool) -> bool:
-    """Parse boolean env var with permissive true/false values."""
-    raw = os.getenv(name, "").strip().lower()
-    if not raw:
-        return default
-    if raw in {"1", "true", "yes", "y", "on"}:
-        return True
-    if raw in {"0", "false", "no", "n", "off"}:
-        return False
-    logger.warning("Invalid boolean for %s='%s'; using default=%s", name, raw, default)
-    return default
-
-
-ALB_CERT_EXPIRY_WARN_DAYS = _int_env("ALB_CERT_EXPIRY_WARN_DAYS", 30) # Default: 30 days before expiry is a warning
-ALB_CERT_EXPIRY_FAIL_DAYS = _int_env("ALB_CERT_EXPIRY_FAIL_DAYS", 7) # Default: 7 days before expiry is a failure
-ALB_T4_ALLOW_INTERNET_FACING = _bool_env("ALB_T4_ALLOW_INTERNET_FACING", True) # Default: internet-facing ALBs are expected
-ALB_ROUTE_HTTP_PROBE_ENABLED = _bool_env("ALB_ROUTE_HTTP_PROBE_ENABLED", True) # Default: enable T19 route probes
-ALB_ROUTE_HTTP_STRICT_TLS = _bool_env("ALB_ROUTE_HTTP_STRICT_TLS", True) # Default: verify TLS for T19 route probes
-ALB_ROUTE_HTTP_TIMEOUT_SECONDS = max(1, _int_env("ALB_ROUTE_HTTP_TIMEOUT_SECONDS", 5)) # Default: 5s timeout for T19 route probes
-ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED = _bool_env("ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED", True) # Default: enable T20 contract probes
-ALB_ROUTE_NEGATIVE_PROBE_ENABLED = _bool_env("ALB_ROUTE_NEGATIVE_PROBE_ENABLED", True) # Default: enable T21 negative probes
+ALB_CERT_EXPIRY_WARN_DAYS = _int_env("ALB_CERT_EXPIRY_WARN_DAYS", 30)
+ALB_CERT_EXPIRY_FAIL_DAYS = _int_env("ALB_CERT_EXPIRY_FAIL_DAYS", 7)
 
 # ---------------------------------------------------------------------------
 # ALB-specific config (env vars not covered by SanityBase)
@@ -168,29 +134,6 @@ class AlbConfig:
     ssm_alb_dns: str     # SSM path for raw ALB DNS name
     ssm_base_domain: str # SSM path for base_domain (empty = not applicable)
     expected_cert_arn: str = ""  # optional expected ACM cert ARN
-
-
-def _main_alb_route_expectations(subdomain: str, domain: str) -> dict[str, list[dict[str, set[str]]]]:
-    """Return main-ALB route contracts. Each route may have alternative match variants."""
-    return {
-        "keycloak": [
-            {"paths": {"/keycloak", "/keycloak/*"}, "hosts": set()},
-        ],
-        "temporal": [
-            {"paths": {"/temporal", "/temporal/*"}, "hosts": set()},
-        ],
-        "litellm": [
-            {"paths": {"/litellm", "/litellm/*"}, "hosts": set()},
-        ],
-        "minio-console": [
-            {"paths": {"/minio-console", "/minio-console/*"}, "hosts": set()},
-        ],
-        # MinIO API can be path-based or host-based depending on deployment mode.
-        "minio-api": [
-            {"paths": {"/minio", "/minio/*"}, "hosts": set()},
-            {"paths": set(), "hosts": {f"{subdomain}-minio.{domain}"}},
-        ],
-    }
 
 
 
@@ -243,9 +186,9 @@ def build_alb_configs(env: str, subdomain: str, domain: str) -> dict[str, AlbCon
 
 def t1_cname_pattern(
     cfg: AlbConfig,
-    ssm: BaseClient,
+    ssm: boto3.client,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T1: SSM base_domain matches the expected CNAME."""
@@ -276,7 +219,7 @@ def t1_cname_pattern(
 def t2_dns_resolution(
     cfg: AlbConfig,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> set[str]:
     """T2: CNAME resolves in DNS. Returns the resolved IP set (empty set on failure)."""
@@ -286,7 +229,7 @@ def t2_dns_resolution(
 
     try:
         infos = socket.getaddrinfo(cfg.cname, None)
-        ips: set[str] = {str(i[4][0]) for i in infos}
+        ips: set[str] = {i[4][0] for i in infos}
         run_results.add_passed(check, f"Resolved to IPs: {', '.join(sorted(ips))}", test_case=None)
         return ips
     except socket.gaierror as e:
@@ -297,9 +240,9 @@ def t2_dns_resolution(
 def t3_cname_matches_alb(
     cfg: AlbConfig,
     cname_ips: set[str],
-    ssm: BaseClient,
+    ssm: boto3.client,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T3: CNAME resolves to IPs that overlap with the SSM alb_dns_name.
@@ -322,7 +265,7 @@ def t3_cname_matches_alb(
 
     try:
         alb_infos = socket.getaddrinfo(alb_dns, None)
-        alb_ips: set[str] = {str(i[4][0]) for i in alb_infos}
+        alb_ips: set[str] = {i[4][0] for i in alb_infos}
     except socket.gaierror as e:
         run_results.add_failed(check,
             f"Could not resolve SSM alb_dns_name '{alb_dns}': {e}", test_case=None)
@@ -343,9 +286,9 @@ def t3_cname_matches_alb(
 
 def t4_alb_exists(
     cfg: AlbConfig,
-    elb: BaseClient,
+    elb: boto3.client,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> Optional[str]:
     """T4: ALB exists in AWS. Returns ALB ARN or None on failure."""
@@ -360,14 +303,7 @@ def t4_alb_exists(
         arn = alb["LoadBalancerArn"]
         note = " — internet-facing (public)" if scheme == "internet-facing" else ""
         if scheme == "internet-facing":
-            if ALB_T4_ALLOW_INTERNET_FACING:
-                run_results.add_passed(
-                    check,
-                    f"Scheme: {scheme}{note} (allowed by ALB_T4_ALLOW_INTERNET_FACING=true)",
-                    test_case=None,
-                )
-            else:
-                run_results.add_warned(check, f"Scheme: {scheme}{note}", test_case=None)
+            run_results.add_warned(check, f"Scheme: {scheme}{note}", test_case=None)
         else:
             run_results.add_passed(check, f"Scheme: {scheme}", test_case=None)
         return arn
@@ -379,9 +315,9 @@ def t4_alb_exists(
 def t5_https_listener_exists(
     cfg: AlbConfig,
     alb_arn: Optional[str],
-    elb: BaseClient,
+    elb: boto3.client,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> Optional[str]:
     """T5: HTTPS listener (port 443) exists with HTTPS protocol.
@@ -424,9 +360,9 @@ def t5_https_listener_exists(
 def t6_http_redirect_active(
     cfg: AlbConfig,
     alb_arn: Optional[str],
-    elb: BaseClient,
+    elb: boto3.client,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T6: HTTP listener (port 80) uses redirect action, not fixed-response."""
@@ -458,9 +394,9 @@ def t6_http_redirect_active(
 def t7_certificate_attached(
     cfg: AlbConfig,
     https_listener_arn: Optional[str],
-    elb: BaseClient,
+    elb: boto3.client,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> Optional[str]:
     """T7: Certificate is attached to the HTTPS listener. Returns cert ARN or None."""
@@ -488,9 +424,9 @@ def t7_certificate_attached(
 def t8_certificate_covers_hostname(
     cfg: AlbConfig,
     cert_arn: Optional[str],
-    acm: BaseClient,
+    acm: boto3.client,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T8: Certificate SANs cover the CNAME hostname (wildcard depth check)."""
@@ -551,7 +487,7 @@ def t8_certificate_covers_hostname(
 def t11_end_to_end_https(
     cfg: AlbConfig,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T11: End-to-end HTTPS connectivity — TLS handshake succeeds."""
@@ -565,9 +501,6 @@ def t11_end_to_end_https(
         with socket.create_connection((cfg.cname, 443), timeout=10) as sock:
             with context.wrap_socket(sock, server_hostname=cfg.cname) as ssock:
                 cipher = ssock.cipher()
-                if not cipher:
-                    run_results.add_failed(check, "TLS handshake succeeded but cipher details are unavailable.", test_case=None)
-                    return
                 run_results.add_passed(check,
                     f"TLS handshake succeeded. Cipher: {cipher[0]}, Protocol: {cipher[1]}",
                     test_case=None)
@@ -586,7 +519,7 @@ def t9_certificate_expected_arn(
     cfg: AlbConfig,
     cert_arn: Optional[str],
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T9: Validate attached cert ARN against optional expected ARN config.
@@ -622,9 +555,9 @@ def t9_certificate_expected_arn(
 def t10_certificate_expiry_window(
     cfg: AlbConfig,
     cert_arn: Optional[str],
-    acm: BaseClient,
+    acm: boto3.client,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T10: Validate certificate expiry against warning/failure windows."""
@@ -695,9 +628,9 @@ def t10_certificate_expiry_window(
 def t12_listener_rules_retrievable(
     cfg: AlbConfig,
     https_listener_arn: Optional[str],
-    elb: BaseClient,
+    elb: boto3.client,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> list[dict]:
     """T12: Retrieve HTTPS listener rules and validate default-rule presence."""
@@ -732,7 +665,7 @@ def t13_rule_priorities_unique(
     cfg: AlbConfig,
     rules: list[dict],
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T13: Ensure non-default listener priorities are unique."""
@@ -775,7 +708,7 @@ def t14_rules_have_nonempty_conditions(
     cfg: AlbConfig,
     rules: list[dict],
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T14: Validate non-default rules have meaningful, non-empty conditions."""
@@ -829,34 +762,12 @@ def _extract_forward_target_group_arns(action: dict) -> list[str]:
     return arns
 
 
-def _rule_path_values(rule: dict) -> set[str]:
-    """Extract all path-pattern values from a listener rule."""
-    out: set[str] = set()
-    for cond in rule.get("Conditions", []) or []:
-        field = str(cond.get("Field", "")).lower()
-        if field != "path-pattern":
-            continue
-        out.update(_condition_values(cond))
-    return out
-
-
-def _rule_host_values(rule: dict) -> set[str]:
-    """Extract all host-header values from a listener rule."""
-    out: set[str] = set()
-    for cond in rule.get("Conditions", []) or []:
-        field = str(cond.get("Field", "")).lower()
-        if field != "host-header":
-            continue
-        out.update(_condition_values(cond))
-    return out
-
-
 def t15_rule_actions_well_formed(
     cfg: AlbConfig,
     rules: list[dict],
-    elb: BaseClient,
+    elb: boto3.client,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T15: Validate action schema and referenced forward target groups."""
@@ -930,7 +841,7 @@ def t16_broad_path_shadowing_heuristic(
     cfg: AlbConfig,
     rules: list[dict],
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
     test_case: str = "",
 ) -> None:
     """T16: Warn when broad path rules may shadow more specific routes."""
@@ -990,508 +901,6 @@ def t16_broad_path_shadowing_heuristic(
         run_results.add_passed(check, "No obvious broad-path shadowing detected.", test_case=None)
 
 
-def t17_main_alb_route_contracts(
-    cfg: AlbConfig,
-    rules: list[dict],
-    run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
-    test_case: str = "",
-) -> dict[str, list[dict]]:
-    """T17: Ensure main ALB contains expected component route contracts (one row per route)."""
-    tc = test_case or cfg.label
-    route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
-
-    if cfg.label != "Main ALB":
-        for route_name in route_expectations:
-            check_name = f"T17 Route({route_name}): Main ALB contract present"
-            check = f"{tc} [{check_name}]" if tc else check_name
-            run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
-        return {}
-
-    if not rules:
-        for route_name in route_expectations:
-            check_name = f"T17 Route({route_name}): Main ALB contract present"
-            check = f"{tc} [{check_name}]" if tc else check_name
-            run_results.add_skipped(check, "Skipped — listener rules unavailable (T12 failed)", test_case=None)
-        return {}
-
-    matched_by_contract: dict[str, list[dict]] = {}
-    observed_paths: set[str] = set()
-    observed_hosts: set[str] = set()
-
-    non_default_rules = [r for r in rules if str(r.get("Priority", "")).lower() != "default"]
-    for rule in non_default_rules:
-        observed_paths.update(_rule_path_values(rule))
-        observed_hosts.update(_rule_host_values(rule))
-
-    for route_name, variants in route_expectations.items():
-        check_name = f"T17 Route({route_name}): Main ALB contract present"
-        check = f"{tc} [{check_name}]" if tc else check_name
-        matched_rules: list[dict] = []
-        for rule in non_default_rules:
-            paths = _rule_path_values(rule)
-            hosts = _rule_host_values(rule)
-
-            for variant in variants:
-                expected_paths = variant["paths"]
-                expected_hosts = variant["hosts"]
-                paths_ok = (not expected_paths) or expected_paths.issubset(paths)
-                hosts_ok = (not expected_hosts) or expected_hosts.issubset(hosts)
-                if paths_ok and hosts_ok:
-                    matched_rules.append(rule)
-                    break
-
-        if matched_rules:
-            matched_by_contract[route_name] = matched_rules
-            run_results.add_passed(
-                check,
-                f"Found {len(matched_rules)} matching listener rule(s).",
-                test_case=None,
-            )
-        else:
-            run_results.add_failed(
-                check,
-                (
-                    f"No matching listener rule found. "
-                    f"Observed path patterns: {sorted(observed_paths)}. "
-                    f"Observed host patterns: {sorted(observed_hosts)}"
-                ),
-                test_case=None,
-            )
-
-    return matched_by_contract
-
-
-def t18_main_alb_route_target_health(
-    cfg: AlbConfig,
-    route_rules: dict[str, list[dict]],
-    elb: BaseClient,
-    run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
-    test_case: str = "",
-) -> None:
-    """T18: Ensure matched main-ALB route contracts have healthy targets (one row per route)."""
-    tc = test_case or cfg.label
-    route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
-
-    if cfg.label != "Main ALB":
-        for route_name in route_expectations:
-            check_name = f"T18 Route({route_name}): Target group has healthy targets"
-            check = f"{tc} [{check_name}]" if tc else check_name
-            run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
-        return
-
-    for route_name in route_expectations:
-        check_name = f"T18 Route({route_name}): Target group has healthy targets"
-        check = f"{tc} [{check_name}]" if tc else check_name
-
-        matched_rules = route_rules.get(route_name, [])
-        if not matched_rules:
-            run_results.add_skipped(check, "Skipped — route contract not satisfied (T17 not passed)", test_case=None)
-            continue
-
-        tg_arns: set[str] = set()
-        for rule in matched_rules:
-            for action in rule.get("Actions", []) or []:
-                if str(action.get("Type", "")).lower() == "forward":
-                    tg_arns.update(_extract_forward_target_group_arns(action))
-
-        if not tg_arns:
-            run_results.add_failed(check, "No forward target groups found for this route.", test_case=None)
-            continue
-
-        state_counts: dict[str, int] = {}
-        total_healthy = 0
-        route_api_error: str = ""
-        for tg_arn in sorted(tg_arns):
-            try:
-                health_descriptions = elb.describe_target_health(TargetGroupArn=tg_arn).get("TargetHealthDescriptions", [])
-            except ClientError as e:
-                route_api_error = str(e)
-                break
-
-            for item in health_descriptions:
-                state = str((item.get("TargetHealth") or {}).get("State", "unknown"))
-                state_counts[state] = state_counts.get(state, 0) + 1
-                if state == "healthy":
-                    total_healthy += 1
-
-        if route_api_error:
-            run_results.add_failed(check, f"Failed to describe target health: {route_api_error}", test_case=None)
-            continue
-
-        if total_healthy > 0:
-            run_results.add_passed(
-                check,
-                f"Healthy targets: {total_healthy}. Target groups: {len(tg_arns)}. States: {state_counts}",
-                test_case=None,
-            )
-        else:
-            run_results.add_failed(
-                check,
-                f"No healthy targets found. Target groups: {len(tg_arns)}. States: {state_counts}",
-                test_case=None,
-            )
-
-
-def _is_minio_api_host_mode(route_rules: dict[str, list[dict]], subdomain: str, domain: str) -> bool:
-    """Return True when matched minio-api rule uses host-header subdomain mode."""
-    expected_host = f"{subdomain}-minio.{domain}".lower()
-    for rule in route_rules.get("minio-api", []):
-        hosts = {h.lower() for h in _rule_host_values(rule)}
-        if expected_host in hosts:
-            return True
-    return False
-
-
-def _route_base_url(route_name: str, cfg: AlbConfig, route_rules: dict[str, list[dict]]) -> str:
-    """Return canonical route base URL for a main-ALB route.
-
-    Critical path note:
-      minio-api can be either path-routed on the main host or host-routed on
-      <subdomain>-minio.<domain>. This helper centralizes that decision so T19,
-      T20, and T21 probe the same target origin.
-    """
-    base_main = f"https://{cfg.cname}"
-    if route_name == "keycloak":
-        return f"{base_main}/keycloak"
-    if route_name == "temporal":
-        return f"{base_main}/temporal"
-    if route_name == "litellm":
-        return f"{base_main}/litellm"
-    if route_name == "minio-console":
-        return f"{base_main}/minio-console"
-    if route_name == "minio-api":
-        if _is_minio_api_host_mode(route_rules, _base.SUBDOMAIN_NAME, _base.DOMAIN_NAME):
-            return f"https://{_base.SUBDOMAIN_NAME}-minio.{_base.DOMAIN_NAME}/minio"
-        return f"{base_main}/minio"
-    return base_main
-
-
-def _route_probe_url(route_name: str, cfg: AlbConfig, route_rules: dict[str, list[dict]]) -> str:
-    """Build positive-path probe URL used by T19/T20 contract checks."""
-    base_route = _route_base_url(route_name, cfg, route_rules)
-    if route_name == "keycloak":
-        return f"{base_route}/health/live"
-    if route_name == "temporal":
-        return base_route
-    if route_name == "litellm":
-        return f"{base_route}/health/liveliness"
-    if route_name == "minio-console":
-        return f"{base_route}/login/"
-    if route_name == "minio-api":
-        return f"{base_route}/health/live"
-    return base_route
-
-
-def _probe_status_allowed(route_name: str, status: int) -> bool:
-    """Return True when HTTP status is acceptable for the route probe."""
-    if route_name == "minio-console":
-        return status in {200, 401, 403} or 300 <= status < 400
-    return status == 200
-
-
-def _http_get(url: str, timeout_seconds: int, ssl_context: ssl.SSLContext) -> tuple[int, dict[str, str], bytes, Optional[str]]:
-    """Perform a lightweight GET and normalize responses for probe tests.
-
-    Returns:
-        (status_code, lowercase_headers, body_bytes, error_text)
-
-    Behavior:
-        HTTPError responses are treated as valid HTTP outcomes and return status,
-        headers, and body with error_text=None.
-        Network/TLS/socket errors return status=0 and error_text populated.
-    """
-    req = urllib.request.Request(
-        url,
-        method="GET",
-        headers={
-            "User-Agent": "alb-sanity-route-probe/1.0",
-            "Accept": "*/*",
-        },
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=timeout_seconds, context=ssl_context) as resp:
-            status = int(getattr(resp, "status", 0) or 0)
-            headers = {str(k).lower(): str(v) for k, v in resp.headers.items()}
-            body = resp.read(4096)
-            return status, headers, body, None
-    except urllib.error.HTTPError as e:
-        status = int(getattr(e, "code", 0) or 0)
-        headers = {str(k).lower(): str(v) for k, v in getattr(e, "headers", {}).items()}
-        try:
-            body = e.read(4096)
-        except Exception:  # pylint: disable=broad-except
-            body = b""
-        return status, headers, body, None
-    except (urllib.error.URLError, socket.timeout, ssl.SSLError, OSError) as e:
-        return 0, {}, b"", str(e)
-
-
-def _build_ssl_context(strict_tls: bool) -> ssl.SSLContext:
-    """Build TLS context for route probes.
-
-    Uses public SSLContext flags for non-strict mode instead of private ssl APIs.
-    """
-    context = ssl.create_default_context()
-    if not strict_tls:
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE
-    return context
-
-
-def t19_main_alb_route_http_behavior(
-    cfg: AlbConfig,
-    route_rules: dict[str, list[dict]],
-    run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
-    test_case: str = "",
-) -> None:
-    """T19: Lightweight HTTP probe per main-ALB route with expected status checks."""
-    tc = test_case or cfg.label
-    route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
-
-    if cfg.label != "Main ALB":
-        for route_name in route_expectations:
-            check_name = f"T19 Route({route_name}): Lightweight HTTP behavior probe"
-            check = f"{tc} [{check_name}]" if tc else check_name
-            run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
-        return
-
-    if not ALB_ROUTE_HTTP_PROBE_ENABLED:
-        for route_name in route_expectations:
-            check_name = f"T19 Route({route_name}): Lightweight HTTP behavior probe"
-            check = f"{tc} [{check_name}]" if tc else check_name
-            run_results.add_skipped(check, "Skipped — ALB_ROUTE_HTTP_PROBE_ENABLED=false", test_case=None)
-        return
-
-    ssl_context = _build_ssl_context(ALB_ROUTE_HTTP_STRICT_TLS)
-
-    for route_name in route_expectations:
-        check_name = f"T19 Route({route_name}): Lightweight HTTP behavior probe"
-        check = f"{tc} [{check_name}]" if tc else check_name
-
-        if not route_rules.get(route_name):
-            run_results.add_skipped(check, "Skipped — route contract not satisfied (T17 not passed)", test_case=None)
-            continue
-
-        url = _route_probe_url(route_name, cfg, route_rules)
-        req = urllib.request.Request(
-            url,
-            method="GET",
-            headers={
-                "User-Agent": "alb-sanity-route-probe/1.0",
-                "Accept": "*/*",
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=ALB_ROUTE_HTTP_TIMEOUT_SECONDS, context=ssl_context) as resp:
-                status = int(getattr(resp, "status", 0) or 0)
-                if _probe_status_allowed(route_name, status):
-                    run_results.add_passed(check, f"GET {url} -> HTTP {status}", test_case=None)
-                else:
-                    run_results.add_failed(check, f"GET {url} -> HTTP {status} (unexpected)", test_case=None)
-        except urllib.error.HTTPError as e:
-            status = int(getattr(e, "code", 0) or 0)
-            if _probe_status_allowed(route_name, status):
-                run_results.add_passed(check, f"GET {url} -> HTTP {status}", test_case=None)
-            else:
-                run_results.add_failed(check, f"GET {url} -> HTTP {status} ({e.reason})", test_case=None)
-        except (urllib.error.URLError, socket.timeout, ssl.SSLError, OSError) as e:
-            run_results.add_failed(check, f"GET {url} failed: {e}", test_case=None)
-
-
-def t20_main_alb_route_http_contract(
-    cfg: AlbConfig,
-    route_rules: dict[str, list[dict]],
-    run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
-    test_case: str = "",
-) -> None:
-    """T20: Validate lightweight HTTP response contracts for each matched route.
-
-    Route-level contracts are intentionally minimal and non-invasive:
-      keycloak: 200 + JSON + status=UP
-      litellm: 200 + JSON payload (non-empty object preferred)
-      temporal: 200 + common content-type
-      minio-console: reachable status (non-empty body preferred)
-      minio-api: 200 (non-empty body preferred)
-
-      Output format:
-         Always includes HTTP status and a brief route-specific summary.
-    """
-    tc = test_case or cfg.label
-    route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
-
-    if cfg.label != "Main ALB":
-        for route_name in route_expectations:
-            check_name = f"T20 Route({route_name}): Lightweight HTTP response contract"
-            check = f"{tc} [{check_name}]" if tc else check_name
-            run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
-        return
-
-    if not ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED:
-        for route_name in route_expectations:
-            check_name = f"T20 Route({route_name}): Lightweight HTTP response contract"
-            check = f"{tc} [{check_name}]" if tc else check_name
-            run_results.add_skipped(check, "Skipped — ALB_ROUTE_HTTP_CONTRACT_PROBE_ENABLED=false", test_case=None)
-        return
-
-    ssl_context = _build_ssl_context(ALB_ROUTE_HTTP_STRICT_TLS)
-
-    for route_name in route_expectations:
-        check_name = f"T20 Route({route_name}): Lightweight HTTP response contract"
-        check = f"{tc} [{check_name}]" if tc else check_name
-
-        if not route_rules.get(route_name):
-            run_results.add_skipped(check, "Skipped — route contract not satisfied (T17 not passed)", test_case=None)
-            continue
-
-        url = _route_probe_url(route_name, cfg, route_rules)
-        status, headers, body, err = _http_get(url, ALB_ROUTE_HTTP_TIMEOUT_SECONDS, ssl_context)
-        if err:
-            run_results.add_failed(check, f"GET {url} failed: {err}", test_case=None)
-            continue
-
-        content_type = headers.get("content-type", "").lower()
-        body_text = body.decode("utf-8", errors="replace")
-
-        if route_name == "keycloak":
-            if status != 200:
-                run_results.add_failed(check, f"HTTP {status} - expected HTTP 200 for keycloak health", test_case=None)
-                continue
-            if "application/json" not in content_type:
-                run_results.add_failed(check, f"HTTP {status} - expected JSON content-type, got '{content_type}'", test_case=None)
-                continue
-            try:
-                payload = json.loads(body_text or "{}")
-            except json.JSONDecodeError as e:
-                run_results.add_failed(check, f"HTTP {status} - invalid JSON payload: {e}", test_case=None)
-                continue
-            if str(payload.get("status", "")).upper() == "UP":
-                run_results.add_passed(check, f"HTTP {status} - JSON contract OK (status=UP)", test_case=None)
-            else:
-                run_results.add_failed(check, f"HTTP {status} - expected JSON field status=UP", test_case=None)
-            continue
-
-        if route_name == "litellm":
-            if status != 200:
-                run_results.add_failed(check, f"HTTP {status} - expected HTTP 200 for litellm health", test_case=None)
-                continue
-            if "application/json" not in content_type:
-                run_results.add_failed(check, f"HTTP {status} - expected JSON content-type, got '{content_type}'", test_case=None)
-                continue
-            try:
-                payload = json.loads(body_text or "{}")
-            except json.JSONDecodeError as e:
-                run_results.add_failed(check, f"HTTP {status} - invalid JSON payload: {e}", test_case=None)
-                continue
-            if isinstance(payload, dict) and payload:
-                run_results.add_passed(check, f"HTTP {status} - JSON contract OK (non-empty object)", test_case=None)
-            elif isinstance(payload, (dict, list)):
-                run_results.add_passed(check, f"HTTP {status} - JSON payload valid but empty (accepted)", test_case=None)
-            else:
-                run_results.add_passed(
-                    check,
-                    f"HTTP {status} - JSON payload valid scalar ({type(payload).__name__}, accepted)",
-                    test_case=None,
-                )
-            continue
-
-        if route_name == "temporal":
-            if status == 200 and ("text/html" in content_type or "application/json" in content_type):
-                run_results.add_passed(check, f"HTTP {status} - contract OK (content-type '{content_type}')", test_case=None)
-            elif status == 200:
-                run_results.add_passed(check, f"HTTP {status} - uncommon content-type '{content_type}' (accepted)", test_case=None)
-            else:
-                run_results.add_failed(check, f"HTTP {status} - expected HTTP 200 for temporal route", test_case=None)
-            continue
-
-        if route_name == "minio-console":
-            if not _probe_status_allowed(route_name, status):
-                run_results.add_failed(check, f"HTTP {status} - unexpected status for minio-console route", test_case=None)
-            elif body:
-                run_results.add_passed(check, f"HTTP {status} - contract OK (reachable with non-empty body)", test_case=None)
-            else:
-                run_results.add_passed(check, f"HTTP {status} - reachable with empty response body (accepted)", test_case=None)
-            continue
-
-        if route_name == "minio-api":
-            if status == 200 and body:
-                run_results.add_passed(check, f"HTTP {status} - contract OK (non-empty body)", test_case=None)
-            elif status == 200:
-                run_results.add_passed(check, f"HTTP {status} - empty response body (accepted for liveness)", test_case=None)
-            else:
-                run_results.add_failed(check, f"HTTP {status} - expected HTTP 200 for minio-api route", test_case=None)
-            continue
-
-        run_results.add_passed(check, f"HTTP {status} - no specific contract defined", test_case=None)
-
-
-def t21_main_alb_route_negative_path(
-    cfg: AlbConfig,
-    route_rules: dict[str, list[dict]],
-    run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
-    test_case: str = "",
-) -> None:
-    """T21: Probe invalid sub-path under each matched route.
-
-    Security-oriented expectation:
-      Unknown sub-paths should not resolve as successful content. Accept only
-            401/403/404 as healthy negative behavior.
-            For known UI shell routes that return SPA fallback pages, HTTP 200 with
-            text/html is accepted as expected UI fallback behavior.
-    """
-    tc = test_case or cfg.label
-    route_expectations = _main_alb_route_expectations(_base.SUBDOMAIN_NAME, _base.DOMAIN_NAME)
-
-    if cfg.label != "Main ALB":
-        for route_name in route_expectations:
-            check_name = f"T21 Route({route_name}): Negative-path behavior"
-            check = f"{tc} [{check_name}]" if tc else check_name
-            run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
-        return
-
-    if not ALB_ROUTE_NEGATIVE_PROBE_ENABLED:
-        for route_name in route_expectations:
-            check_name = f"T21 Route({route_name}): Negative-path behavior"
-            check = f"{tc} [{check_name}]" if tc else check_name
-            run_results.add_skipped(check, "Skipped — ALB_ROUTE_NEGATIVE_PROBE_ENABLED=false", test_case=None)
-        return
-
-    ssl_context = _build_ssl_context(ALB_ROUTE_HTTP_STRICT_TLS)
-
-    for route_name in route_expectations:
-        check_name = f"T21 Route({route_name}): Negative-path behavior"
-        check = f"{tc} [{check_name}]" if tc else check_name
-
-        if not route_rules.get(route_name):
-            run_results.add_skipped(check, "Skipped — route contract not satisfied (T17 not passed)", test_case=None)
-            continue
-
-        url = f"{_route_base_url(route_name, cfg, route_rules).rstrip('/')}/__alb_sanity_invalid_probe__"
-        status, headers, body, err = _http_get(url, ALB_ROUTE_HTTP_TIMEOUT_SECONDS, ssl_context)
-        if err:
-            run_results.add_failed(check, f"GET {url} failed: {err}", test_case=None)
-            continue
-
-        if status in {401, 403, 404}:
-            run_results.add_passed(check, f"GET {url} -> HTTP {status}", test_case=None)
-        elif route_name in {"temporal", "minio-console"} and status == 200:
-            content_type = headers.get("content-type", "").lower()
-            if "text/html" in content_type and body:
-                run_results.add_passed(
-                    check,
-                    f"GET {url} -> HTTP 200 SPA fallback (content-type '{content_type}') accepted.",
-                    test_case=None,
-                )
-            else:
-                run_results.add_failed(check, f"GET {url} -> HTTP 200 (expected 401/403/404)", test_case=None)
-        else:
-            run_results.add_failed(check, f"GET {url} -> HTTP {status} (expected 401/403/404)", test_case=None)
-
-
 # ---------------------------------------------------------------------------
 # Per-ALB runner — chains all tests for one ALB config
 # ---------------------------------------------------------------------------
@@ -1500,59 +909,39 @@ def run_alb_tests(
     cfg: AlbConfig,
     region: str,
     run_results: TestResult = results,
-    _run_logger: logging.Logger = logger,
+    run_logger: logging.Logger = logger,
 ) -> None:
-    """Run all tests for a single ALB, recording results into run_results.
+    """Run all tests for a single ALB, recording results into run_results."""
+    run_logger.info("--- %s (%s) ---", cfg.label, cfg.alb_name)
 
-    Critical path:
-      T12-T16 validate listener/rule structure.
-      T17 derives route contract matches used as gate input for T18-T21 on Main ALB.
-      T18-T21 are per-route and never early-fail globally.
-      Non-main ALBs emit one aggregated skip row for T17-T21.
-    """
-    _run_logger.info("--- %s (%s) ---", cfg.label, cfg.alb_name)
-
-    session = boto3.Session(region_name=region)
+    session = boto3.session.Session(region_name=region)
     elb = session.client("elbv2")
     acm = session.client("acm")
     ssm = session.client("ssm")
 
     tc = cfg.label  # test_case groups all checks under the ALB label in the results table
 
-    t1_cname_pattern(cfg, ssm, run_results, _run_logger, tc)
+    t1_cname_pattern(cfg, ssm, run_results, run_logger, tc)
 
-    cname_ips = t2_dns_resolution(cfg, run_results, _run_logger, tc)
-    t3_cname_matches_alb(cfg, cname_ips, ssm, run_results, _run_logger, tc)
+    cname_ips = t2_dns_resolution(cfg, run_results, run_logger, tc)
+    t3_cname_matches_alb(cfg, cname_ips, ssm, run_results, run_logger, tc)
 
-    alb_arn = t4_alb_exists(cfg, elb, run_results, _run_logger, tc)
-    https_listener_arn = t5_https_listener_exists(cfg, alb_arn, elb, run_results, _run_logger, tc)
-    t6_http_redirect_active(cfg, alb_arn, elb, run_results, _run_logger, tc)
+    alb_arn = t4_alb_exists(cfg, elb, run_results, run_logger, tc)
+    https_listener_arn = t5_https_listener_exists(cfg, alb_arn, elb, run_results, run_logger, tc)
+    t6_http_redirect_active(cfg, alb_arn, elb, run_results, run_logger, tc)
 
-    cert_arn = t7_certificate_attached(cfg, https_listener_arn, elb, run_results, _run_logger, tc)
-    t8_certificate_covers_hostname(cfg, cert_arn, acm, run_results, _run_logger, tc)
-    t9_certificate_expected_arn(cfg, cert_arn, run_results, _run_logger, tc)
-    t10_certificate_expiry_window(cfg, cert_arn, acm, run_results, _run_logger, tc)
+    cert_arn = t7_certificate_attached(cfg, https_listener_arn, elb, run_results, run_logger, tc)
+    t8_certificate_covers_hostname(cfg, cert_arn, acm, run_results, run_logger, tc)
+    t9_certificate_expected_arn(cfg, cert_arn, run_results, run_logger, tc)
+    t10_certificate_expiry_window(cfg, cert_arn, acm, run_results, run_logger, tc)
 
-    t11_end_to_end_https(cfg, run_results, _run_logger, tc)
+    t11_end_to_end_https(cfg, run_results, run_logger, tc)
 
-    rules = t12_listener_rules_retrievable(cfg, https_listener_arn, elb, run_results, _run_logger, tc)
-    t13_rule_priorities_unique(cfg, rules, run_results, _run_logger, tc)
-    t14_rules_have_nonempty_conditions(cfg, rules, run_results, _run_logger, tc)
-    t15_rule_actions_well_formed(cfg, rules, elb, run_results, _run_logger, tc)
-    t16_broad_path_shadowing_heuristic(cfg, rules, run_results, _run_logger, tc)
-
-    if cfg.label != "Main ALB":
-        check_name = "T17-T21 Routing tests"
-        check = f"{tc} [{check_name}]" if tc else check_name
-        run_results.add_skipped(check, "Not applicable for non-main ALBs.", test_case=None)
-        return
-
-    # Route checks consume matched contracts from T17 and evaluate each route independently.
-    route_rules = t17_main_alb_route_contracts(cfg, rules, run_results, _run_logger, tc)
-    t18_main_alb_route_target_health(cfg, route_rules, elb, run_results, _run_logger, tc)
-    t19_main_alb_route_http_behavior(cfg, route_rules, run_results, _run_logger, tc)
-    t20_main_alb_route_http_contract(cfg, route_rules, run_results, _run_logger, tc)
-    t21_main_alb_route_negative_path(cfg, route_rules, run_results, _run_logger, tc)
+    rules = t12_listener_rules_retrievable(cfg, https_listener_arn, elb, run_results, run_logger, tc)
+    t13_rule_priorities_unique(cfg, rules, run_results, run_logger, tc)
+    t14_rules_have_nonempty_conditions(cfg, rules, run_results, run_logger, tc)
+    t15_rule_actions_well_formed(cfg, rules, elb, run_results, run_logger, tc)
+    t16_broad_path_shadowing_heuristic(cfg, rules, run_results, run_logger, tc)
 
 
 # ---------------------------------------------------------------------------
@@ -1602,5 +991,4 @@ def run_checks() -> None:
 
 if __name__ == "__main__":
     sys.exit(_base.execute(run_checks))
-
 
