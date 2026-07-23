@@ -691,6 +691,13 @@ def check_s3_object_lifecycle(
         )
         return
 
+    run_logger.debug(
+        "[%s] Target bucket resolved: bucket='%s', source='%s'",
+        test_case,
+        bucket_name,
+        bucket_source,
+    )
+
     run_id = uuid.uuid4().hex
     object_key = f"riai/sanity/{COMPONENT_NAME}/{test_case}/{run_id}.json"
     payload = {
@@ -713,6 +720,9 @@ def check_s3_object_lifecycle(
         bucket_name,
         bucket_source,
     )
+    run_logger.debug("[%s] Prepared object key: %s", test_case, object_key)
+    run_logger.debug("[%s] Prepared payload bytes: %d", test_case, len(payload_bytes))
+    run_logger.debug("[%s] Expected payload sha256: %s", test_case, expected_sha256)
 
     put_succeeded = False
     try:
@@ -733,6 +743,7 @@ def check_s3_object_lifecycle(
         with urlopen(put_request, timeout=timeout_seconds) as put_response:
             if not 200 <= put_response.status < 300:
                 raise ValueError(f"PUT returned HTTP {put_response.status}")
+            run_logger.debug("[%s] PUT succeeded for key '%s' with HTTP %d", test_case, object_key, put_response.status)
         put_succeeded = True
 
         # GET object and verify checksum
@@ -751,13 +762,22 @@ def check_s3_object_lifecycle(
             if get_response.status != 200:
                 raise ValueError(f"GET returned HTTP {get_response.status}")
             response_bytes = get_response.read()
+            run_logger.debug(
+                "[%s] GET succeeded for key '%s' with HTTP %d (bytes=%d)",
+                test_case,
+                object_key,
+                get_response.status,
+                len(response_bytes),
+            )
 
         actual_sha256 = hashlib.sha256(response_bytes).hexdigest()
+        run_logger.debug("[%s] Actual payload sha256: %s", test_case, actual_sha256)
         if actual_sha256 != expected_sha256:
             raise ValueError(
                 "Object checksum mismatch after GET "
                 f"(expected={expected_sha256}, actual={actual_sha256})"
             )
+        run_logger.debug("[%s] Content verification passed for key '%s'", test_case, object_key)
 
         # DELETE object
         delete_request = Request(object_url, method="DELETE")
@@ -774,6 +794,7 @@ def check_s3_object_lifecycle(
         with urlopen(delete_request, timeout=timeout_seconds) as delete_response:
             if not 200 <= delete_response.status < 300:
                 raise ValueError(f"DELETE returned HTTP {delete_response.status}")
+            run_logger.debug("[%s] DELETE succeeded for key '%s' with HTTP %d", test_case, object_key, delete_response.status)
 
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_results.add_passed(
@@ -810,7 +831,7 @@ def check_s3_object_lifecycle(
                 for header_name, header_value in cleanup_headers.items():
                     cleanup_request.add_header(header_name, header_value)
                 with urlopen(cleanup_request, timeout=timeout_seconds):
-                    pass
+                    run_logger.debug("[%s] Final cleanup DELETE attempted for key '%s'", test_case, object_key)
             except (HTTPError, URLError, OSError, ValueError) as cleanup_error:
                 run_logger.warning(
                     "Cleanup warning for MinIO object '%s' in bucket '%s': %s",
