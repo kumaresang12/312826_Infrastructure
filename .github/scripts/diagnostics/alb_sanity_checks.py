@@ -1707,93 +1707,107 @@ def _alb_tags_by_arn(elb: BaseClient, alb_arns: list[str]) -> dict[str, dict[str
     return out
 
 
+def _environment_albs_by_cluster_tag(
+    env: str,
+    elb: BaseClient,
+    cluster_tag_key: str,
+    excluded_alb_names: set[str] | None = None,
+) -> list[dict]:
+    """Return application ALBs that belong to the current environment by cluster tag."""
+    expected_cluster = f"{env}-riai-eks"
+    excluded = {name.strip().lower() for name in (excluded_alb_names or set()) if name.strip()}
+
+    all_albs = _list_application_load_balancers(elb)
+    if not all_albs:
+        return []
+
+    arns = [str(lb.get("LoadBalancerArn", "")) for lb in all_albs if lb.get("LoadBalancerArn")]
+    tags_by_arn = _alb_tags_by_arn(elb, arns)
+
+    matches: list[dict] = []
+    for lb in all_albs:
+        name = str(lb.get("LoadBalancerName", ""))
+        if name.lower() in excluded:
+            continue
+        arn = str(lb.get("LoadBalancerArn", ""))
+        tag_map = tags_by_arn.get(arn, {})
+        if tag_map.get(cluster_tag_key, "") == expected_cluster:
+            matches.append(lb)
+
+    return matches
+
+
 def _discover_litellm_internal_alb(
     env: str,
     elb: BaseClient,
     explicit_alb_name: str,
     cluster_tag_key: str,
     excluded_alb_names: set[str] | None = None,
-) -> tuple[Optional[dict], str, list[dict[str, str | int]]]:
+) -> tuple[Optional[dict], str]:
     """Resolve internal LiteLLM ALB either by explicit name or by tag/name heuristic."""
     expected_cluster = f"{env}-riai-eks"
     excluded = {name.strip().lower() for name in (excluded_alb_names or set()) if name.strip()}
-    candidate_report: list[dict[str, str | int]] = []
 
     if explicit_alb_name:
         if explicit_alb_name.strip().lower() in excluded:
             return None, (
                 f"explicit name '{explicit_alb_name}' is excluded because it is already covered "
                 "by standard ALB tests"
-            ), candidate_report
+            )
         try:
             response = elb.describe_load_balancers(Names=[explicit_alb_name])
             lbs = response.get("LoadBalancers", []) or []
             if lbs:
                 lb = lbs[0]
-                candidate_report.append(
-                    {
-                        "name": str(lb.get("LoadBalancerName", "")),
-                        "scheme": str(lb.get("Scheme", "")),
-                        "cluster_tag": "(explicit)",
-                        "score": 100,
-                        "reason": "explicit name override",
-                    }
-                )
-                return lb, f"explicit name '{explicit_alb_name}'", candidate_report
-            return None, f"explicit name '{explicit_alb_name}' did not return any ALB", candidate_report
-        except ClientError as e:
-            return None, f"explicit name lookup failed for '{explicit_alb_name}': {e}", candidate_report
+                arn = str(lb.get("LoadBalancerArn", ""))
+                scheme = str(lb.get("Scheme", ""))
+                tag_map = _alb_tags_by_arn(elb, [arn]).get(arn, {}) if arn else {}
+                cluster_tag_val = tag_map.get(cluster_tag_key, "")
 
-    all_albs = _list_application_load_balancers(elb)
+                if scheme != "internal":
+                    return None, (
+                        f"explicit ALB '{explicit_alb_name}' is '{scheme}', expected 'internal'"
+                    )
+                if cluster_tag_val != expected_cluster:
+                    return None, (
+                        f"explicit ALB '{explicit_alb_name}' has {cluster_tag_key}='{cluster_tag_val}' "
+                        f"(expected '{expected_cluster}')"
+                    )
+
+                return lb, f"explicit name '{explicit_alb_name}'"
+            return None, f"explicit name '{explicit_alb_name}' did not return any ALB"
+        except ClientError as e:
+            return None, f"explicit name lookup failed for '{explicit_alb_name}': {e}"
+
+    env_albs = _environment_albs_by_cluster_tag(
+        env=env,
+        elb=elb,
+        cluster_tag_key=cluster_tag_key,
+        excluded_alb_names=excluded_alb_names,
+    )
     litellm_candidates = [
-        lb for lb in all_albs
+        lb for lb in env_albs
         if "litellm" in str(lb.get("LoadBalancerName", "")).lower()
-        and str(lb.get("LoadBalancerName", "")).lower() not in excluded
+        and str(lb.get("Scheme", "")).lower() == "internal"
     ]
     if not litellm_candidates:
-        return None, "no ALB name contains 'litellm'", candidate_report
-
-    arns = [str(lb.get("LoadBalancerArn", "")) for lb in litellm_candidates if lb.get("LoadBalancerArn")]
-    tags_by_arn = _alb_tags_by_arn(elb, arns)
-
-    scored: list[tuple[int, dict, str]] = []
-    for lb in litellm_candidates:
-        arn = str(lb.get("LoadBalancerArn", ""))
-        name = str(lb.get("LoadBalancerName", ""))
-        scheme = str(lb.get("Scheme", ""))
-        tag_map = tags_by_arn.get(arn, {})
-        cluster_tag_val = tag_map.get(cluster_tag_key, "")
-
-        score = 0
-        reasons: list[str] = []
-        if cluster_tag_val == expected_cluster:
-            score += 50
-            reasons.append(f"{cluster_tag_key}={expected_cluster}")
-        if scheme == "internal":
-            score += 20
-            reasons.append("scheme=internal")
-        if name.startswith("k8s-litellm-"):
-            score += 10
-            reasons.append("name starts with k8s-litellm-")
-
-        candidate_report.append(
-            {
-                "name": name,
-                "scheme": scheme,
-                "cluster_tag": cluster_tag_val or "(missing)",
-                "score": score,
-                "reason": ", ".join(reasons) if reasons else "name contains litellm",
-            }
+        return None, (
+            f"no internal LiteLLM ALB found with {cluster_tag_key}='{expected_cluster}'"
         )
-        scored.append((score, lb, ", ".join(reasons) if reasons else "name contains litellm"))
 
-    scored.sort(key=lambda item: item[0], reverse=True)
-    candidate_report.sort(key=lambda item: int(item.get("score", 0)), reverse=True)
-    if not scored or scored[0][0] <= 0:
-        return None, f"found litellm ALBs but none matched cluster tag '{cluster_tag_key}={expected_cluster}'", candidate_report
+    # Prefer Kubernetes-managed naming and then deterministic lexical order.
+    litellm_candidates.sort(
+        key=lambda lb: (
+            0 if str(lb.get("LoadBalancerName", "")).startswith("k8s-litellm-") else 1,
+            str(lb.get("LoadBalancerName", "")),
+        )
+    )
 
-    best = scored[0]
-    return best[1], f"heuristic match ({best[2]})", candidate_report
+    best = litellm_candidates[0]
+    reason = f"heuristic match ({cluster_tag_key}={expected_cluster}, scheme=internal, name contains 'litellm')"
+    if len(litellm_candidates) > 1:
+        reason += f"; selected best from {len(litellm_candidates)} env-local candidates"
+    return best, reason
 
 
 def _http_get_plain(url: str, timeout_seconds: int) -> tuple[int, dict[str, str], bytes, Optional[str]]:
@@ -1846,7 +1860,7 @@ def run_litellm_internal_alb_tests(
     session = boto3.Session(region_name=region)
     elb = session.client("elbv2")
 
-    alb, discovery_detail, candidate_report = _discover_litellm_internal_alb(
+    alb, discovery_detail = _discover_litellm_internal_alb(
         env=env,
         elb=elb,
         explicit_alb_name=LITELLM_INTERNAL_ALB_NAME,
@@ -1854,39 +1868,52 @@ def run_litellm_internal_alb_tests(
         excluded_alb_names=excluded_alb_names,
     )
 
-    check_candidates = f"{tc} [L1a: Potential environment ALBs discovered]"
-    if candidate_report:
-        candidate_lines = [
-            (
-                f"{str(item.get('name', ''))} "
-                f"(score={int(item.get('score', 0))}, "
-                f"scheme={str(item.get('scheme', ''))}, "
-                f"{LITELLM_INTERNAL_ALB_CLUSTER_TAG_KEY}={str(item.get('cluster_tag', ''))}, "
-                f"reason={str(item.get('reason', ''))})"
-            )
-            for item in candidate_report
-        ]
-        candidate_text = "; ".join(candidate_lines)
-        if len(candidate_report) > 1:
-            run_results.add_warned(
-                check_candidates,
-                f"Multiple potential ALBs found: {candidate_text}",
-                test_case=None,
-            )
-        else:
-            run_results.add_passed(
-                check_candidates,
-                f"Single potential ALB found: {candidate_text}",
-                test_case=None,
-            )
-    else:
-        run_results.add_skipped(
+    check_candidates = f"{tc} [L1a: Matching internal LiteLLM ALB found]"
+    if alb:
+        run_results.add_passed(
             check_candidates,
-            "No potential Litellm ALB candidates found.",
+            f"Matching internal LiteLLM ALB found ({discovery_detail})",
+            test_case=None,
+        )
+    else:
+        run_results.add_failed(
+            check_candidates,
+            f"No matching internal LiteLLM ALB found ({discovery_detail})",
             test_case=None,
         )
 
-    check_discovery = f"{tc} [L1: Internal LiteLLM ALB discovered]"
+    check_additional = f"{tc} [L6: Additional environment ALBs beyond expected set]"
+    env_local_albs = _environment_albs_by_cluster_tag(
+        env=env,
+        elb=elb,
+        cluster_tag_key=LITELLM_INTERNAL_ALB_CLUSTER_TAG_KEY,
+        excluded_alb_names=None,
+    )
+
+    expected_names = {name.strip().lower() for name in (excluded_alb_names or set()) if name.strip()}
+    if alb:
+        expected_names.add(str(alb.get("LoadBalancerName", "")).strip().lower())
+
+    additional_env_albs = [
+        lb for lb in env_local_albs
+        if str(lb.get("LoadBalancerName", "")).strip().lower() not in expected_names
+    ]
+
+    if additional_env_albs:
+        names = sorted({str(lb.get("LoadBalancerName", "")) for lb in additional_env_albs})
+        run_results.add_warned(
+            check_additional,
+            f"Found additional environment ALBs not in expected set: {', '.join(names)}",
+            test_case=None,
+        )
+    else:
+        run_results.add_passed(
+            check_additional,
+            "No additional environment ALBs found beyond expected set.",
+            test_case=None,
+        )
+
+    check_discovery = f"{tc} [L1b: Internal LiteLLM ALB discovered]"
     if not alb:
         run_results.add_skipped(
             check_discovery,
