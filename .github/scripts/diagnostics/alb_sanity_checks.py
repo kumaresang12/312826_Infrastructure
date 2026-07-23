@@ -1882,37 +1882,6 @@ def run_litellm_internal_alb_tests(
             test_case=None,
         )
 
-    check_additional = f"{tc} [L6: Additional environment ALBs beyond expected set]"
-    env_local_albs = _environment_albs_by_cluster_tag(
-        env=env,
-        elb=elb,
-        cluster_tag_key=LITELLM_INTERNAL_ALB_CLUSTER_TAG_KEY,
-        excluded_alb_names=None,
-    )
-
-    expected_names = {name.strip().lower() for name in (excluded_alb_names or set()) if name.strip()}
-    if alb:
-        expected_names.add(str(alb.get("LoadBalancerName", "")).strip().lower())
-
-    additional_env_albs = [
-        lb for lb in env_local_albs
-        if str(lb.get("LoadBalancerName", "")).strip().lower() not in expected_names
-    ]
-
-    if additional_env_albs:
-        names = sorted({str(lb.get("LoadBalancerName", "")) for lb in additional_env_albs})
-        run_results.add_warned(
-            check_additional,
-            f"Found additional environment ALBs not in expected set: {', '.join(names)}",
-            test_case=None,
-        )
-    else:
-        run_results.add_passed(
-            check_additional,
-            "No additional environment ALBs found beyond expected set.",
-            test_case=None,
-        )
-
     check_discovery = f"{tc} [L1b: Internal LiteLLM ALB discovered]"
     if not alb:
         run_results.add_skipped(
@@ -1987,7 +1956,38 @@ def run_litellm_internal_alb_tests(
     else:
         run_results.add_passed(check_connectivity, f"GET {root_url} -> HTTP {status_root}", test_case=None)
 
-    check_litellm = f"{tc} [L5: LiteLLM health endpoint over internal ALB]"
+    check_additional = "Other Internal ALB [L5: Additional environment ALBs beyond expected set]"
+    env_local_albs = _environment_albs_by_cluster_tag(
+        env=env,
+        elb=elb,
+        cluster_tag_key=LITELLM_INTERNAL_ALB_CLUSTER_TAG_KEY,
+        excluded_alb_names=None,
+    )
+
+    expected_names = {name.strip().lower() for name in (excluded_alb_names or set()) if name.strip()}
+    if alb:
+        expected_names.add(str(alb.get("LoadBalancerName", "")).strip().lower())
+
+    additional_env_albs = [
+        lb for lb in env_local_albs
+        if str(lb.get("LoadBalancerName", "")).strip().lower() not in expected_names
+    ]
+
+    if additional_env_albs:
+        names = sorted({str(lb.get("LoadBalancerName", "")) for lb in additional_env_albs})
+        run_results.add_warned(
+            check_additional,
+            f"Found additional environment ALBs not in expected set: {', '.join(names)}",
+            test_case=None,
+        )
+    else:
+        run_results.add_passed(
+            check_additional,
+            "No additional environment ALBs found beyond expected set.",
+            test_case=None,
+        )
+
+    check_litellm = f"{tc} [L6: LiteLLM health endpoint over internal ALB]"
     health_path = LITELLM_INTERNAL_ALB_HEALTH_PATH
     if not health_path.startswith("/"):
         health_path = f"/{health_path}"
