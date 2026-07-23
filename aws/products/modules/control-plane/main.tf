@@ -50,6 +50,14 @@ data "keycloak_role" "authorized_idp" {
   name     = local.authorized_idp_role_name
 }
 
+data "keycloak_role" "control_plane_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "control-plane-opa-manager"
+}
+
+# workspace_admin role lookup (from secgov)
+# Used by cross-products for restricted mode group assignments
 data "keycloak_openid_client" "secgov_backend_core" {
   realm_id  = var.keycloak_realm_name
   client_id = "sec-gov-control-plane-backend-core"
