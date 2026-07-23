@@ -54,6 +54,7 @@ resource "aws_vpc_security_group_ingress_rule" "task_from_alb" {
   from_port                    = each.value.container_port
   to_port                      = each.value.container_port
   ip_protocol                  = "tcp"
+  description                  = "ALB health checks and traffic"
 }
 
 resource "aws_vpc_security_group_egress_rule" "alb_to_task" {
@@ -64,6 +65,7 @@ resource "aws_vpc_security_group_egress_rule" "alb_to_task" {
   from_port                    = each.value.container_port
   to_port                      = each.value.container_port
   ip_protocol                  = "tcp"
+  description                  = "Forward traffic to ECS tasks"
 }
 
 resource "aws_vpc_security_group_egress_rule" "task_https" {
@@ -85,6 +87,7 @@ resource "aws_vpc_security_group_egress_rule" "task_dns_udp" {
   from_port         = 53
   to_port           = 53
   ip_protocol       = "udp"
+  description       = "DNS resolution (UDP)"
 }
 
 resource "aws_vpc_security_group_egress_rule" "task_dns_tcp" {
@@ -95,6 +98,7 @@ resource "aws_vpc_security_group_egress_rule" "task_dns_tcp" {
   from_port         = 53
   to_port           = 53
   ip_protocol       = "tcp"
+  description       = "DNS resolution (TCP)"
 }
 
 resource "aws_security_group" "documentdb" {
@@ -109,6 +113,7 @@ resource "aws_vpc_security_group_ingress_rule" "documentdb_from_pinkconnect" {
   from_port                    = 27017
   to_port                      = 27017
   ip_protocol                  = "tcp"
+  description                  = "PinkConnect task access to DocumentDB"
 }
 
 resource "aws_vpc_security_group_egress_rule" "pinkconnect_to_documentdb" {
@@ -117,4 +122,5 @@ resource "aws_vpc_security_group_egress_rule" "pinkconnect_to_documentdb" {
   from_port                    = 27017
   to_port                      = 27017
   ip_protocol                  = "tcp"
+  description                  = "PinkConnect egress to DocumentDB"
 }
