@@ -10,7 +10,7 @@ locals {
     "network/public_subnet_ids"    = join(",", aws_subnet.public[*].id)
     "network/private_subnet_ids"   = join(",", aws_subnet.private[*].id)
     "network/nat_gateway_ids"      = join(",", aws_nat_gateway.this[*].id)
-    "network/vpc_endpoint_ids"     = coalesce(join(",", concat([for endpoint in aws_vpc_endpoint.interface : endpoint.id], aws_vpc_endpoint.s3[*].id)), "none")
+    "network/vpc_endpoint_ids"     = var.enable_vpc_endpoints ? join(",", concat([for endpoint in aws_vpc_endpoint.interface : endpoint.id], aws_vpc_endpoint.s3[*].id)) : "none"
     "ecr/pinkconnect/name"         = aws_ecr_repository.this["pinkconnect"].name
     "ecr/pinkconnect/arn"          = aws_ecr_repository.this["pinkconnect"].arn
     "ecr/pinkconnect/url"          = aws_ecr_repository.this["pinkconnect"].repository_url
