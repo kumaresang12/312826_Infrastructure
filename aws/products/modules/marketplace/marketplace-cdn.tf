@@ -207,8 +207,8 @@ resource "aws_cloudfront_distribution" "marketplace" {
 
   lifecycle {
     precondition {
-      condition     = var.marketplace_cdn_acm_certificate_arn == "" || var.domain_name != ""
-      error_message = "domain_name must be set when marketplace_cdn_acm_certificate_arn is provided."
+      condition     = var.marketplace_cdn_acm_certificate_arn == "" || var.marketplace_cdn_custom_domain != ""
+      error_message = "marketplace_cdn_custom_domain must be set when marketplace_cdn_acm_certificate_arn is provided."
     }
   }
 }
