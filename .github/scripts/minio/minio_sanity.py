@@ -697,6 +697,12 @@ def check_s3_object_lifecycle(
         bucket_name,
         bucket_source,
     )
+    run_logger.info(
+        "===> [%s] Using MinIO bucket '%s' (source: %s) for object lifecycle test <===",
+        test_case,
+        bucket_name,
+        bucket_source,
+    )
 
     run_id = uuid.uuid4().hex
     object_key = f"riai/sanity/{COMPONENT_NAME}/{test_case}/{run_id}.json"
