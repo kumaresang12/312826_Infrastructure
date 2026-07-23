@@ -214,8 +214,6 @@ jobs:
     name: Publish validated release selectors
     runs-on: ubuntu-latest
     needs: validate-images
-    environment:
-      name: pinkfish-${{ needs.validate-images.outputs.account_name_lower }}
     permissions:
       id-token: write
       contents: read
