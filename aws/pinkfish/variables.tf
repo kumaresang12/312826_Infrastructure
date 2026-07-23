@@ -133,7 +133,7 @@ variable "vpc_interface_endpoints" {
 
 variable "enable_vpc_flow_logs" {
   type    = bool
-  default = false
+  default = true
 }
 
 variable "flow_log_retention_days" {
@@ -293,12 +293,12 @@ variable "mcpfarm" {
 
 variable "enable_fargate_spot" {
   type    = bool
-  default = true
+  default = false
 }
 
 variable "container_insights" {
   type    = bool
-  default = true
+  default = false
 }
 
 variable "log_retention_days" {

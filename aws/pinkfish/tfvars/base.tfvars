@@ -12,4 +12,3 @@ pinkconnect_ecr_repository_name = "pinkconnect"
 mcpfarm_ecr_repository_name     = "mcpfarm"
 
 allowed_alb_ingress_cidrs = ["0.0.0.0/0"]
-container_insights        = true
