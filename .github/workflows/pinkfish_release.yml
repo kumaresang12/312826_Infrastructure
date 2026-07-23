@@ -276,7 +276,7 @@ jobs:
           MCPFARM_DIGEST: ${{ needs.validate-images.outputs.mcpfarm_digest }}
         run: |
           set -euo pipefail
-          SSM_ENV_NAME="${{ vars.PINKFISH_ENVIRONMENT_NAME || env.ACCOUNT_LOWER }}"
+          SSM_ENV_NAME="${ACCOUNT_LOWER}"
           PREFIX="/${SSM_ENV_NAME}/riai/pinkfish/releases"
           SELECTORS=(
             bundle_version

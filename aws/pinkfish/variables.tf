@@ -7,7 +7,6 @@ variable "aws_region" {
 variable "expected_aws_account_id" {
   description = "AWS account that may own this root."
   type        = string
-  default     = "787673060237"
   validation {
     condition     = can(regex("^[0-9]{12}$", var.expected_aws_account_id))
     error_message = "expected_aws_account_id must be a 12-digit account ID."

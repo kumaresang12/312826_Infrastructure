@@ -1,7 +1,8 @@
 # Common defaults. The deployment workflow supplies environment_name,
-# regional_certificate_arn, route53_zone_id, and environment-specific DNS.
-aws_region              = "us-east-1"
-expected_aws_account_id = "787673060237"
+# regional_certificate_arn, expected_aws_account_id,
+# and environment-specific DNS via -var arguments.
+aws_region      = "us-east-1"
+enable_route53  = false
 
 client_id  = "312826"
 product    = "RIAI"

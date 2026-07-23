@@ -969,7 +969,6 @@ jobs:
       # ========================================
       - name: "[Pinkfish] OpenTofu Init"
         id: pinkfish-init
-        if: vars.PINKFISH_ENABLED == 'true'
         continue-on-error: true
         working-directory: aws/pinkfish
         shell: bash
@@ -992,13 +991,13 @@ jobs:
         if: steps.pinkfish-init.outcome == 'success'
         shell: bash
         env:
-          MCPFARM_ALIASES: ${{ vars.PINKFISH_MCPFARM_DOMAIN_ALIASES_JSON }}
           ACCOUNT_UPPER: ${{ steps.aws-vars.outputs.account_name_upper }}
         run: |
           ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}"
           ACCOUNT_LOWER="$(echo "$ACCOUNT_UPPER" | tr '[:upper:]' '[:lower:]')"
-          SSM_ENV_NAME="${{ vars.PINKFISH_ENVIRONMENT_NAME || '' }}"
-          [ -z "$SSM_ENV_NAME" ] && SSM_ENV_NAME="$ACCOUNT_LOWER"
+
+          # ALB certificate: repo-level AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN (same as foundation)
+          ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
 
           # Determine environment_type from account
           case "$ACCOUNT_LOWER" in
@@ -1010,21 +1009,13 @@ jobs:
           esac
 
           echo "PINKFISH_ENV_TYPE=$ENV_TYPE" >> "$GITHUB_ENV"
-          echo "PINKFISH_ENV_NAME=$SSM_ENV_NAME" >> "$GITHUB_ENV"
+          echo "PINKFISH_ENV_NAME=$ACCOUNT_LOWER" >> "$GITHUB_ENV"
 
           {
             echo 'PINKFISH_VARS<<EOF'
             echo "deployment_mode=full"
             echo "expected_aws_account_id=${ACCOUNT_ID}"
-            echo "environment_name=${SSM_ENV_NAME}"
-            echo 'route53_zone_id=${{ vars.PINKFISH_ROUTE53_HOSTED_ZONE_ID }}'
-            echo 'pinkconnect_hostname=${{ vars.PINKFISH_PINKCONNECT_DOMAIN }}'
-            echo 'pinkconnect_origin_hostname=${{ vars.PINKFISH_PINKCONNECT_ORIGIN_DOMAIN }}'
-            echo 'mcpfarm_hostname=${{ vars.PINKFISH_MCPFARM_DOMAIN }}'
-            echo 'regional_certificate_arn=${{ vars.PINKFISH_ALB_CERTIFICATE_ARN }}'
-            [ -n "${{ vars.PINKFISH_CLOUDFRONT_CERTIFICATE_ARN }}" ] && echo 'cloudfront_certificate_arn=${{ vars.PINKFISH_CLOUDFRONT_CERTIFICATE_ARN }}'
-            [ -n "${{ vars.PINKFISH_ALARM_SNS_TOPIC_ARN }}" ] && echo 'alarm_notification_topic_arn=${{ vars.PINKFISH_ALARM_SNS_TOPIC_ARN }}'
-            [ -n "$MCPFARM_ALIASES" ] && echo "mcpfarm_aliases=${MCPFARM_ALIASES}"
+            [ -n "$ALB_CERT_ARN" ] && echo "regional_certificate_arn=${ALB_CERT_ARN}"
             echo EOF
           } >> "$GITHUB_ENV"
 
@@ -1034,14 +1025,13 @@ jobs:
         continue-on-error: true
         working-directory: aws/pinkfish
         shell: bash
-        env:
-          TF_VAR_mcpfarm_aliases: ${{ vars.PINKFISH_MCPFARM_DOMAIN_ALIASES_JSON || '[]' }}
         run: |
           set -euo pipefail
           # Build var args from PINKFISH_VARS (newline-separated key=value)
           VAR_ARGS=(
             -var-file="tfvars/base.tfvars"
             -var-file="tfvars/${PINKFISH_ENV_TYPE}.tfvars"
+            -var="environment_name=${PINKFISH_ENV_NAME}"
             -var="aws_region=${{ vars.AWS_REGION }}"
           )
           while IFS= read -r line; do
@@ -1066,9 +1056,7 @@ jobs:
         run: |
           RESULT="skipped"
           SUMMARY="-"
-          if [ "${{ vars.PINKFISH_ENABLED }}" != "true" ]; then
-            RESULT="skipped"
-          elif [ "${{ steps.pinkfish-init.outcome }}" == "failure" ]; then
+          if [ "${{ steps.pinkfish-init.outcome }}" == "failure" ]; then
             RESULT="init_failed"
           elif [ "${{ steps.pinkfish-plan.outcome }}" == "success" ]; then
             RESULT="success"

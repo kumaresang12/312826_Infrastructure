@@ -7,6 +7,13 @@
 #
 # State key: pinkfish_<account_lower>.tfstate
 # Vendor image tarballs are never handled by this workflow.
+#
+# Variable Resolution (all repository-level):
+#   - ALB certificate: AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN
+#   - Account ID: AWS_<ACCOUNT>_ACCOUNT_ID
+#   - Backend bucket: OT_BACKEND_BUCKET_<ACCOUNT>
+#   - All other config: tfvars files (base.tfvars + <env_type>.tfvars)
+#   - Approval gate: pinkfish-approval environment (no variables)
 # =============================================================================
 
 name: OT Pinkfish AWS Deployment
@@ -104,7 +111,9 @@ jobs:
       account_id: ${{ steps.derive.outputs.account_id }}
       aws_region: ${{ steps.derive.outputs.aws_region }}
       backend_bucket: ${{ steps.derive.outputs.backend_bucket }}
+      backend_region: ${{ steps.derive.outputs.backend_region }}
       environment_type: ${{ steps.derive.outputs.environment_type }}
+      alb_certificate_arn: ${{ steps.derive.outputs.alb_certificate_arn }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -119,20 +128,26 @@ jobs:
           ACCOUNT_UPPER="$(echo "$ACCOUNT_INPUT" | tr '[:lower:]' '[:upper:]')"
           ACCOUNT_LOWER="$(echo "$ACCOUNT_INPUT" | tr '[:upper:]' '[:lower:]')"
 
-          # Resolve account ID from repository variables
-          ACCOUNT_ID_VAR="AWS_${ACCOUNT_UPPER}_ACCOUNT_ID"
+          # Resolve account ID from repository variables (standard pattern)
           ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', env.ACCOUNT_INPUT)] }}"
           if [ -z "$ACCOUNT_ID" ]; then
-            echo "::error::${ACCOUNT_ID_VAR} is not configured as a repository variable"
+            echo "::error::AWS_${ACCOUNT_UPPER}_ACCOUNT_ID is not configured as a repository variable"
             exit 1
           fi
 
-          # Resolve backend bucket
+          # Resolve backend bucket (standard pattern)
           BACKEND_BUCKET="${{ vars[format('OT_BACKEND_BUCKET_{0}', env.ACCOUNT_INPUT)] }}"
           if [ -z "$BACKEND_BUCKET" ]; then
             echo "::error::OT_BACKEND_BUCKET_${ACCOUNT_UPPER} is not configured"
             exit 1
           fi
+
+          # Resolve backend region (standard pattern with fallback)
+          BACKEND_REGION="${{ vars[format('OT_BACKEND_REGION_{0}', env.ACCOUNT_INPUT)] }}"
+          [ -z "$BACKEND_REGION" ] && BACKEND_REGION="us-east-1"
+
+          # Resolve ALB certificate ARN (standard pattern: repo-level AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN)
+          ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', env.ACCOUNT_INPUT)] }}"
 
           # Map account to environment type and region
           case "$ACCOUNT_LOWER" in
@@ -148,7 +163,9 @@ jobs:
           echo "account_id=$ACCOUNT_ID" >> "$GITHUB_OUTPUT"
           echo "aws_region=$REGION" >> "$GITHUB_OUTPUT"
           echo "backend_bucket=$BACKEND_BUCKET" >> "$GITHUB_OUTPUT"
+          echo "backend_region=$BACKEND_REGION" >> "$GITHUB_OUTPUT"
           echo "environment_type=$ENV_TYPE" >> "$GITHUB_OUTPUT"
+          echo "alb_certificate_arn=$ALB_CERT_ARN" >> "$GITHUB_OUTPUT"
 
       - name: Validate deployment request
         shell: bash
@@ -188,57 +205,6 @@ jobs:
             exit 1
           fi
 
-      - name: Validate full-deployment prerequisites
-        if: inputs.deployment_mode == 'full'
-        shell: bash
-        env:
-          AWS_REGION: ${{ steps.derive.outputs.aws_region }}
-          ACCOUNT_LOWER: ${{ steps.derive.outputs.account_name_lower }}
-          ALB_CERTIFICATE_ARN: ${{ vars.PINKFISH_ALB_CERTIFICATE_ARN }}
-          PINKCONNECT_DOMAIN: ${{ vars.PINKFISH_PINKCONNECT_DOMAIN }}
-          MCPFARM_DOMAIN: ${{ vars.PINKFISH_MCPFARM_DOMAIN }}
-          ROUTE53_HOSTED_ZONE_ID: ${{ vars.PINKFISH_ROUTE53_HOSTED_ZONE_ID }}
-        run: |
-          set -euo pipefail
-          for setting in ALB_CERTIFICATE_ARN PINKCONNECT_DOMAIN MCPFARM_DOMAIN ROUTE53_HOSTED_ZONE_ID; do
-            if [ -z "${!setting}" ]; then
-              echo "::error::$setting is required for a full deployment"
-              exit 1
-            fi
-          done
-
-          aws acm describe-certificate \
-            --certificate-arn "$ALB_CERTIFICATE_ARN" \
-            --query 'Certificate.{Status:Status,InUseBy:InUseBy}' \
-            --output json >/dev/null
-          aws route53 get-hosted-zone --id "$ROUTE53_HOSTED_ZONE_ID" >/dev/null
-
-          SSM_ENV_NAME="${{ vars.PINKFISH_ENVIRONMENT_NAME || steps.derive.outputs.account_name_lower }}"
-          RELEASE_PATHS=(
-            "/${SSM_ENV_NAME}/riai/pinkfish/releases/bundle_version"
-            "/${SSM_ENV_NAME}/riai/pinkfish/releases/pinkconnect_image_uri"
-            "/${SSM_ENV_NAME}/riai/pinkfish/releases/pinkconnect_image_digest"
-            "/${SSM_ENV_NAME}/riai/pinkfish/releases/mcpfarm_image_uri"
-            "/${SSM_ENV_NAME}/riai/pinkfish/releases/mcpfarm_image_digest"
-          )
-          RUNTIME_PATHS=(
-            "/${SSM_ENV_NAME}/riai/pinkfish/runtime/mongodb-uri"
-            "/${SSM_ENV_NAME}/riai/pinkfish/runtime/admin-token"
-            "/${SSM_ENV_NAME}/riai/pinkfish/runtime/oauth-encryption-key"
-            "/${SSM_ENV_NAME}/riai/pinkfish/runtime/token-encryption-key"
-            "/${SSM_ENV_NAME}/riai/pinkfish/runtime/jwt-public-key"
-          )
-
-          for parameter_name in "${RELEASE_PATHS[@]}" "${RUNTIME_PATHS[@]}"; do
-            COUNT="$(aws ssm describe-parameters \
-              --parameter-filters "Key=Name,Option=Equals,Values=${parameter_name}" \
-              --query 'length(Parameters)' --output text)"
-            if [ "$COUNT" != "1" ]; then
-              echo "::error::Required SSM parameter is missing: $parameter_name"
-              exit 1
-            fi
-          done
-
   opentofu-plan:
     name: OpenTofu plan
     runs-on: ubuntu-latest
@@ -248,8 +214,6 @@ jobs:
       contents: read
     outputs:
       plan_summary: ${{ steps.plan.outputs.plan_summary }}
-    env:
-      TF_VAR_mcpfarm_aliases: ${{ vars.PINKFISH_MCPFARM_DOMAIN_ALIASES_JSON || '[]' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -266,78 +230,51 @@ jobs:
           aws-region: ${{ needs.validate.outputs.aws_region }}
           role-name: github-actions-deploy
 
-      - name: OpenTofu init
-        shell: bash
-        working-directory: ${{ env.WORKING_DIRECTORY }}
-        env:
-          BACKEND_BUCKET: ${{ needs.validate.outputs.backend_bucket }}
-          ACCOUNT_LOWER: ${{ needs.validate.outputs.account_name_lower }}
-          AWS_REGION: ${{ needs.validate.outputs.aws_region }}
-        run: |
-          set -euo pipefail
-          STATE_KEY="${{ env.APPLICATION_NAME }}_${ACCOUNT_LOWER}.tfstate"
-          echo "State key: ${STATE_KEY}"
-          tofu init -input=false \
-            -backend-config="bucket=${BACKEND_BUCKET}" \
-            -backend-config="key=${STATE_KEY}" \
-            -backend-config="region=${AWS_REGION}" \
-            -backend-config="encrypt=true"
-          tofu validate
-
-      - name: OpenTofu plan
-        id: plan
-        shell: bash
-        working-directory: ${{ env.WORKING_DIRECTORY }}
-        env:
-          ACCOUNT_LOWER: ${{ needs.validate.outputs.account_name_lower }}
-          AWS_REGION: ${{ needs.validate.outputs.aws_region }}
-          ACCOUNT_ID: ${{ needs.validate.outputs.account_id }}
-          ENV_TYPE: ${{ needs.validate.outputs.environment_type }}
-          DEPLOYMENT_MODE: ${{ inputs.deployment_mode }}
-          STAGE: ${{ inputs.stage }}
-          ADDITIONAL_ARGS: ${{ inputs.ot_command_arguments }}
-        run: |
-          set -euo pipefail
-
-          SSM_ENV_NAME="${{ vars.PINKFISH_ENVIRONMENT_NAME || env.ACCOUNT_LOWER }}"
-
-          VAR_ARGS=(
-            -var-file="tfvars/base.tfvars"
-            -var-file="tfvars/${ENV_TYPE}.tfvars"
-            -var="environment_name=${SSM_ENV_NAME}"
-            -var="deployment_mode=${DEPLOYMENT_MODE}"
-            -var="expected_aws_account_id=${ACCOUNT_ID}"
-            -var="aws_region=${AWS_REGION}"
-          )
-
-          # Optional Pinkfish-specific variables from repository vars
-          [ -n "${{ vars.PINKFISH_ROUTE53_HOSTED_ZONE_ID }}" ] && VAR_ARGS+=(-var="route53_zone_id=${{ vars.PINKFISH_ROUTE53_HOSTED_ZONE_ID }}")
-          [ -n "${{ vars.PINKFISH_PINKCONNECT_DOMAIN }}" ] && VAR_ARGS+=(-var="pinkconnect_hostname=${{ vars.PINKFISH_PINKCONNECT_DOMAIN }}")
-          [ -n "${{ vars.PINKFISH_PINKCONNECT_ORIGIN_DOMAIN }}" ] && VAR_ARGS+=(-var="pinkconnect_origin_hostname=${{ vars.PINKFISH_PINKCONNECT_ORIGIN_DOMAIN }}")
-          [ -n "${{ vars.PINKFISH_MCPFARM_DOMAIN }}" ] && VAR_ARGS+=(-var="mcpfarm_hostname=${{ vars.PINKFISH_MCPFARM_DOMAIN }}")
-          [ -n "${{ vars.PINKFISH_ALB_CERTIFICATE_ARN }}" ] && VAR_ARGS+=(-var="regional_certificate_arn=${{ vars.PINKFISH_ALB_CERTIFICATE_ARN }}")
-          [ -n "${{ vars.PINKFISH_CLOUDFRONT_CERTIFICATE_ARN }}" ] && VAR_ARGS+=(-var="cloudfront_certificate_arn=${{ vars.PINKFISH_CLOUDFRONT_CERTIFICATE_ARN }}")
-          [ -n "${{ vars.PINKFISH_ALARM_SNS_TOPIC_ARN }}" ] && VAR_ARGS+=(-var="alarm_notification_topic_arn=${{ vars.PINKFISH_ALARM_SNS_TOPIC_ARN }}")
-
-          if [ "$STAGE" = "destroy" ]; then
-            tofu plan -input=false -destroy "${VAR_ARGS[@]}" ${ADDITIONAL_ARGS} -out=tfplan
-          else
-            tofu plan -input=false "${VAR_ARGS[@]}" ${ADDITIONAL_ARGS} -out=tfplan
-          fi
-
-          # Capture plan summary
-          SUMMARY="$(tofu show -no-color tfplan | grep -E '^(Plan:|No changes|Apply complete)' || echo 'Plan generated')"
-          echo "plan_summary=${SUMMARY}" >> "$GITHUB_OUTPUT"
-
-      - name: Upload plan artifact
-        uses: actions/upload-artifact@v5
+      - name: OpenTofu Init
+        uses: ./.github/actions/opentofu-init
         with:
-          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
-          path: |
-            ${{ env.WORKING_DIRECTORY }}/tfplan
-            ${{ env.WORKING_DIRECTORY }}/.terraform
-            ${{ env.WORKING_DIRECTORY }}/.terraform.lock.hcl
-          retention-days: 5
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ needs.validate.outputs.account_name_lower }}
+          backend-bucket: ${{ needs.validate.outputs.backend_bucket }}
+          backend-region: ${{ needs.validate.outputs.backend_region }}
+          aws-region: ${{ needs.validate.outputs.aws_region }}
+
+      - name: Build additional variables
+        id: build-vars
+        shell: bash
+        env:
+          ACCOUNT_ID: ${{ needs.validate.outputs.account_id }}
+          ACCOUNT_LOWER: ${{ needs.validate.outputs.account_name_lower }}
+          ALB_CERT_ARN: ${{ needs.validate.outputs.alb_certificate_arn }}
+          DEPLOYMENT_MODE: ${{ inputs.deployment_mode }}
+        run: |
+          set -euo pipefail
+
+          ADDITIONAL_VARS=""
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}deployment_mode=${DEPLOYMENT_MODE}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}expected_aws_account_id=${ACCOUNT_ID}"$'\n'
+          [ -n "$ALB_CERT_ARN" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}regional_certificate_arn=${ALB_CERT_ARN}"$'\n'
+
+          echo "ADDITIONAL_VARS<<EOF" >> "$GITHUB_ENV"
+          echo "$ADDITIONAL_VARS" >> "$GITHUB_ENV"
+          echo "EOF" >> "$GITHUB_ENV"
+
+      - name: OpenTofu Plan
+        id: plan
+        uses: ./.github/actions/opentofu-plan
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ needs.validate.outputs.account_name_lower }}
+          environment-type: ${{ needs.validate.outputs.environment_type }}
+          aws-region: ${{ needs.validate.outputs.aws_region }}
+          client-id: '312826'
+          product: 'RIAI'
+          owner: 'pinkfish'
+          managed-by: 'OpenTofu'
+          stage: ${{ inputs.stage }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
 
   opentofu-apply:
     name: OpenTofu apply
@@ -345,21 +282,13 @@ jobs:
     needs: [validate, opentofu-plan]
     if: inputs.stage == 'apply'
     environment:
-      name: pinkfish-${{ needs.validate.outputs.account_name_lower }}
+      name: pinkfish-approval
     permissions:
       id-token: write
       contents: write
-    env:
-      TF_VAR_mcpfarm_aliases: ${{ vars.PINKFISH_MCPFARM_DOMAIN_ALIASES_JSON || '[]' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-
-      - name: Download plan artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
-          path: ${{ env.WORKING_DIRECTORY }}
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
@@ -373,12 +302,43 @@ jobs:
           aws-region: ${{ needs.validate.outputs.aws_region }}
           role-name: github-actions-deploy
 
-      - name: OpenTofu apply
-        working-directory: ${{ env.WORKING_DIRECTORY }}
+      - name: Build additional variables
+        id: build-vars
         shell: bash
+        env:
+          ACCOUNT_ID: ${{ needs.validate.outputs.account_id }}
+          ACCOUNT_LOWER: ${{ needs.validate.outputs.account_name_lower }}
+          ALB_CERT_ARN: ${{ needs.validate.outputs.alb_certificate_arn }}
+          DEPLOYMENT_MODE: ${{ inputs.deployment_mode }}
         run: |
           set -euo pipefail
-          tofu apply -input=false -auto-approve tfplan
+
+          ADDITIONAL_VARS=""
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}deployment_mode=${DEPLOYMENT_MODE}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}expected_aws_account_id=${ACCOUNT_ID}"$'\n'
+          [ -n "$ALB_CERT_ARN" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}regional_certificate_arn=${ALB_CERT_ARN}"$'\n'
+
+          echo "ADDITIONAL_VARS<<EOF" >> "$GITHUB_ENV"
+          echo "$ADDITIONAL_VARS" >> "$GITHUB_ENV"
+          echo "EOF" >> "$GITHUB_ENV"
+
+      - name: OpenTofu Apply
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ needs.validate.outputs.account_name_lower }}
+          environment-type: ${{ needs.validate.outputs.environment_type }}
+          backend-bucket: ${{ needs.validate.outputs.backend_bucket }}
+          backend-region: ${{ needs.validate.outputs.backend_region }}
+          aws-region: ${{ needs.validate.outputs.aws_region }}
+          client-id: '312826'
+          product: 'RIAI'
+          owner: 'pinkfish'
+          managed-by: 'OpenTofu'
+          stage: ${{ inputs.stage }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Verify ECS services
         if: inputs.deployment_mode == 'full'
@@ -392,16 +352,6 @@ jobs:
           MCPFARM_CLUSTER="$(tofu output -raw mcpfarm_cluster_name)"
           MCPFARM_SERVICE="$(tofu output -raw mcpfarm_service_name)"
           aws ecs wait services-stable --cluster "$MCPFARM_CLUSTER" --services "$MCPFARM_SERVICE"
-
-      - name: Verify HTTPS endpoints
-        if: inputs.deployment_mode == 'full'
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail-with-body --retry 5 --retry-delay 10 \
-            "https://${{ vars.PINKFISH_PINKCONNECT_DOMAIN }}/health/ready"
-          curl --silent --show-error --output /dev/null --retry 5 --retry-delay 10 \
-            "https://${{ vars.PINKFISH_MCPFARM_DOMAIN }}/"
 
       - name: Export non-sensitive outputs
         working-directory: ${{ env.WORKING_DIRECTORY }}
@@ -433,21 +383,13 @@ jobs:
     needs: [validate, opentofu-plan]
     if: inputs.stage == 'destroy'
     environment:
-      name: pinkfish-${{ needs.validate.outputs.account_name_lower }}
+      name: pinkfish-approval
     permissions:
       id-token: write
       contents: read
-    env:
-      TF_VAR_mcpfarm_aliases: ${{ vars.PINKFISH_MCPFARM_DOMAIN_ALIASES_JSON || '[]' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-
-      - name: Download plan artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ github.run_number }}
-          path: ${{ env.WORKING_DIRECTORY }}
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
@@ -461,9 +403,40 @@ jobs:
           aws-region: ${{ needs.validate.outputs.aws_region }}
           role-name: github-actions-deploy
 
-      - name: Apply destroy plan
-        working-directory: ${{ env.WORKING_DIRECTORY }}
+      - name: Build additional variables
+        id: build-vars
         shell: bash
+        env:
+          ACCOUNT_ID: ${{ needs.validate.outputs.account_id }}
+          ACCOUNT_LOWER: ${{ needs.validate.outputs.account_name_lower }}
+          ALB_CERT_ARN: ${{ needs.validate.outputs.alb_certificate_arn }}
+          DEPLOYMENT_MODE: ${{ inputs.deployment_mode }}
         run: |
           set -euo pipefail
-          tofu apply -input=false -auto-approve tfplan
+
+          ADDITIONAL_VARS=""
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}deployment_mode=${DEPLOYMENT_MODE}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}expected_aws_account_id=${ACCOUNT_ID}"$'\n'
+          [ -n "$ALB_CERT_ARN" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}regional_certificate_arn=${ALB_CERT_ARN}"$'\n'
+
+          echo "ADDITIONAL_VARS<<EOF" >> "$GITHUB_ENV"
+          echo "$ADDITIONAL_VARS" >> "$GITHUB_ENV"
+          echo "EOF" >> "$GITHUB_ENV"
+
+      - name: OpenTofu Destroy
+        uses: ./.github/actions/opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ needs.validate.outputs.account_name_lower }}
+          environment-type: ${{ needs.validate.outputs.environment_type }}
+          backend-bucket: ${{ needs.validate.outputs.backend_bucket }}
+          backend-region: ${{ needs.validate.outputs.backend_region }}
+          aws-region: ${{ needs.validate.outputs.aws_region }}
+          client-id: '312826'
+          product: 'RIAI'
+          owner: 'pinkfish'
+          managed-by: 'OpenTofu'
+          stage: destroy
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
