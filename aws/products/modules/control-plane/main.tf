@@ -69,12 +69,6 @@ data "keycloak_role" "workspace_admin" {
   name      = "workspace-admin"
 }
 
-data "keycloak_role" "control_plane_opa_manager" {
-  realm_id  = var.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core.id
-  name      = "control-plane-opa-manager"
-}
-
 resource "keycloak_role" "control_plane_admin" {
   realm_id    = var.keycloak_realm_name
   name        = local.control_plane_admin_role
