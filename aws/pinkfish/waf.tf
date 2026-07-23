@@ -161,7 +161,7 @@ resource "aws_cloudwatch_log_group" "waf_cloudfront" {
 resource "aws_cloudwatch_log_resource_policy" "waf" {
   count = var.enable_waf || (var.enable_cloudfront && var.enable_cloudfront_waf) ? 1 : 0
 
-  policy_name = "${local.resource_prefix}pinkfish-waf-logs"
+  policy_name = "waf-logs-${local.resource_prefix}pinkfish-${var.environment_name}"
   policy_document = jsonencode({
     Version = "2012-10-17"
     Statement = [{

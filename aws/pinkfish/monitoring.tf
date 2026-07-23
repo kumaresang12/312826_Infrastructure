@@ -244,12 +244,14 @@ resource "aws_cloudwatch_event_target" "ecs_deployment_failed" {
 
   rule = aws_cloudwatch_event_rule.ecs_deployment_failed[0].name
   arn  = aws_cloudwatch_log_group.ecs_deployment_events[0].arn
+
+  depends_on = [aws_cloudwatch_log_resource_policy.events]
 }
 
 resource "aws_cloudwatch_log_resource_policy" "events" {
   count = local.alarms_full_enabled ? 1 : 0
 
-  policy_name = "${local.resource_prefix}pinkfish-events"
+  policy_name = "${local.resource_prefix}pinkfish-events-${var.environment_name}"
   policy_document = jsonencode({
     Version = "2012-10-17"
     Statement = [{

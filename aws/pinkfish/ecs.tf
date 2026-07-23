@@ -1,7 +1,6 @@
 # =============================================================================
 # ECS clusters, task definitions, services, and autoscaling
-# Gated: ECS services, task definitions, and autoscaling require full mode.
-# Clusters and log groups are created in both modes for ALB target group deps.
+# Gated: All ECS resources are created only in full deployment mode.
 # =============================================================================
 
 resource "aws_ecs_cluster" "this" {
