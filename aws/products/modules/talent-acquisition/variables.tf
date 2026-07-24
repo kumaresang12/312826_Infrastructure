@@ -68,7 +68,7 @@ variable "enable_granular_env_access" {
 }
 
 variable "keycloak_default_group_mode" {
-  description = "Default group mode: 'restricted' creates new groups with only client roles, 'permissive' uses the existing groups"
+  description = "Default group mode: 'restricted' creates new groups with only client roles (only when enable_granular_env_access is true); 'permissive' uses the existing groups"
   type        = string
   default     = "restricted"
 }
