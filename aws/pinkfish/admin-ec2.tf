@@ -8,9 +8,26 @@
 # AMI — latest Amazon Linux 2023 x86_64
 # ---------------------------------------------------------------------------
 
-data "aws_ssm_parameter" "al2023_ami" {
+data "aws_ami" "al2023" {
   count = local.admin_app_enabled ? 1 : 0
-  name  = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+
+  most_recent = true
+  owners      = ["amazon"]
+
+  filter {
+    name   = "name"
+    values = ["al2023-ami-2023.*-kernel-*-x86_64"]
+  }
+
+  filter {
+    name   = "state"
+    values = ["available"]
+  }
+
+  filter {
+    name   = "architecture"
+    values = ["x86_64"]
+  }
 }
 
 # ---------------------------------------------------------------------------
@@ -151,7 +168,7 @@ resource "aws_iam_instance_profile" "admin_app" {
 resource "aws_instance" "admin_app" {
   count = local.admin_app_enabled ? 1 : 0
 
-  ami                    = nonsensitive(data.aws_ssm_parameter.al2023_ami[0].value)
+  ami                    = data.aws_ami.al2023[0].id
   instance_type          = var.admin_app_instance_type
   subnet_id              = aws_subnet.private[0].id
   vpc_security_group_ids = [aws_security_group.admin_app[0].id]
