@@ -390,7 +390,6 @@ resource "keycloak_role" "integration_hub_backend_viewer" {
 }
 
 
-
 # =============================================================================
 # Role Mappers - Add Integration Hub Backend roles to Integration Hub Web client scope
 # =============================================================================

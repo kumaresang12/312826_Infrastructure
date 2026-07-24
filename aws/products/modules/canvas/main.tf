@@ -18,6 +18,17 @@ data "keycloak_role" "authorized_idp" {
   name     = local.authorized_idp_role_name
 }
 
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "canvas_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "canvas-opa-manager"
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
 
@@ -115,21 +126,6 @@ resource "keycloak_group_roles" "canvas_project_owners_new" {
     keycloak_role.canvas_backend_manager.id,
     data.keycloak_role.canvas_opa_manager.id,
   ]
-}
-
-# =============================================================================
-# Data Sources - SecGov OPA Manager Role
-# =============================================================================
-
-data "keycloak_openid_client" "secgov_backend_core" {
-  realm_id  = var.keycloak_realm_name
-  client_id = "sec-gov-control-plane-backend-core"
-}
-
-data "keycloak_role" "canvas_opa_manager" {
-  realm_id  = var.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core.id
-  name      = "canvas-opa-manager"
 }
 
 # =============================================================================
@@ -256,8 +252,8 @@ resource "keycloak_openid_client" "canvas_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
-  # Disable full scope so only explicitly mapped roles appear in the Scope tab
-  full_scope_allowed = false
+  # Enable full scope so all realm roles appear in the Scope tab
+  full_scope_allowed = true
 
   valid_redirect_uris = [
     "http://localhost:3000/auth/callback"
@@ -300,7 +296,6 @@ resource "keycloak_role" "canvas_backend_viewer" {
   name        = "viewer"
   description = "Viewer role for Canvas Backend application"
 }
-
 
 
 

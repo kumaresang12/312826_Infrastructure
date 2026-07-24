@@ -3,17 +3,17 @@
 # Keys not listed use fallback: severity=warning, compare_mode=exact, review_needed=true.
 #
 # Security intent:
-# - MinIO root credentials should be validated by fingerprint, not by raw values.
+# - MinIO root credential checks are metadata-only (required Secret key presence).
 # - Script/config-map values are not compared as raw content; only safe metadata/pattern checks are used.
 #
-# Sensitive secret and script values are represented by fingerprints / safe_value metadata
+# Sensitive Secret values are not represented in snapshots or reports.
 # in snapshots. This schema is intentionally conservative and reusable across environments.
 #
 # Compare modes:
 #   exact    - Literal string comparison
 #   template - Apply env_tokens substitutions before comparing
 #   pattern  - Validate each value independently against regex
-#   policy   - Validate fingerprinted/secret values against policy rules
+#   policy   - Validate safe non-secret structural values
 #   ignore   - Skip from main report; write to ignored_findings
 #
 # Required behavior:
@@ -155,11 +155,7 @@ settings:
 
   rootPassword:
     severity: critical
-    compare_mode: policy
-    policy:
-      uniqueness: unique_required
-      min_length: 16
-      required_classes: [upper, lower, digit]
+    compare_mode: exact
     source_refs:
       - type: terraform
         file: aws/minio/minio-core.tf
@@ -169,7 +165,7 @@ settings:
         file: aws/minio/minio-core.tf
         line: 60
         reason: rootPassword is populated from local.minio_root_password.
-    notes: "Validate root password using fingerprint only. Terraform defaults generate a random 24-char password (no special char set)."
+    notes: "Secret metadata-only: required key presence; values are never read or compared."
 
   # --- MinIO init script/config keys ---
   # Terraform sets users/svcaccts and related helper scripts via ConfigMap entries.

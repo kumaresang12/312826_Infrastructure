@@ -1,0 +1,49 @@
+# Dummy reusable schema skeleton. Terraform refs document intent only and are not
+# read by the runtime comparator. Never place live snapshot data in this file.
+terraform_source_refs:
+  - {type: terraform, file: aws/example/main.tf, line: 1, name: example, reason: Dummy documentation reference.}
+
+settings:
+  example_exact:
+    severity: warning
+    compare_mode: exact
+    required: true
+    notes: "Dummy non-secret literal setting."
+  example_template:
+    severity: warning
+    compare_mode: template
+    required: true
+    env_tokens:
+      - {pattern: "example-(dev|prod)", placeholder: "{ENV}"}
+    notes: "Dummy environment-token setting."
+  example_pattern:
+    severity: warning
+    compare_mode: pattern
+    required: true
+    pattern: "^[0-9]+$"
+    notes: "Dummy numeric setting."
+  example_policy:
+    severity: warning
+    compare_mode: policy
+    required: true
+    policy:
+      allowed_values: [enabled, disabled]
+    notes: "Dummy safe enumerated setting."
+  example_ignore:
+    severity: ignore
+    compare_mode: ignore
+    required: false
+    notes: "Dummy generated setting."
+  example_secret_key:
+    severity: critical
+    compare_mode: exact
+    required: true
+    notes: "Secret metadata-only: verify key presence only; never collect a value or derivative."
+
+resource_rules:
+  - id: ignore-dummy-generated-configmap
+    kind: ConfigMap
+    name_pattern: "^dummy-generated$"
+    severity: ignore
+    compare_mode: ignore
+    reason: "Dummy generated resource."

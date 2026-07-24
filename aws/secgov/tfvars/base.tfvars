@@ -25,11 +25,18 @@ kafka_cluster_name  = "kafka-cluster"
 kafka_sasl_username = "secgov-app"
 
 kafka_topic_partitions = {
-  audit_events          = 3
-  decision_audit_events = 3
-  otel_logs             = 6
-  otel_metrics          = 6
-  otel_traces           = 6
+  audit_events                = 3
+  decision_audit_events       = 3
+  otel_logs                   = 6
+  otel_metrics                = 6
+  otel_traces                 = 6
+  opa_manage_workspace        = 3
+  opa_upsert_workspace        = 3
+  opa_upsert_workspace_role   = 3
+  opa_upsert_workspace_action = 3
+  opa_delete_workspace        = 3
+  opa_delete_workspace_role   = 3
+  opa_delete_workspace_action = 3
 }
 
 # Keep null to use environment-based defaults in the module.

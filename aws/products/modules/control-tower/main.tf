@@ -350,7 +350,6 @@ resource "keycloak_role" "control_tower_backend_viewer" {
 }
 
 
-
 # =============================================================================
 # Role Mappers - Add Control Tower Backend roles to Control Tower Web client scope
 # =============================================================================

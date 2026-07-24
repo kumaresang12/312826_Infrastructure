@@ -352,7 +352,6 @@ resource "keycloak_role" "enterprise_memory_backend_viewer" {
 }
 
 
-
 # =============================================================================
 # Role Mappers - Add Enterprise Memory Backend roles to Enterprise Memory Web client scope
 # =============================================================================

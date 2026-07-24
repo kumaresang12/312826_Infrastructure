@@ -6,7 +6,7 @@
 #   exact    - Literal string comparison
 #   template - Apply env_tokens substitutions before comparing
 #   pattern  - Validate each value independently against regex
-#   policy   - Validate fingerprinted/secret values against policy rules
+#   policy   - Validate safe non-secret structural values
 #   ignore   - Skip from main report; write to ignored_findings
 #
 # Required behavior:
@@ -109,11 +109,7 @@ settings:
 
   KC_DB_PASSWORD:
     severity: critical
-    compare_mode: policy
-    policy:
-      uniqueness: unique_required
-      min_length: 16
-      required_classes: [upper, lower, digit, special]
+    compare_mode: exact
     source_refs:
       - type: terraform
         file: aws/keycloak/keycloak-config/keycloak-deployment-aurora.yaml
@@ -130,15 +126,11 @@ settings:
         line: 36
         name: psql_password
         reason: Terraform renders psqlpassword from var.postgresql_password.
-    notes: "Validate password strength using fingerprint only"
+    notes: "Secret metadata-only: required key presence; value is never read or compared."
 
   KEYCLOAK_ADMIN_PASSWORD:
     severity: critical
-    compare_mode: policy
-    policy:
-      uniqueness: unique_required
-      min_length: 16
-      required_classes: [upper, lower, digit, special]
+    compare_mode: exact
     source_refs:
       - type: terraform
         file: aws/keycloak/keycloak-config/keycloak-deployment-aurora.yaml
@@ -155,7 +147,7 @@ settings:
         line: 38
         name: keycloak_password
         reason: Terraform initially renders keycloakpassword from var.keycloak_admin_password.
-    notes: "Admin password strength validation via fingerprint"
+    notes: "Secret metadata-only: required key presence; value is never read or compared."
 
   KC_DB_DRIVER:
     severity: critical
@@ -207,7 +199,6 @@ settings:
     severity: warning
     compare_mode: pattern
     pattern: "^(ALL|DEBUG|ERROR|FATAL|INFO|OFF|TRACE|WARN)$"
-    pattern_description: "Must be a valid Keycloak log level"
     notes: "Log level may differ between environments but must be valid"
 
   KC_CACHE:
@@ -375,17 +366,10 @@ settings:
     compare_mode: ignore
     notes: "Kubernetes internal metadata; always differs"
 
-  # --- Secret keys (keycloak-secret) ---
-  # Based on Terraform/Keycloak password policy:
-  #   length(12), upperCase(1), lowerCase(1), digits(1), specialChars(1), notUsername
-  # notUsername cannot be validated via fingerprint only (noted as limitation).
+  # --- Secret keys (keycloak-secret): metadata-only key presence ---
   keycloakpassword:
     severity: critical
-    compare_mode: policy
-    policy:
-      uniqueness: unique_required
-      min_length: 12
-      required_classes: [upper, lower, digit, special]
+    compare_mode: exact
     review_needed: false
     source_refs:
       - type: terraform
@@ -403,15 +387,11 @@ settings:
         line: 142
         name: password_policy
         reason: Keycloak realm password policy defines minimum complexity expectations.
-    notes: "Validate using fingerprint only. Based on Terraform/Keycloak password policy: length(12), upperCase(1), lowerCase(1), digits(1), specialChars(1). notUsername is noted but not enforceable without raw value."
+    notes: "Secret metadata-only: key presence only."
 
   psqlpassword:
     severity: critical
-    compare_mode: policy
-    policy:
-      uniqueness: unique_required
-      min_length: 12
-      required_classes: [upper, lower, digit, special]
+    compare_mode: exact
     review_needed: false
     source_refs:
       - type: terraform
@@ -429,15 +409,11 @@ settings:
         line: 142
         name: password_policy
         reason: Keycloak password policy is used as the existing schema complexity baseline.
-    notes: "Validate using fingerprint only. Based on Terraform/Keycloak password policy: length(12), upperCase(1), lowerCase(1), digits(1), specialChars(1). notUsername is noted but not enforceable without raw value."
+    notes: "Secret metadata-only: key presence only."
 
   smtppassword:
     severity: critical
-    compare_mode: policy
-    policy:
-      uniqueness: unique_required
-      min_length: 12
-      required_classes: [upper, lower, digit, special]
+    compare_mode: exact
     review_needed: false
     source_refs:
       - type: terraform
@@ -460,7 +436,7 @@ settings:
         line: 142
         name: password_policy
         reason: Keycloak password policy is used as the existing schema complexity baseline.
-    notes: "Validate using fingerprint only. Based on Terraform/Keycloak password policy: length(12), upperCase(1), lowerCase(1), digits(1), specialChars(1). notUsername is noted but not enforceable without raw value."
+    notes: "Secret metadata-only: key presence only."
 
   keycloakuser:
     severity: info
@@ -498,23 +474,16 @@ settings:
         reason: Terraform renders psqlusername from var.postgresql_user.
     notes: "Username format validation only; do not compare across environments."
 
-  # --- Legacy secret keys (policy validation) ---
+  # --- Legacy secret keys (metadata-only key presence) ---
   admin-password:
     severity: critical
-    compare_mode: policy
-    policy:
-      uniqueness: unique_required
-      min_length: 16
-      required_classes: [upper, lower, digit]
-    notes: "Admin secret key; validate strength via fingerprint"
+    compare_mode: exact
+    notes: "Secret metadata-only: key presence only."
 
   tls.key:
     severity: critical
-    compare_mode: policy
-    policy:
-      uniqueness: unique_required
-      min_length: 32
-    notes: "TLS private key must meet minimum length"
+    compare_mode: exact
+    notes: "Secret metadata-only: key presence only."
 
   tls.crt:
     severity: warning
@@ -528,8 +497,6 @@ settings:
     severity: info
     compare_mode: exact
     required: false
-    introduced_in: "2025-06"
-    ignore_if_absent_in_source: true
     notes: "Newer build optimization flag; may not exist in older environments"
 
 # ---------------------------------------------------------------------------
