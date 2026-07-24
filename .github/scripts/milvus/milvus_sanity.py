@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 # Standard-library imports
 import http.client                                 # noqa: E402  # pylint: disable=wrong-import-position
 import json                                        # noqa: E402  # pylint: disable=wrong-import-position
+import math                                        # noqa: E402  # pylint: disable=wrong-import-position
 import os                                          # noqa: E402  # pylint: disable=wrong-import-position
 import time                                        # noqa: E402  # pylint: disable=wrong-import-position
 import uuid                                        # noqa: E402  # pylint: disable=wrong-import-position
@@ -34,6 +35,7 @@ MILVUS_DB_NAME: Final[str] = os.getenv("MILVUS_DB_NAME", "default")
 MILVUS_EMBEDDING_ENDPOINT: Final[str] = os.getenv("MILVUS_EMBEDDING_ENDPOINT", os.getenv("LITELLM_ENDPOINT", "http://127.0.0.1:4000"))
 MILVUS_EMBEDDING_API_KEY: Final[str] = os.getenv("MILVUS_EMBEDDING_API_KEY", os.getenv("LITELLM_API_KEY", "")).strip()
 MILVUS_SEMANTIC_SEARCH_EMBEDDING_MODEL: Final[str] = os.getenv("MILVUS_SEMANTIC_SEARCH_EMBEDDING_MODEL", "").strip()
+MILVUS_LOCAL_EMBEDDING_DIM: Final[int] = max(16, int(os.getenv("MILVUS_LOCAL_EMBEDDING_DIM", "64")))
 
 # Milvus internal services - health/metrics endpoints (HTTP)
 # The streaming node typically runs on port 9091 and exposes /healthz and /metrics
@@ -236,6 +238,33 @@ def _generate_embedding_vector(text: str, model_name: str) -> list[float]:
     return [float(value) for value in vector]
 
 
+def _generate_local_embedding_vector(text: str, dim: int = MILVUS_LOCAL_EMBEDDING_DIM) -> list[float]:
+    """Generate a deterministic local embedding vector from text.
+
+    This fallback avoids external embedding dependencies in environments where
+    MILVUS_EMBEDDING_API_KEY / LITELLM_API_KEY is not available.
+    """
+    normalized_chars = [ch.lower() if ch.isalnum() else " " for ch in text]
+    tokens = "".join(normalized_chars).split()
+
+    vector = [0.0] * dim
+    if not tokens:
+        return vector
+
+    for token in tokens:
+        # Deterministic token hashing into a fixed-size vector space.
+        acc = 0
+        for ch in token:
+            acc = (acc * 131 + ord(ch)) % 4294967291
+        idx = acc % dim
+        vector[idx] += 1.0
+
+    norm = math.sqrt(sum(value * value for value in vector))
+    if norm > 0.0:
+        vector = [value / norm for value in vector]
+    return vector
+
+
 def check_vector_semantic_search(test_case: str = "TC-PRIVATE-MILVUS-011") -> None:
     """Run a reversible Milvus semantic search check using real sentence embeddings.
 
@@ -249,16 +278,6 @@ def check_vector_semantic_search(test_case: str = "TC-PRIVATE-MILVUS-011") -> No
     """
     function_name: Final[str] = "Milvus Semantic Vector Search"
     request_started_at: float = time.perf_counter()
-
-    if not MILVUS_EMBEDDING_API_KEY:
-        logger.info("===> Skipping Milvus semantic vector search (MILVUS_EMBEDDING_API_KEY/LITELLM_API_KEY not set) <===")
-        results.add_skipped(
-            function_name,
-            "Embedding API key not set; cannot generate vectors for semantic search",
-            None,
-            test_case=test_case,
-        )
-        return
 
     test_case_token = test_case.lower().replace("-", "_")
     collection_name = (
@@ -280,10 +299,22 @@ def check_vector_semantic_search(test_case: str = "TC-PRIVATE-MILVUS-011") -> No
     )
 
     try:
-        embedding_model = _resolve_embedding_model_for_semantic_check()
-        star_wars_vector = _generate_embedding_vector(star_wars_sentence, embedding_model)
-        moby_dick_vector = _generate_embedding_vector(moby_dick_sentence, embedding_model)
-        query_vector = _generate_embedding_vector(semantic_query_sentence, embedding_model)
+        if MILVUS_EMBEDDING_API_KEY:
+            embedding_model = _resolve_embedding_model_for_semantic_check()
+            star_wars_vector = _generate_embedding_vector(star_wars_sentence, embedding_model)
+            moby_dick_vector = _generate_embedding_vector(moby_dick_sentence, embedding_model)
+            query_vector = _generate_embedding_vector(semantic_query_sentence, embedding_model)
+            vector_source = f"remote:{embedding_model}"
+        else:
+            embedding_model = f"local-hash-{MILVUS_LOCAL_EMBEDDING_DIM}d"
+            star_wars_vector = _generate_local_embedding_vector(star_wars_sentence)
+            moby_dick_vector = _generate_local_embedding_vector(moby_dick_sentence)
+            query_vector = _generate_local_embedding_vector(semantic_query_sentence)
+            vector_source = f"local:{embedding_model}"
+            logger.warning(
+                "MILVUS_EMBEDDING_API_KEY/LITELLM_API_KEY not set; using deterministic local embeddings (%s)",
+                embedding_model,
+            )
 
         vector_dim = len(star_wars_vector)
         if vector_dim <= 0:
@@ -306,6 +337,7 @@ def check_vector_semantic_search(test_case: str = "TC-PRIVATE-MILVUS-011") -> No
             len(query_vector),
             type(query_vector).__name__,
         )
+        logger.debug("Semantic vector source: %s", vector_source)
 
         client = MilvusClient(
             uri=MILVUS_ENDPOINT,
@@ -399,7 +431,7 @@ def check_vector_semantic_search(test_case: str = "TC-PRIVATE-MILVUS-011") -> No
             function_name,
             (
                 f"endpoint={MILVUS_ENDPOINT}; collection={collection_name}; "
-                f"query='{semantic_query_sentence}'; top1='{top_sentence}'; score={top_score}; model={embedding_model}"
+                f"query='{semantic_query_sentence}'; top1='{top_sentence}'; score={top_score}; model={embedding_model}; vector_source={vector_source}"
             ),
             response_time_ms,
             test_case=test_case,

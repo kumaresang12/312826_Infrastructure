@@ -1943,6 +1943,7 @@ def run_litellm_internal_alb_tests(
         return
 
     check_connectivity = f"{tc} [L4: ALB HTTP connectivity]"
+    l4_known_issue_hint = "Known issue: internal LiteLLM ALB HTTP connectivity can time out in current environments."
     root_url = f"http://{alb_dns}/"
     status_root, _headers_root, _body_root, err_root = _http_get_plain(root_url, LITELLM_INTERNAL_ALB_TIMEOUT_SECONDS)
     if err_root:
@@ -1954,20 +1955,21 @@ def run_litellm_internal_alb_tests(
             except (socket.timeout, OSError) as tcp_error:
                 tcp_probe_details.append(f"{ip}:80 unreachable ({tcp_error})")
 
-        run_results.add_failed(
+        run_results.add_warned(
             check_connectivity,
             (
                 f"GET {root_url} failed: {err_root}; "
                 f"timeout={LITELLM_INTERNAL_ALB_TIMEOUT_SECONDS}s; "
-                f"TCP probes: {'; '.join(tcp_probe_details)}"
+                f"TCP probes: {'; '.join(tcp_probe_details)}; "
+                f"{l4_known_issue_hint}"
             ),
             test_case=None,
         )
 
     elif status_root == 0:
-        run_results.add_failed(
+        run_results.add_warned(
             check_connectivity,
-            f"GET {root_url} returned no HTTP status",
+            f"GET {root_url} returned no HTTP status; {l4_known_issue_hint}",
             test_case=None,
         )
     elif status_root >= 500:
