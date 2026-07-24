@@ -369,6 +369,9 @@ def check_vector_semantic_search(test_case: str = "TC-PRIVATE-MILVUS-011") -> No
             collection_name,
         )
 
+        # Ensure the collection is loaded before querying so search can return hits reliably.
+        client.load_collection(collection_name=collection_name)
+
         search_result = client.search(
             collection_name=collection_name,
             data=[query_vector],
@@ -378,14 +381,36 @@ def check_vector_semantic_search(test_case: str = "TC-PRIVATE-MILVUS-011") -> No
             output_fields=["sentence"],
         )
 
-        if not isinstance(search_result, list) or not search_result:
+        if not search_result:
             raise ValueError("Milvus search returned no result sets")
 
-        first_hits = search_result[0]
-        if not isinstance(first_hits, list) or not first_hits:
-            raise ValueError("Milvus top-1 search returned no hits")
+        top_hit = None
+        if isinstance(search_result, list):
+            first_item = search_result[0]
+            if isinstance(first_item, list):
+                if not first_item:
+                    raise ValueError("Milvus top-1 search returned no hits")
+                top_hit = first_item[0]
+            elif isinstance(first_item, dict):
+                top_hit = first_item
+            else:
+                try:
+                    first_item_list = list(first_item)
+                except TypeError as type_err:
+                    raise ValueError(f"Unsupported Milvus search result item type: {type(first_item).__name__}") from type_err
+                if not first_item_list:
+                    raise ValueError("Milvus top-1 search returned no hits")
+                top_hit = first_item_list[0]
+        elif isinstance(search_result, dict):
+            data_items = search_result.get("data")
+            if isinstance(data_items, list) and data_items:
+                top_hit = data_items[0]
 
-        top_hit = first_hits[0]
+        if top_hit is None:
+            raise ValueError(
+                f"Milvus top-1 search returned unsupported or empty shape: {type(search_result).__name__}"
+            )
+
         top_id = None
         top_sentence = ""
         top_score = None
