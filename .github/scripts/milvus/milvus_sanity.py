@@ -470,14 +470,22 @@ def check_vector_semantic_search(test_case: str = "TC-PRIVATE-MILVUS-011") -> No
             top_sentence,
             top_score,
         )
+        logger.debug(
+            "Semantic search success details: endpoint=%s, collection=%s, query=\"%s\", top1_id=%s, top1_sentence=\"%s\", score=%s, model=%s, vector_source=%s",
+            MILVUS_ENDPOINT,
+            collection_name,
+            semantic_query_sentence,
+            top_id,
+            top_sentence,
+            top_score,
+            embedding_model,
+            vector_source,
+        )
 
         response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
         results.add_passed(
             function_name,
-            (
-                f"endpoint={MILVUS_ENDPOINT}; collection={collection_name}; "
-                f"query='{semantic_query_sentence}'; top1='{top_sentence}'; score={top_score}; model={embedding_model}; vector_source={vector_source}"
-            ),
+            f"expected_vector_found; score={top_score}; model={embedding_model}",
             response_time_ms,
             test_case=test_case,
         )
