@@ -462,6 +462,8 @@ module "talent_acquisition" {
   oidc_identity_provider_alias            = var.oidc_identity_provider_alias
   oidc_identity_provider_mapper_sync_mode = var.oidc_identity_provider_mapper_sync_mode
   enable_oidc_role_mappers                = local.keycloak_enable_oidc_mappers
+  keycloak_default_group_mode             = var.keycloak_default_group_mode
+  enable_granular_env_access              = var.enable_granular_env_access
 
   # Canvas integration - only applies when both Canvas is enabled AND this is a talent-acquisition environment
   enable_canvas_integration      = var.enable_canvas && startswith(var.environment_name, "talent-acquisition")

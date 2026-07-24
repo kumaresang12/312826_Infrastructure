@@ -19,10 +19,26 @@ locals {
   talent_acquisition_executor_role = "${var.keycloak_name_prefix}-talent-acquisition-${var.keycloak_name_env_code}-talent_acquisition_executor"
   talent_acquisition_executor_group = "${var.keycloak_name_prefix}-talent-acquisition-${var.keycloak_name_env_code}-recruiter"
 
+  # authorized_idp role name for granular env access
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
+
+  # New restricted group names
+  talent_acquisition_admin_new_group    = "talent-acquisition-platform_admin"
+  talent_acquisition_executor_new_group = "talent-acquisition-recruiter"
+
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "talent-acquisition"
   })
+}
+
+# =============================================================================
+# Authorized IDP Realm Role (for granular env access)
+# =============================================================================
+data "keycloak_role" "authorized_idp" {
+  count    = var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
 }
 
 # =============================================================================
@@ -45,7 +61,8 @@ resource "keycloak_group_roles" "talent_acquisition_admin" {
   role_ids = compact([
     keycloak_role.talent_acquisition_admin.id,
     keycloak_role.talent_acquisition_manager.id,
-    keycloak_role.talent_acquisition_backend_manager.id
+    keycloak_role.talent_acquisition_backend_manager.id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
   ])
 }
 
@@ -66,7 +83,8 @@ resource "keycloak_group_roles" "talent_acquisition_executor" {
   role_ids = compact([
     keycloak_role.talent_acquisition_executor.id,
     keycloak_role.talent_acquisition_viewer.id,
-    keycloak_role.talent_acquisition_backend_viewer.id
+    keycloak_role.talent_acquisition_backend_viewer.id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
   ])
 }
 
@@ -115,6 +133,41 @@ resource "keycloak_custom_identity_provider_mapper" "talent_acquisition_executor
 
   depends_on = [
     keycloak_group.talent_acquisition_executor
+  ]
+}
+
+# =============================================================================
+# New Restricted Groups (created only in restricted mode with granular access)
+# =============================================================================
+resource "keycloak_group" "talent_acquisition_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.talent_acquisition_admin_new_group
+}
+
+resource "keycloak_group_roles" "talent_acquisition_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.talent_acquisition_admin_new[0].id
+  role_ids = [
+    keycloak_role.talent_acquisition_manager.id,
+    keycloak_role.talent_acquisition_backend_manager.id,
+  ]
+}
+
+resource "keycloak_group" "talent_acquisition_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.talent_acquisition_executor_new_group
+}
+
+resource "keycloak_group_roles" "talent_acquisition_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.talent_acquisition_executor_new[0].id
+  role_ids = [
+    keycloak_role.talent_acquisition_viewer.id,
+    keycloak_role.talent_acquisition_backend_viewer.id,
   ]
 }
 

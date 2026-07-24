@@ -61,6 +61,18 @@ variable "enable_oidc_role_mappers" {
   default     = true
 }
 
+variable "enable_granular_env_access" {
+  description = "Whether to enable granular environment access control via authorized_idp realm role"
+  type        = bool
+  default     = false
+}
+
+variable "keycloak_default_group_mode" {
+  description = "Default group mode: 'restricted' creates new groups with only client roles, 'permissive' uses the existing groups"
+  type        = string
+  default     = "restricted"
+}
+
 variable "enable_canvas_integration" {
   description = "Whether to integrate Canvas client roles into Talent Acquisition groups (only set to true if Canvas is deployed in this environment)"
   type        = bool
