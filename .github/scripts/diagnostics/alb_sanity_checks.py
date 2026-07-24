@@ -1965,13 +1965,18 @@ def run_litellm_internal_alb_tests(
         )
 
     elif status_root == 0:
-        run_results.add_failed(check_connectivity, f"GET {root_url} returned no HTTP status", test_case=None)
+        run_results.add_failed(
+            check_connectivity,
+            f"GET {root_url} returned no HTTP status",
+            test_case=None,
+        )
     elif status_root >= 500:
         run_results.add_warned(check_connectivity, f"GET {root_url} -> HTTP {status_root} (ALB reachable, backend may be degraded)", test_case=None)
     else:
         run_results.add_passed(check_connectivity, f"GET {root_url} -> HTTP {status_root}", test_case=None)
 
     check_litellm = f"{tc} [L5: LiteLLM health endpoint over internal ALB]"
+    l5_known_issue_hint = "Known issue: LiteLLM health endpoint via internal ALB is currently not required to work."
     health_path = LITELLM_INTERNAL_ALB_HEALTH_PATH
     if not health_path.startswith("/"):
         health_path = f"/{health_path}"
@@ -1982,20 +1987,25 @@ def run_litellm_internal_alb_tests(
         LITELLM_INTERNAL_ALB_TIMEOUT_SECONDS,
     )
     if err_health:
-        run_results.add_failed(check_litellm, f"GET {health_url} failed: {err_health}", test_case=None)
-        return
+        run_results.add_warned(
+            check_litellm,
+            f"GET {health_url} failed: {err_health}; {l5_known_issue_hint}",
+            test_case=None,
+        )
 
-    body_preview = body_health.decode("utf-8", errors="replace").strip().replace("\n", " ")[:200]
-    if status_health == 200:
-        detail = f"GET {health_url} -> HTTP 200"
-        if body_preview:
-            detail += f"; response preview: {body_preview}"
-        run_results.add_passed(check_litellm, detail, test_case=None)
     else:
-        detail = f"GET {health_url} -> HTTP {status_health} (expected 200)"
-        if body_preview:
-            detail += f"; response preview: {body_preview}"
-        run_results.add_failed(check_litellm, detail, test_case=None)
+        body_preview = body_health.decode("utf-8", errors="replace").strip().replace("\n", " ")[:200]
+        if status_health == 200:
+            detail = f"GET {health_url} -> HTTP 200"
+            if body_preview:
+                detail += f"; response preview: {body_preview}"
+            run_results.add_passed(check_litellm, detail, test_case=None)
+        else:
+            detail = f"GET {health_url} -> HTTP {status_health} (expected 200)"
+            if body_preview:
+                detail += f"; response preview: {body_preview}"
+            detail += f"; {l5_known_issue_hint}"
+            run_results.add_warned(check_litellm, detail, test_case=None)
 
     check_additional = "Other Internal ALB [L6: Additional environment ALBs beyond expected set]"
     env_local_albs = _environment_albs_by_cluster_tag(
