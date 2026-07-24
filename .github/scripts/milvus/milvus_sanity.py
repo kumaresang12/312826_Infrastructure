@@ -369,46 +369,66 @@ def check_vector_semantic_search(test_case: str = "TC-PRIVATE-MILVUS-011") -> No
             collection_name,
         )
 
+        # Best-effort flush to reduce eventual-consistency timing gaps before search.
+        if hasattr(client, "flush"):
+            try:
+                client.flush(collection_name=collection_name)
+            except (MilvusException, TypeError, ValueError) as flush_err:
+                logger.debug("Flush not available/failed for '%s': %s", collection_name, flush_err)
+
         # Ensure the collection is loaded before querying so search can return hits reliably.
         client.load_collection(collection_name=collection_name)
 
-        search_result = client.search(
-            collection_name=collection_name,
-            data=[query_vector],
-            anns_field="embedding",
-            search_params={"metric_type": "COSINE", "params": {}},
-            limit=1,
-            output_fields=["sentence"],
-        )
-
-        if not search_result:
-            raise ValueError("Milvus search returned no result sets")
-
         top_hit = None
-        if isinstance(search_result, list):
-            first_item = search_result[0]
-            if isinstance(first_item, list):
-                if not first_item:
-                    raise ValueError("Milvus top-1 search returned no hits")
-                top_hit = first_item[0]
-            elif isinstance(first_item, dict):
-                top_hit = first_item
-            else:
-                try:
-                    first_item_list = list(first_item)
-                except TypeError as type_err:
-                    raise ValueError(f"Unsupported Milvus search result item type: {type(first_item).__name__}") from type_err
-                if not first_item_list:
-                    raise ValueError("Milvus top-1 search returned no hits")
-                top_hit = first_item_list[0]
-        elif isinstance(search_result, dict):
-            data_items = search_result.get("data")
-            if isinstance(data_items, list) and data_items:
-                top_hit = data_items[0]
+        search_result = None
+        for attempt in range(1, 4):
+            search_result = client.search(
+                collection_name=collection_name,
+                data=[query_vector],
+                anns_field="embedding",
+                search_params={"metric_type": "COSINE", "params": {}},
+                limit=1,
+                output_fields=["sentence"],
+            )
+
+            if not search_result:
+                logger.debug("Milvus search attempt %d returned empty result set", attempt)
+                if attempt < 3:
+                    time.sleep(1)
+                    continue
+                raise ValueError("Milvus search returned no result sets")
+
+            if isinstance(search_result, list):
+                first_item = search_result[0]
+                if isinstance(first_item, list):
+                    if first_item:
+                        top_hit = first_item[0]
+                        break
+                    logger.debug("Milvus search attempt %d returned empty first hit list", attempt)
+                elif isinstance(first_item, dict):
+                    top_hit = first_item
+                    break
+                else:
+                    try:
+                        first_item_list = list(first_item)
+                    except TypeError as type_err:
+                        raise ValueError(f"Unsupported Milvus search result item type: {type(first_item).__name__}") from type_err
+                    if first_item_list:
+                        top_hit = first_item_list[0]
+                        break
+                    logger.debug("Milvus search attempt %d returned empty iterable hit container", attempt)
+            elif isinstance(search_result, dict):
+                data_items = search_result.get("data")
+                if isinstance(data_items, list) and data_items:
+                    top_hit = data_items[0]
+                    break
+
+            if attempt < 3:
+                time.sleep(1)
 
         if top_hit is None:
             raise ValueError(
-                f"Milvus top-1 search returned unsupported or empty shape: {type(search_result).__name__}"
+                f"Milvus top-1 search returned no hits after retries; shape={type(search_result).__name__}"
             )
 
         top_id = None
