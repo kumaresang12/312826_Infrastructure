@@ -358,7 +358,7 @@ variable "pinkconnect_secret_store_prefix" {
 
 variable "pinkconnect_usage_tracking_enabled" {
   type    = bool
-  default = true
+  default = false
 }
 
 variable "mcpfarm_rate_limiter_backend" {
