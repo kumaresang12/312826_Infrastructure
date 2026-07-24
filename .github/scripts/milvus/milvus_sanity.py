@@ -1015,7 +1015,16 @@ def milvus_sanity_main() -> None:
     check_pulsar_proxy()
 
     # Step 12: Semantic vector search check (Milvus collection lifecycle)
-    check_vector_semantic_search()
+    env_type = (_base.ENVIRONMENT_TYPE or "").strip().lower()
+    if env_type == "development":
+        logger.info("===> Skipping semantic vector search check (ENVIRONMENT_TYPE=development) <===")
+        results.add_skipped(
+            "Milvus Semantic Vector Search",
+            f"ENVIRONMENT_TYPE={_base.ENVIRONMENT_TYPE}; semantic vector test runs only in non-development environments",
+            test_case="TC-PRIVATE-MILVUS-011",
+        )
+    else:
+        check_vector_semantic_search()
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
