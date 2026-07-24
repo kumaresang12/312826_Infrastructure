@@ -578,3 +578,35 @@ variable "docdb_freeable_memory_threshold_bytes" {
   type    = number
   default = 536870912
 }
+
+# =============================================================================
+# Admin App (EC2)
+# =============================================================================
+
+variable "enable_admin_app" {
+  description = "Deploy the Pinkfish admin app on EC2."
+  type        = bool
+  default     = false
+}
+
+variable "vpn_cidr" {
+  description = "VPN CIDR for SSH and admin app access."
+  type        = string
+  default     = "172.16.0.0/21"
+  validation {
+    condition     = can(cidrnetmask(var.vpn_cidr))
+    error_message = "vpn_cidr must be valid CIDR notation."
+  }
+}
+
+variable "admin_app_instance_type" {
+  description = "EC2 instance type for the admin app."
+  type        = string
+  default     = "t3.small"
+}
+
+variable "admin_app_key_name" {
+  description = "EC2 key pair name for SSH access. Empty disables key-based SSH (use SSM Session Manager)."
+  type        = string
+  default     = ""
+}
