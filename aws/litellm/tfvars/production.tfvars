@@ -89,6 +89,24 @@ litellm_model_secrets = {
 # =============================================================================
 litellm_model_list = [
   {
+    model_name = "gpt-5.2"
+    litellm_params = {
+      model       = "azure/gpt5_series/gpt-5.2"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-12-01-preview"
+    }
+  },
+  {
+    model_name = "azure-openai-text-embedding-ada-002"
+    litellm_params = {
+      model       = "azure/text-embedding-ada-002"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
+  {
     model_name = "azure-openai-text-embedding-3-large"
     litellm_params = {
       model       = "azure/text-embedding-3-large"
