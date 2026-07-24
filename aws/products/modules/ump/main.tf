@@ -31,6 +31,17 @@ data "keycloak_role" "authorized_idp" {
   name     = local.authorized_idp_role_name
 }
 
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "ump_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "ump-opa-manager"
+}
+
 # =============================================================================
 # Local Values
 # =============================================================================
@@ -80,6 +91,7 @@ resource "keycloak_group_roles" "ump_admin" {
     keycloak_role.ump_admin.id,
     keycloak_role.ump_manager.id,
     keycloak_role.ump_backend_manager.id,
+    data.keycloak_role.ump_opa_manager.id,
     var.canvas_web_manager_role_id,
     var.canvas_backend_manager_role_id,
     var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
