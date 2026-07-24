@@ -38,7 +38,7 @@ resource "aws_security_group" "admin_app" {
   count = local.admin_app_enabled ? 1 : 0
 
   name        = "${local.resource_prefix}pinkfish-admin-sg"
-  description = "Pinkfish admin app — VPN access only"
+  description = "Pinkfish admin app - VPN access only"
   vpc_id      = aws_vpc.this.id
 
   tags = merge(local.common_tags, {
