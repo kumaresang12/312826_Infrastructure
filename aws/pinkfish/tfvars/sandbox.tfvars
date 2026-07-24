@@ -46,8 +46,3 @@ mcpfarm = {
   health_matcher = "200-499"
 }
 
-# Admin app (EC2)
-enable_admin_app        = true
-admin_app_instance_type = "t3.small"
-admin_app_key_name      = "my_rai_key" # pre-existing key pair in sandbox account
-vpn_cidr                = "172.16.0.0/21"

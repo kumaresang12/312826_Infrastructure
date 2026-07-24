@@ -586,7 +586,7 @@ variable "docdb_freeable_memory_threshold_bytes" {
 variable "enable_admin_app" {
   description = "Deploy the Pinkfish admin app on EC2."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "vpn_cidr" {

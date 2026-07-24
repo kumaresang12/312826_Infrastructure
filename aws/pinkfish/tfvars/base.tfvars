@@ -13,3 +13,7 @@ pinkconnect_ecr_repository_name = "pinkconnect"
 mcpfarm_ecr_repository_name     = "mcpfarm"
 
 allowed_alb_ingress_cidrs = ["0.0.0.0/0"]
+
+# Admin app (EC2)
+admin_app_key_name = "my_rai_key"
+vpn_cidr           = "172.16.0.0/21"
