@@ -1061,3 +1061,179 @@ variable "otel_xray_log_correlation" {
   default     = "true"
 }
 
+# =============================================================================
+# OPA Management Backend Configuration
+# =============================================================================
+# Variables for the OPA Management Backend (FastAPI) SSM parameters.
+# Defaults are derived from backend/config/config.py in 312826_OPA-Management.
+# =============================================================================
+
+variable "enable_opa_management" {
+  description = "Enable OPA Management Backend SSM parameters. Set true in environments where the OPA Management service is deployed."
+  type        = bool
+  default     = false
+}
+
+# ── OPA ──────────────────────────────────────────────────────────────────────
+
+variable "opa_mgmt_opa_rules_root" {
+  description = "OPA rules root path used by the management API (OPA_RULES_ROOT)"
+  type        = string
+  default     = "data/v1/tenants"
+}
+
+# ── GitHub ───────────────────────────────────────────────────────────────────
+
+variable "opa_mgmt_github_pat" {
+  description = "GitHub Personal Access Token for OPA Management. Pass via TF_VAR_opa_mgmt_github_pat. Empty when using GitHub App auth."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "opa_mgmt_github_owner" {
+  description = "GitHub organisation/owner for OPA policy repository (GITHUB_OWNER)"
+  type        = string
+  default     = "Accenture-NEU"
+}
+
+variable "opa_mgmt_github_repo" {
+  description = "GitHub repository name for OPA policies (GITHUB_REPO)"
+  type        = string
+  default     = "312826_OPA"
+}
+
+variable "opa_mgmt_github_target_branch" {
+  description = "Target branch for OPA policy commits (GITHUB_TARGET_BRANCH)"
+  type        = string
+  default     = "main"
+}
+
+variable "opa_mgmt_github_app_id" {
+  description = "GitHub App ID for OPA Management authentication (GITHUB_APP_ID)"
+  type        = string
+  default     = ""
+}
+
+variable "opa_mgmt_github_app_installation_id" {
+  description = "GitHub App installation ID (GITHUB_APP_INSTALLATION_ID)"
+  type        = string
+  default     = ""
+}
+
+variable "opa_mgmt_github_app_jwt_lifetime_seconds" {
+  description = "GitHub App JWT lifetime in seconds, must be <= 600 (GITHUB_APP_JWT_LIFETIME_SECONDS)"
+  type        = string
+  default     = "540"
+}
+
+variable "opa_mgmt_github_app_token_refresh_skew_minutes" {
+  description = "Minutes before expiry to refresh GitHub App token (GITHUB_APP_TOKEN_REFRESH_SKEW_MINUTES)"
+  type        = string
+  default     = "5"
+}
+
+variable "opa_mgmt_github_app_private_key" {
+  description = "GitHub App private key PEM content. Pass via TF_VAR_opa_mgmt_github_app_private_key."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+# ── Keycloak (OPA Management–specific) ───────────────────────────────────────
+
+variable "opa_mgmt_keycloak_redirect_uri" {
+  description = "OIDC redirect URI for OPA Management login callback (KEYCLOAK_REDIRECT_URI)"
+  type        = string
+  default     = ""
+}
+
+variable "opa_mgmt_keycloak_scopes" {
+  description = "OIDC scopes requested during login (KEYCLOAK_SCOPES)"
+  type        = string
+  default     = "openid profile email"
+}
+
+variable "opa_mgmt_keycloak_idp_hint" {
+  description = "Keycloak IDP hint to skip login screen — set to ESO alias if applicable (KEYCLOAK_IDP_HINT)"
+  type        = string
+  default     = ""
+}
+
+variable "opa_mgmt_keycloak_frontend_url" {
+  description = "Frontend URL for post-login redirect (KEYCLOAK_FRONTEND_URL)"
+  type        = string
+  default     = ""
+}
+
+variable "opa_mgmt_cookie_secure" {
+  description = "Set Secure flag on auth cookies (COOKIE_SECURE)"
+  type        = string
+  default     = "true"
+}
+
+variable "opa_mgmt_auth_cookie_name" {
+  description = "Name of the authentication cookie (AUTH_COOKIE_NAME)"
+  type        = string
+  default     = "access_token"
+}
+
+variable "opa_mgmt_session_secret" {
+  description = "Session middleware secret key. Pass via TF_VAR_opa_mgmt_session_secret."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+# ── Decision API ─────────────────────────────────────────────────────────────
+
+variable "opa_mgmt_decision_api_timeout_seconds" {
+  description = "HTTP timeout in seconds for Decision API calls (DECISION_API_TIMEOUT_SECONDS)"
+  type        = string
+  default     = "10.0"
+}
+
+# ── PostgreSQL (OPA Management–specific) ─────────────────────────────────────
+
+variable "opa_mgmt_postgres_schema" {
+  description = "PostgreSQL schema for OPA Management jobs table (POSTGRES_SCHEMA)"
+  type        = string
+  default     = "secgov_opa_management_jobs"
+}
+
+variable "opa_mgmt_postgres_table_opa_management_jobs" {
+  description = "PostgreSQL table name for OPA Management jobs (POSTGRES_TABLE_OPA_MANAGEMENT_JOBS)"
+  type        = string
+  default     = "opa_management_jobs"
+}
+
+variable "opa_mgmt_postgres_dsn" {
+  description = "Full PostgreSQL DSN override. When set, individual POSTGRES_HOST/PORT/DB/USER/PASSWORD are ignored. Pass via TF_VAR_opa_mgmt_postgres_dsn."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+# ── Pod Resources & Scaling ──────────────────────────────────────────────────
+
+variable "opa_mgmt_resources" {
+  description = "CPU/memory requests and limits for OPA Management backend pods"
+  type = object({
+    requests_cpu    = string
+    requests_memory = string
+    limits_cpu      = string
+    limits_memory   = string
+  })
+  default = {
+    requests_cpu    = "250m"
+    requests_memory = "256Mi"
+    limits_cpu      = "500m"
+    limits_memory   = "512Mi"
+  }
+}
+
+variable "opa_mgmt_replicas" {
+  description = "Number of OPA Management backend pod replicas"
+  type        = number
+  default     = 1
+}
