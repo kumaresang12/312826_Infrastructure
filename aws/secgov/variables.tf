@@ -1088,7 +1088,7 @@ variable "opa_mgmt_github_pat" {
   description = "GitHub Personal Access Token for OPA Management. Pass via TF_VAR_opa_mgmt_github_pat. Empty when using GitHub App auth."
   type        = string
   sensitive   = true
-  default     = ""
+  default     = "sample"
 }
 
 variable "opa_mgmt_github_owner" {
@@ -1112,13 +1112,13 @@ variable "opa_mgmt_github_target_branch" {
 variable "opa_mgmt_github_app_id" {
   description = "GitHub App ID for OPA Management authentication (GITHUB_APP_ID)"
   type        = string
-  default     = ""
+  default     = "sample"
 }
 
 variable "opa_mgmt_github_app_installation_id" {
   description = "GitHub App installation ID (GITHUB_APP_INSTALLATION_ID)"
   type        = string
-  default     = ""
+  default     = "sample"
 }
 
 variable "opa_mgmt_github_app_jwt_lifetime_seconds" {
@@ -1137,7 +1137,7 @@ variable "opa_mgmt_github_app_private_key" {
   description = "GitHub App private key PEM content. Pass via TF_VAR_opa_mgmt_github_app_private_key."
   type        = string
   sensitive   = true
-  default     = ""
+  default     = "sample"
 }
 
 # ── Keycloak (OPA Management–specific) ───────────────────────────────────────
@@ -1145,7 +1145,7 @@ variable "opa_mgmt_github_app_private_key" {
 variable "opa_mgmt_keycloak_redirect_uri" {
   description = "OIDC redirect URI for OPA Management login callback (KEYCLOAK_REDIRECT_URI)"
   type        = string
-  default     = ""
+  default     = "http://localhost:8002/auth/callback"
 }
 
 variable "opa_mgmt_keycloak_scopes" {
@@ -1157,13 +1157,13 @@ variable "opa_mgmt_keycloak_scopes" {
 variable "opa_mgmt_keycloak_idp_hint" {
   description = "Keycloak IDP hint to skip login screen — set to ESO alias if applicable (KEYCLOAK_IDP_HINT)"
   type        = string
-  default     = ""
+  default     = "sample"
 }
 
 variable "opa_mgmt_keycloak_frontend_url" {
   description = "Frontend URL for post-login redirect (KEYCLOAK_FRONTEND_URL)"
   type        = string
-  default     = ""
+  default     = "http://localhost:5173"
 }
 
 variable "opa_mgmt_cookie_secure" {
@@ -1182,7 +1182,7 @@ variable "opa_mgmt_session_secret" {
   description = "Session middleware secret key. Pass via TF_VAR_opa_mgmt_session_secret."
   type        = string
   sensitive   = true
-  default     = ""
+  default     = "local-dev-session-secret"
 }
 
 # ── Decision API ─────────────────────────────────────────────────────────────
@@ -1211,7 +1211,7 @@ variable "opa_mgmt_postgres_dsn" {
   description = "Full PostgreSQL DSN override. When set, individual POSTGRES_HOST/PORT/DB/USER/PASSWORD are ignored. Pass via TF_VAR_opa_mgmt_postgres_dsn."
   type        = string
   sensitive   = true
-  default     = ""
+  default     = "sample"
 }
 
 # ── Pod Resources & Scaling ──────────────────────────────────────────────────
