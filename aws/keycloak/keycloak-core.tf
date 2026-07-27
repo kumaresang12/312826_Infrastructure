@@ -123,6 +123,18 @@ resource "kubectl_manifest" "keycloak_pdb" {
 # =============================================================================
 # Set enable_alb_integration = false if ALB is not yet deployed.
 # This allows Keycloak to be deployed before the ALB infrastructure.
+#
+# NOTE: target_type = "ip" would be preferable to the current "instance" approach.
+# With "instance" + NodePort, the ALB registers nodes not pods — health checks operate
+# at the node level, meaning a healthy node with an unhealthy Keycloak pod still receives
+# traffic. It also loses the real client IP (relevant for Keycloak audit logging) and
+# relies on kube-proxy for pod-level distribution which is statistically random rather
+# than true round-robin. Switching to "ip" would give the ALB direct pod-level health
+# checking and balancing. This requires changing the Service type from NodePort to
+# ClusterIP, removing the aws_autoscaling_attachment resource, and updating the target
+# group port to 8080. The AWS Load Balancer Controller (already installed in foundation)
+# handles pod IP registration automatically. Deferred as a follow-on to avoid bundling
+# a disruptive service type change into this PR.
 
 # Target Group for Keycloak NodePort
 resource "aws_lb_target_group" "keycloak" {

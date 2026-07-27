@@ -23,6 +23,10 @@ spec:
                 matchLabels:
                   app: keycloak
               topologyKey: kubernetes.io/hostname
+      # DoNotSchedule is the correct setting for EKS Auto Mode — if AZ spread cannot be satisfied,
+      # Auto Mode provisions a node in the required AZ automatically. However Auto Mode is not yet
+      # live, making this setting currently premature: on the existing manually-scaled cluster, pods
+      # could go Pending if both available nodes are in the same AZ. This is an accepted interim risk.
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone
