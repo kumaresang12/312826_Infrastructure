@@ -333,7 +333,7 @@ def _extract_top_hit(search_result: Any) -> Any:
     return None
 
 
-def _milvus_semantic_step_12a_preflight(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012A") -> None:
+def _milvus_semantic_step_12a_preflight(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011A") -> None:
     """12.1 preflight mode and model resolution."""
     function_name: Final[str] = "Milvus Semantic 12.1 Preflight"
     started_at: float = time.perf_counter()
@@ -389,7 +389,7 @@ def _milvus_semantic_step_12a_preflight(state: dict[str, Any], test_case: str = 
         raise
 
 
-def _milvus_semantic_step_12b_dimension_consistency(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012B") -> None:
+def _milvus_semantic_step_12b_dimension_consistency(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011B") -> None:
     """12.2 embedding dimension consistency check."""
     function_name: Final[str] = "Milvus Semantic 12.2 Dimension Consistency"
     started_at: float = time.perf_counter()
@@ -415,7 +415,7 @@ def _milvus_semantic_step_12b_dimension_consistency(state: dict[str, Any], test_
         raise
 
 
-def _milvus_semantic_step_12c_collection_readiness(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012C") -> None:
+def _milvus_semantic_step_12c_collection_readiness(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011C") -> None:
     """12.3 collection schema creation and readiness checks."""
     function_name: Final[str] = "Milvus Semantic 12.3 Collection Readiness"
     started_at: float = time.perf_counter()
@@ -455,7 +455,7 @@ def _milvus_semantic_step_12c_collection_readiness(state: dict[str, Any], test_c
         raise
 
 
-def _milvus_semantic_step_12d_insert_durability(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012D") -> None:
+def _milvus_semantic_step_12d_insert_durability(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011D") -> None:
     """12.4 vector insert and durability verification."""
     function_name: Final[str] = "Milvus Semantic 12.4 Insert Durability"
     started_at: float = time.perf_counter()
@@ -517,7 +517,7 @@ def _milvus_semantic_step_12d_insert_durability(state: dict[str, Any], test_case
         raise
 
 
-def _milvus_semantic_step_12e_semantic_top1(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012E") -> None:
+def _milvus_semantic_step_12e_semantic_top1(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011E") -> None:
     """12.5 semantic top-1 validation."""
     function_name: Final[str] = "Milvus Semantic 12.5 Top-1"
     started_at: float = time.perf_counter()
@@ -601,7 +601,7 @@ def _milvus_semantic_step_12e_semantic_top1(state: dict[str, Any], test_case: st
         raise
 
 
-def _milvus_semantic_step_12f_scalar_query(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012F") -> None:
+def _milvus_semantic_step_12f_scalar_query(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011F") -> None:
     """12.6 scalar query validation (id/sentence retrieval)."""
     function_name: Final[str] = "Milvus Semantic 12.6 Scalar Query"
     started_at: float = time.perf_counter()
@@ -642,7 +642,7 @@ def _milvus_semantic_step_12f_scalar_query(state: dict[str, Any], test_case: str
         raise
 
 
-def _milvus_semantic_step_12g_cleanup(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012G") -> None:
+def _milvus_semantic_step_12g_cleanup(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011G") -> None:
     """12.7 cleanup and post-check (collection absence)."""
     function_name: Final[str] = "Milvus Semantic 12.7 Cleanup"
     started_at: float = time.perf_counter()
@@ -682,7 +682,7 @@ def _milvus_semantic_step_12g_cleanup(state: dict[str, Any], test_case: str = "T
 
 
 def check_vector_workflow(test_case: str = "TC-PRIVATE-MILVUS-011") -> None:
-    """Run Milvus semantic checks split into explicit sub-steps (012A-012G)."""
+    """Run Milvus semantic checks split into explicit sub-steps (011A-011G)."""
     function_name: Final[str] = "Milvus Semantic Vector Search"
     request_started_at: float = time.perf_counter()
     state: dict[str, Any] = {}
@@ -723,7 +723,7 @@ def check_vector_workflow(test_case: str = "TC-PRIVATE-MILVUS-011") -> None:
     if semantic_failed:
         results.add_failed(
             function_name,
-            "One or more semantic sub-steps failed (see TC-PRIVATE-MILVUS-012A..012G entries)",
+            "One or more semantic sub-steps failed (see TC-PRIVATE-MILVUS-011A..011G entries)",
             response_time_ms,
             test_case=test_case,
         )
