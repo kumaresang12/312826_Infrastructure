@@ -844,7 +844,7 @@ def check_vector_workflow(test_case: str = "TC-PRIVATE-MILVUS-011") -> None:
     Returns:
         None.
     """
-    function_name: Final[str] = "Milvus Semantic Vector Search"
+    function_name: Final[str] = "Milvus Semantic Vector Search - overall"
     request_started_at: float = time.perf_counter()
     state: dict[str, Any] = {}
 
@@ -1466,7 +1466,7 @@ def milvus_sanity_main() -> None:
     if IS_PRODUCTION:
         logger.info("===> Skipping semantic vector workflow check (production/read-only mode) <===")
         results.add_skipped(
-            "Milvus Semantic Vector Search",
+            "Milvus Semantic Vector Search - overall",
             f"ENVIRONMENT_TYPE={_base.ENVIRONMENT_TYPE}; production/read-only mode - semantic vector workflow mutation checks are disabled",
             test_case="TC-PRIVATE-MILVUS-011",
         )
