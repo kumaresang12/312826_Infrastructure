@@ -18,6 +18,17 @@ data "keycloak_role" "authorized_idp" {
   name     = local.authorized_idp_role_name
 }
 
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "canvas_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "canvas-opa-manager"
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
 
@@ -65,6 +76,7 @@ resource "keycloak_group_roles" "canvas_project_owners_roles" {
     keycloak_role.canvas_project_owner.id,
     keycloak_role.canvas_manager.id,
     keycloak_role.canvas_backend_manager.id,
+    data.keycloak_role.canvas_opa_manager.id,
     var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
   ])
 }
@@ -112,6 +124,7 @@ resource "keycloak_group_roles" "canvas_project_owners_new" {
   role_ids = [
     keycloak_role.canvas_manager.id,
     keycloak_role.canvas_backend_manager.id,
+    data.keycloak_role.canvas_opa_manager.id,
   ]
 }
 
@@ -284,12 +297,6 @@ resource "keycloak_role" "canvas_backend_viewer" {
   description = "Viewer role for Canvas Backend application"
 }
 
-resource "keycloak_role" "canvas_opa_manager" {
-  realm_id    = var.keycloak_realm_name
-  client_id   = keycloak_openid_client.canvas_backend.id
-  name        = "canvas-opa-manager"
-  description = "OPA Manager role for Canvas Backend application"
-}
 
 
 # =============================================================================

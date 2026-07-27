@@ -61,6 +61,35 @@ locals {
       topic_name = var.kafka_topic_traces
       partitions = var.kafka_topic_partitions.otel_traces
     }
+    # OPA workspace management topics (RIAI-11131)
+    "opa-manage-workspace" = {
+      topic_name = "opa_manage_workspace"
+      partitions = var.kafka_topic_partitions.opa_manage_workspace
+    }
+    "opa-upsert-workspace" = {
+      topic_name = "opa_upsert_workspace"
+      partitions = var.kafka_topic_partitions.opa_upsert_workspace
+    }
+    "opa-upsert-workspace-role" = {
+      topic_name = "opa_upsert_workspace_role"
+      partitions = var.kafka_topic_partitions.opa_upsert_workspace_role
+    }
+    "opa-upsert-workspace-action" = {
+      topic_name = "opa_upsert_workspace_action"
+      partitions = var.kafka_topic_partitions.opa_upsert_workspace_action
+    }
+    "opa-delete-workspace" = {
+      topic_name = "opa_delete_workspace"
+      partitions = var.kafka_topic_partitions.opa_delete_workspace
+    }
+    "opa-delete-workspace-role" = {
+      topic_name = "opa_delete_workspace_role"
+      partitions = var.kafka_topic_partitions.opa_delete_workspace_role
+    }
+    "opa-delete-workspace-action" = {
+      topic_name = "opa_delete_workspace_action"
+      partitions = var.kafka_topic_partitions.opa_delete_workspace_action
+    }
   }
 
   # Consumer groups for ACL configuration

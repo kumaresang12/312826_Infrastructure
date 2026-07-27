@@ -6,7 +6,7 @@ a comparison report highlighting critical, warning, and informational difference
 Supports single-component mode and 'all' mode (multi-namespace aggregation).
 
 Architecture:
-    1. Extract configuration snapshots (with secret fingerprinting).
+    1. Extract configuration snapshots with metadata-only Secret handling.
     2. Load schema registry (.github/config-schemas/*.schema.yaml).
     3. Run the comparison engine (schema-driven compare modes).
     4. Produce structured findings.
@@ -39,11 +39,10 @@ Schema Registry:
       severity: warning, compare_mode: exact, required: false, review_needed: true
 
 Secret Handling:
-    - Secret values are NEVER printed, stored, or exported.
-    - Secrets are fingerprinted at extraction time.
-    - Fingerprint: {_type, length, classes: {upper, lower, digit, special}}
-    - Sensitive ConfigMap keys are also fingerprinted.
-    - Policy compare_mode validates fingerprints without exposing values.
+    - Secret values are NEVER decoded, printed, stored, or exported.
+    - Secrets are compared only by resource presence, name, type, and key names.
+    - Sensitive ConfigMap keys are redacted without hashes or derived metadata.
+    - Policy compare_mode is reserved for safe, non-secret structural values.
 
 Usage:
     # Collect snapshot:
@@ -72,7 +71,6 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
-import hmac
 import io
 import json
 import os
@@ -100,8 +98,22 @@ COMPONENT_NAMESPACE_MAP: Final[dict[str, str]] = {
     "opa": "opa",
     "redis": "redis",
     "timescaledb": "timescaledb",
-    "secgov": "secgov-audit",
 }
+
+# A logical component may span multiple application namespaces while still
+# using the generic per-namespace collector and aggregate comparator.
+COMPONENT_MULTI_NAMESPACE_MAP: Final[dict[str, list[str]]] = {
+    "secgov": [
+        "audit",
+        "audit-events",
+        "audit-domain-event-router",
+        "decision-audit-events",
+    ],
+}
+
+ENVIRONMENT_COMPONENT_PROFILES_PATH: Final[Path] = (
+    Path(__file__).resolve().parents[2] / "config-schemas" / "environment-component-profiles.yaml"
+)
 
 DEFAULT_EXCLUDED_NAMESPACES: Final[set[str]] = {
     "kube-system", "kube-public", "kube-node-lease", "cert-manager",
@@ -195,6 +207,7 @@ _CATEGORY_TO_AREA: Final[dict[str, str]] = {
     "Secret": AREA_SECRET_KEYS,
     "HPA": AREA_KUBERNETES_WORKLOAD,
     "PVC": AREA_KUBERNETES_WORKLOAD,
+    "ServiceAccount": AREA_METADATA,
     "Namespace": AREA_METADATA,
 }
 
@@ -202,7 +215,7 @@ _CATEGORY_TO_KUBECTL_RESOURCE: Final[dict[str, str]] = {
     "Deployment": "deployment", "StatefulSet": "statefulset", "Pod": "pod",
     "Service": "service", "Endpoint": "endpoints", "Ingress": "ingress",
     "ConfigMap": "configmap", "Secret": "secret", "HPA": "hpa",
-    "PVC": "pvc", "Namespace": "namespace",
+    "PVC": "pvc", "Namespace": "namespace", "ServiceAccount": "serviceaccount",
 }
 
 # Sensitive key patterns (case-insensitive substrings)
@@ -212,25 +225,18 @@ SENSITIVE_KEY_PATTERNS: Final[list[str]] = [
     "AUTH_KEY",
 ]
 
-SECRET_FINGERPRINT_KEY_ENV: Final[str] = "ENV_COMPARE_SECRET_FINGERPRINT_KEY"
-SECRET_FINGERPRINT_KEY_ID_ENV: Final[str] = "ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID"
-SECRET_FINGERPRINT_ALGORITHM: Final[str] = "hmac-sha256"
-SECRET_UNIQUENESS_UNIQUE: Final[set[str]] = {
-    "unique_required",
-    "expected_different",
-    "unique_per_environment",
-}
-SECRET_UNIQUENESS_SAME: Final[set[str]] = {
-    "same_required",
-    "expected_same",
-}
-SECRET_UNIQUENESS_ALLOWED: Final[set[str]] = {
-    "",
-    "same_allowed",
-    "not_checked",
-}
-SECRET_UNIQUENESS_ENFORCED: Final[set[str]] = SECRET_UNIQUENESS_UNIQUE | SECRET_UNIQUENESS_SAME
 LITELLM_RUNTIME_NAME_RE: Final[re.Pattern[str]] = re.compile(r"^litellm(?:-v\d+)?$", re.IGNORECASE)
+OPA_SAFE_ENV_NAMES: Final[set[str]] = {
+    "BUNDLE_S3_URI", "AWS_REGION", "SYNC_INTERVAL_SECONDS",
+}
+STATEFULSET_SAFE_LITERAL_ENV_NAMES: Final[set[str]] = {
+    "PGDATA", "POSTGRES_INITDB_ARGS",
+}
+OPA_SERVICE_ACCOUNT_ANNOTATIONS: Final[set[str]] = {"eks.amazonaws.com/role-arn"}
+_OPA_IRSA_ROLE_RE: Final[re.Pattern[str]] = re.compile(
+    r"^arn:aws:iam::\d{12}:role/.+-opa-bundle-reader$",
+)
+_OPA_RUNTIME_CONTAINER_NAMES: Final[set[str]] = {"opa", "bundle-sync"}
 
 # Direction-to-difference_type mapping
 _DIRECTION_TO_DIFF_TYPE: Final[dict[str, str]] = {
@@ -275,7 +281,7 @@ def _map_internal_difference_types(finding: dict[str, Any]) -> list[str]:
     direction = str(finding.get("direction", "")).strip().lower()
     required = finding.get("schema_required", True)
 
-    if internal in {"value_mismatch", "exact_mismatch", "template_mismatch", "fingerprint_mismatch", "metadata_difference"}:
+    if internal in {"value_mismatch", "exact_mismatch", "template_mismatch", "metadata_difference"}:
         mapped.append("environment_mismatch")
 
     if internal == "contract_mismatch":
@@ -307,14 +313,7 @@ def _map_internal_difference_types(finding: dict[str, Any]) -> list[str]:
 
 def _finding_compare_value(finding: dict[str, Any], side: str, *, compare_mode: str = "") -> Any:
     """Return the best available value for schema compare-mode validation."""
-    fp_key = f"{side}_fingerprint"
-    if compare_mode == "policy":
-        if finding.get(fp_key) is not None:
-            return finding.get(fp_key)
-    value = finding.get(f"{side}_val", finding.get(f"{side}_value"))
-    if value is None and finding.get(fp_key) is not None:
-        return finding.get(fp_key)
-    return value
+    return finding.get(f"{side}_val", finding.get(f"{side}_value"))
 
 
 def _is_noisy_resource(resource_name: str) -> bool:
@@ -395,6 +394,11 @@ def _classify_finding_schema_coverage(
         return
 
     settings = schema.get("settings", {})
+    runtime_rule_ids = {
+        str(rule.get("id", ""))
+        for rule in schema.get("runtime_rules", []) or []
+        if isinstance(rule, dict) and rule.get("id")
+    }
     # Check key-level schema rule
     key = diff.get("key", "") or resource_name
     if key and key in settings:
@@ -407,6 +411,8 @@ def _classify_finding_schema_coverage(
             coverage["by_schema_rule"] += 1
             if rule.get("review_needed", False):
                 coverage["review_needed"] += 1
+    elif key and key in runtime_rule_ids:
+        coverage["by_schema_rule"] += 1
     else:
         # No explicit schema rule -- fallback behavior
         coverage["by_fallback"] += 1
@@ -462,101 +468,6 @@ def _is_sensitive_key(key_name: str) -> bool:
 
 # Keep old name as alias for backward compatibility in tests
 _is_sensitive_key_inline = _is_sensitive_key
-
-
-# ---------------------------------------------------------------------------
-# Secret Fingerprinting
-# ---------------------------------------------------------------------------
-
-# ---------------------------------------------------------------------------
-# HMAC Key Model:
-#
-# DEFAULT MODE (ephemeral):
-#   - A fresh os.urandom(32) key is generated at process start.
-#   - Digests are only comparable within the same process.
-#   - Saved digests are NOT intended to be comparable across runs/reports.
-#   - key_id = "ephemeral-process"
-#
-# RUN-SCOPED MODE (recommended for CI):
-#   - Set ENV_COMPARE_SECRET_FINGERPRINT_KEY to a one-time key generated
-#     at the start of the workflow run (e.g. via os.urandom(32).hex()).
-#   - Pass the same key to all jobs in the run.
-#   - Digests are comparable across jobs within that single run.
-#   - Key must NOT be persisted, logged, or reused across runs.
-#   - key_id = ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID (e.g. "run-<run_id>")
-#
-# STABLE KEY MODE (opt-in, advanced):
-#   - If the same key is reused across runs, digests become comparable
-#     across saved reports. This is NOT the default and NOT recommended
-#     unless explicitly needed for historical comparison.
-#   - key_id should clearly identify the key version.
-#
-# The uniqueness check in compare_policy skips comparison when key_ids
-# differ between source and target, preventing false positives from
-# incomparable digests.
-# ---------------------------------------------------------------------------
-_EPHEMERAL_KEY: Final[bytes] = os.urandom(32)
-
-
-def _secret_fingerprint_key() -> bytes:
-    """Return the HMAC key for fingerprint digests.
-
-    If ENV_COMPARE_SECRET_FINGERPRINT_KEY is set, uses it (cross-job safe).
-    Otherwise falls back to a process-local ephemeral key.
-    """
-    configured = os.environ.get(SECRET_FINGERPRINT_KEY_ENV)
-    if configured:
-        return configured.encode("utf-8")
-    return _EPHEMERAL_KEY
-
-
-def _fingerprint_key_is_ephemeral() -> bool:
-    """True when using ephemeral key (digests NOT comparable across jobs)."""
-    return not os.environ.get(SECRET_FINGERPRINT_KEY_ENV)
-
-
-def _secret_fingerprint_key_id() -> str:
-    """Return a human-readable key identifier for the digest metadata.
-
-    - Configured key: returns ENV_COMPARE_SECRET_FINGERPRINT_KEY_ID or 'configured'.
-    - Ephemeral key: returns 'ephemeral-process' (not comparable across jobs).
-    """
-    configured_key = os.environ.get(SECRET_FINGERPRINT_KEY_ENV)
-    if configured_key:
-        return os.environ.get(SECRET_FINGERPRINT_KEY_ID_ENV, "configured")
-    return "ephemeral-process"
-
-
-def _secret_value_digest(value: str) -> dict[str, str]:
-    digest = hmac.new(
-        _secret_fingerprint_key(),
-        value.encode("utf-8", errors="replace"),
-        hashlib.sha256,
-    ).hexdigest()
-    return {
-        "algorithm": SECRET_FINGERPRINT_ALGORITHM,
-        "key_id": _secret_fingerprint_key_id(),
-        "value": digest,
-    }
-
-
-def fingerprint_secret(value: str) -> dict[str, Any]:
-    """Compute a security-safe fingerprint of a secret value.
-
-    Returns structural metadata without exposing the actual value.
-    The raw value is never stored, logged, or returned.
-    """
-    return {
-        "_type": "secret_fingerprint",
-        "length": len(value),
-        "classes": {
-            "upper": any(c.isupper() for c in value),
-            "lower": any(c.islower() for c in value),
-            "digit": any(c.isdigit() for c in value),
-            "special": any(not c.isalnum() for c in value),
-        },
-        "digest": _secret_value_digest(value),
-    }
 
 
 def _safe_value_preview(value: str, max_len: int = 200) -> str:
@@ -916,7 +827,7 @@ def _build_safe_value_entry(key: str, value: str, *, resource_type: str = "Confi
                             resource_name: str = "") -> dict[str, Any]:
     """Build a structured safe-value metadata entry for a single key.
 
-    For sensitive keys: fingerprint only, never raw value.
+    For sensitive keys: redact without storing derived metadata.
     For non-sensitive keys: value + hash + truncation metadata.
     """
     entry: dict[str, Any] = {
@@ -938,10 +849,9 @@ def _build_safe_value_entry(key: str, value: str, *, resource_type: str = "Confi
     safe_value = _sanitize_redis_conf_value(value) if key == "redis.conf" else value
 
     if _is_sensitive_key(key):
-        fp = fingerprint_secret(safe_value)
-        entry["_type"] = "secret_fingerprint"
-        entry["value_type"] = "fingerprint"
-        entry["fingerprint"] = fp
+        entry["_type"] = "redacted_value"
+        entry["value_type"] = "redacted"
+        entry["value"] = _REDACTED_CONFIG_BODY_PLACEHOLDER
         entry["value_redacted"] = True
         entry["redaction_reason"] = "sensitive key name"
     else:
@@ -979,7 +889,7 @@ def validate_selected_components(selected: list[str]) -> tuple[bool, str]:
         return False, "No components specified."
     if selected == ["all"]:
         return True, ""
-    valid_names = set(COMPONENT_NAMESPACE_MAP.keys())
+    valid_names = set(COMPONENT_NAMESPACE_MAP) | set(COMPONENT_MULTI_NAMESPACE_MAP)
     invalid = [c for c in selected if c not in valid_names]
     if invalid:
         valid_list = ", ".join(sorted(valid_names))
@@ -1143,14 +1053,25 @@ def _safe_probe_metadata(probe: Any) -> dict[str, Any]:
         result["tcp_socket"] = {"port": tcp_socket.get("port", "")}
     if isinstance(probe.get("exec"), dict):
         result["exec_present"] = True
-    for field in ("initialDelaySeconds", "periodSeconds", "timeoutSeconds", "failureThreshold"):
+    for field in (
+        "initialDelaySeconds", "periodSeconds", "timeoutSeconds",
+        "successThreshold", "failureThreshold",
+    ):
         if field in probe:
             result[field] = probe.get(field)
     return result
 
 
-def _collect_safe_container_specs(containers: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Collect safe pod-template container metadata; never include env values."""
+def _collect_safe_container_specs(
+    containers: list[dict[str, Any]], *, include_opa_runtime: bool = False,
+) -> list[dict[str, Any]]:
+    """Collect safe pod-template container metadata.
+
+    Commands, arguments, and environment values are only collected for the OPA
+    runtime contract. The collected representation is structural: arbitrary
+    command text, arguments, Secret reference names, and Secret keys are never
+    retained.
+    """
     container_specs: list[dict[str, Any]] = []
     for c in containers:
         port_entries = []
@@ -1168,14 +1089,42 @@ def _collect_safe_container_specs(containers: list[dict[str, Any]]) -> list[dict
                 "sub_path": mount.get("subPath", ""),
                 "read_only": bool(mount.get("readOnly", False)),
             })
-        container_specs.append({
+        entry: dict[str, Any] = {
             "name": c.get("name", ""),
             "ports": port_entries,
             "resources": c.get("resources", {}),
             "readiness_probe": _safe_probe_metadata(c.get("readinessProbe")),
             "liveness_probe": _safe_probe_metadata(c.get("livenessProbe")),
             "volume_mounts": volume_mounts,
-        })
+        }
+        if include_opa_runtime and c.get("name") in _OPA_RUNTIME_CONTAINER_NAMES:
+            command = list(c.get("command", []) or [])
+            args_text = "\n".join(str(arg) for arg in (c.get("args", []) or []))
+            entry["command_tokens"] = ["sh", "-c"] if command == ["sh", "-c"] else []
+            arg_tokens: list[str] = []
+            if c.get("name") == "opa":
+                for token in ("run", "--server", "--addr=0.0.0.0:8181", "--config-file=/config/opa.yaml"):
+                    if token in args_text:
+                        arg_tokens.append(token)
+            else:
+                for token, marker in (
+                    ("aws_s3_cp", "aws s3 cp"),
+                    ("bundle_tar_gz", "/bundle/bundle.tar.gz"),
+                    ("http_server_8080", "python3 -m http.server 8080"),
+                ):
+                    if marker in args_text:
+                        arg_tokens.append(token)
+            entry["arg_tokens"] = arg_tokens
+            env_entries: list[dict[str, Any]] = []
+            for env in c.get("env", []) or []:
+                env_name = str(env.get("name", ""))
+                secret_ref = (env.get("valueFrom") or {}).get("secretKeyRef")
+                if isinstance(secret_ref, dict):
+                    env_entries.append({"name": env_name, "secret_ref_present": True})
+                elif c.get("name") == "bundle-sync" and env_name in OPA_SAFE_ENV_NAMES:
+                    env_entries.append({"name": env_name, "value": str(env.get("value", ""))})
+            entry["env"] = env_entries
+        container_specs.append(entry)
     return container_specs
 
 
@@ -1187,14 +1136,84 @@ def _collect_safe_volume_refs(volumes: list[dict[str, Any]]) -> list[dict[str, A
         config_map = volume.get("configMap")
         if isinstance(config_map, dict):
             entry["config_map_name"] = config_map.get("name", "")
-        elif "secret" in volume:
-            entry["secret_ref_present"] = True
+        elif isinstance(volume.get("secret"), dict):
+            secret = volume["secret"]
+            entry["secret_name"] = secret.get("secretName", "")
+            entry["secret_items"] = [i.get("key", "") for i in secret.get("items", []) or []]
+        elif "emptyDir" in volume:
+            entry["empty_dir"] = True
+        elif isinstance(volume.get("persistentVolumeClaim"), dict):
+            entry["pvc_claim_name"] = volume["persistentVolumeClaim"].get("claimName", "")
         if len(entry) > 1:
             refs.append(entry)
     return refs
 
 
-def collect_deployments(namespace: str) -> list[dict[str, Any]]:
+def _collect_statefulset_container_specs(
+    containers: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Collect reusable StatefulSet container contract metadata safely.
+
+    Literal environment values are retained only for an explicit structural
+    allow-list. Secret-backed variables retain only the variable name and a
+    presence boolean; Secret names and keys are intentionally discarded.
+    """
+    result: list[dict[str, Any]] = []
+    for container in containers:
+        env_entries: list[dict[str, Any]] = []
+        for env in container.get("env", []) or []:
+            env_name = str(env.get("name", ""))
+            secret_ref = (env.get("valueFrom") or {}).get("secretKeyRef")
+            if isinstance(secret_ref, dict):
+                env_entries.append({"name": env_name, "secret_ref_present": True})
+            elif env_name in STATEFULSET_SAFE_LITERAL_ENV_NAMES and "value" in env:
+                env_entries.append({"name": env_name, "value": str(env.get("value", ""))})
+
+        config_map_refs: list[str] = []
+        for env_from in container.get("envFrom", []) or []:
+            config_map_ref = env_from.get("configMapRef")
+            if isinstance(config_map_ref, dict) and config_map_ref.get("name"):
+                config_map_refs.append(str(config_map_ref["name"]))
+
+        security_context = container.get("securityContext", {}) or {}
+        result.append({
+            "name": container.get("name", ""),
+            "image": container.get("image", ""),
+            "image_pull_policy": container.get("imagePullPolicy", ""),
+            "ports": [
+                {
+                    "name": port.get("name", ""),
+                    "container_port": port.get("containerPort"),
+                    "protocol": port.get("protocol", "TCP"),
+                }
+                for port in container.get("ports", []) or []
+            ],
+            "env": env_entries,
+            "config_map_refs": sorted(config_map_refs),
+            "resources": container.get("resources", {}),
+            # StatefulSet probe shape was already public snapshot data. Keep it
+            # intact for backward compatibility; comparison findings expose
+            # only booleans or timing scalars.
+            "readiness_probe": container.get("readinessProbe", {}),
+            "liveness_probe": container.get("livenessProbe", {}),
+            "volume_mounts": [
+                {
+                    "name": mount.get("name", ""),
+                    "mount_path": mount.get("mountPath", ""),
+                    "sub_path": mount.get("subPath", ""),
+                    "read_only": bool(mount.get("readOnly", False)),
+                }
+                for mount in container.get("volumeMounts", []) or []
+            ],
+            "security_context": {
+                "allow_privilege_escalation": security_context.get("allowPrivilegeEscalation"),
+                "seccomp_profile_type": (security_context.get("seccompProfile") or {}).get("type", ""),
+            },
+        })
+    return result
+
+
+def collect_deployments(namespace: str, *, component: str = "") -> list[dict[str, Any]]:
     """Collect deployment metadata."""
     data = _kubectl_json(["get", "deployments", "-n", namespace])
     if not data or "items" not in data:
@@ -1214,9 +1233,41 @@ def collect_deployments(namespace: str) -> list[dict[str, Any]]:
             "images": [c.get("image", "") for c in containers],
             "container_names": [c.get("name", "") for c in containers],
             "service_account_name": template_spec.get("serviceAccountName", ""),
-            "container_specs": _collect_safe_container_specs(containers),
+            "container_specs": _collect_safe_container_specs(
+                containers, include_opa_runtime=component == "opa" and metadata.get("name") == "opa",
+            ),
             "volume_refs": _collect_safe_volume_refs(template_spec.get("volumes", [])),
             "labels": metadata.get("labels", {}),
+        })
+    return result
+
+
+def collect_serviceaccounts(namespace: str, *, service_account_name: str = "") -> list[dict[str, Any]]:
+    """Collect only the OPA ServiceAccount and structural IRSA annotation data."""
+    data = _kubectl_json(["get", "serviceaccounts", "-n", namespace])
+    if not data or "items" not in data:
+        return []
+    result = []
+    for item in data["items"]:
+        metadata = item.get("metadata", {})
+        name = str(metadata.get("name", ""))
+        if service_account_name:
+            if name != service_account_name:
+                continue
+        elif not name.endswith("-opa-sa"):
+            continue
+        annotations = metadata.get("annotations", {}) or {}
+        role_arn = str(annotations.get("eks.amazonaws.com/role-arn", ""))
+        result.append({
+            "name": name,
+            "annotations": {
+                annotation_name: {
+                    "present": True,
+                    "shape": "aws_iam_role_opa_bundle_reader" if _OPA_IRSA_ROLE_RE.fullmatch(role_arn) else "invalid",
+                }
+                for annotation_name in OPA_SERVICE_ACCOUNT_ANNOTATIONS
+                if annotation_name in annotations
+            },
         })
     return result
 
@@ -1233,30 +1284,32 @@ def collect_statefulsets(namespace: str) -> list[dict[str, Any]]:
         metadata = item.get("metadata", {})
         template_spec = spec.get("template", {}).get("spec", {})
         containers = template_spec.get("containers", [])
-        container_specs: list[dict[str, Any]] = []
-        for c in containers:
-            port_entries = []
-            for p in c.get("ports", []):
-                port_entries.append({
-                    "container_port": p.get("containerPort"),
-                    "protocol": (p.get("protocol") or "TCP"),
-                })
-            container_specs.append({
-                "name": c.get("name", ""),
-                "ports": port_entries,
-                "resources": c.get("resources", {}),
-                "readiness_probe": c.get("readinessProbe"),
-                "liveness_probe": c.get("livenessProbe"),
-            })
+        template = spec.get("template", {})
+        template_metadata = template.get("metadata", {})
+        pod_security_context = template_spec.get("securityContext", {}) or {}
         vcts = spec.get("volumeClaimTemplates", [])
         result.append({
             "name": metadata.get("name", ""),
             "replicas": spec.get("replicas", 0),
             "ready_replicas": status.get("readyReplicas", 0),
             "service_name": spec.get("serviceName", ""),
+            "pod_management_policy": spec.get("podManagementPolicy", "OrderedReady"),
+            "update_strategy_type": (spec.get("updateStrategy") or {}).get("type", "RollingUpdate"),
+            "selector": (spec.get("selector") or {}).get("matchLabels", {}),
+            "template_labels": template_metadata.get("labels", {}),
             "images": [c.get("image", "") for c in containers],
             "container_names": [c.get("name", "") for c in containers],
-            "container_specs": container_specs,
+            "container_specs": _collect_statefulset_container_specs(containers),
+            "volume_refs": _collect_safe_volume_refs(template_spec.get("volumes", [])),
+            "pod_security_context": {
+                "fs_group": pod_security_context.get("fsGroup"),
+                "fs_group_change_policy": pod_security_context.get("fsGroupChangePolicy", ""),
+                "run_as_group": pod_security_context.get("runAsGroup"),
+                "run_as_user": pod_security_context.get("runAsUser"),
+            },
+            "automount_service_account_token": template_spec.get("automountServiceAccountToken"),
+            "termination_grace_period_seconds": template_spec.get("terminationGracePeriodSeconds", 30),
+            "restart_policy": template_spec.get("restartPolicy", "Always"),
             "volume_claim_templates": [
                 {
                     "name": v.get("metadata", {}).get("name", ""),
@@ -1318,7 +1371,10 @@ def collect_services(namespace: str) -> list[dict[str, Any]]:
             "name": metadata.get("name", ""),
             "type": spec.get("type", ""),
             "ports": [
-                {"port": p.get("port"), "protocol": p.get("protocol", "TCP"), "target_port": p.get("targetPort")}
+                {
+                    "name": p.get("name", ""), "port": p.get("port"),
+                    "protocol": p.get("protocol", "TCP"), "target_port": p.get("targetPort"),
+                }
                 for p in spec.get("ports", [])
             ],
             "selector": spec.get("selector", {}),
@@ -1412,7 +1468,7 @@ def collect_configmaps_with_values(
     """Collect configmap names, key names, AND values for value validation.
 
     Security: Only collects values for keys with explicit rules.
-    Sensitive key values are fingerprinted at collection time.
+    Sensitive key values are omitted at collection time.
     """
     try:
         from environment_compare_validation import (
@@ -1447,9 +1503,7 @@ def collect_configmaps_with_values(
             rule = get_key_rule(rules, component, cm_name, k)
             if rule is None:
                 continue
-            if _val_is_sensitive(k) or _is_sensitive_key(k):
-                values[k] = fingerprint_secret(v)
-            else:
+            if not (_val_is_sensitive(k) or _is_sensitive_key(k)):
                 values[k] = _sanitize_redis_conf_value(v) if k == "redis.conf" else v
 
         entry: dict[str, Any] = {"name": cm_name, "keys": keys}
@@ -1477,7 +1531,7 @@ def collect_configmaps_safe(namespace: str) -> list[dict[str, Any]]:
     """Collect ConfigMaps with safe value metadata for ALL keys.
 
     Non-sensitive keys: value + sha256 hash + truncation flag.
-    Sensitive keys: fingerprint only â€” raw value never stored.
+    Sensitive keys: redacted with no value-derived metadata.
     No external rules/validation module required.
     """
     data = _kubectl_json(["get", "configmaps", "-n", namespace])
@@ -1496,42 +1550,6 @@ def collect_configmaps_safe(namespace: str) -> list[dict[str, Any]]:
         entry: dict[str, Any] = {"name": cm_name, "keys": keys}
         if values:
             entry["values"] = values
-        result.append(entry)
-    return result
-
-
-def collect_secrets_with_fingerprints(namespace: str) -> list[dict[str, Any]]:
-    """Collect Secrets with real fingerprints â€” base64 decode in memory, fingerprint, discard.
-
-    Raw decoded values are NEVER stored, logged, printed, or returned.
-    Only the fingerprint metadata is kept.
-    """
-    import base64 as _b64
-    data = _kubectl_json(["get", "secrets", "-n", namespace])
-    if not data or "items" not in data:
-        return []
-    result = []
-    for item in data["items"]:
-        metadata = item.get("metadata", {})
-        secret_type = item.get("type", "")
-        raw_data = item.get("data") or {}
-        keys = sorted(raw_data.keys())
-        fingerprints: dict[str, Any] = {}
-        for k, encoded_val in raw_data.items():
-            try:
-                decoded = _b64.b64decode(encoded_val).decode("utf-8", errors="replace")
-            except Exception:
-                decoded = ""
-            fingerprints[k] = fingerprint_secret(decoded)
-            # Immediately discard decoded value â€” never stored
-            del decoded
-        entry: dict[str, Any] = {
-            "name": metadata.get("name", ""),
-            "type": secret_type,
-            "keys": keys,
-        }
-        if fingerprints:
-            entry["fingerprints"] = fingerprints
         result.append(entry)
     return result
 
@@ -1638,11 +1656,11 @@ def collect_snapshot(
         kubernetes.update({
             "deployments": [], "statefulsets": [], "pods": [], "services": [],
             "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
-            "hpa": [], "pvc": [],
+            "hpa": [], "pvc": [], "serviceaccounts": [],
         })
         return _build_snapshot(environment, component, namespace, kubernetes)
 
-    kubernetes["deployments"] = collect_deployments(namespace)
+    kubernetes["deployments"] = collect_deployments(namespace, component=component)
     kubernetes["statefulsets"] = collect_statefulsets(namespace)
     kubernetes["pods"] = collect_pods(namespace)
     kubernetes["services"] = collect_services(namespace)
@@ -1659,13 +1677,14 @@ def collect_snapshot(
             kubernetes["configmaps"] = collect_configmaps(namespace)
     else:
         kubernetes["configmaps"] = []
-    if include_secrets:
-        if include_safe_value_metadata:
-            kubernetes["secrets"] = collect_secrets_with_fingerprints(namespace)
-        else:
-            kubernetes["secrets"] = collect_secrets(namespace)
-    else:
-        kubernetes["secrets"] = []
+    kubernetes["secrets"] = collect_secrets(namespace) if include_secrets else []
+    opa_service_account = ""
+    if component == "opa":
+        deployment = next((item for item in kubernetes["deployments"] if item.get("name") == "opa"), {})
+        opa_service_account = str(deployment.get("service_account_name", ""))
+    kubernetes["serviceaccounts"] = collect_serviceaccounts(
+        namespace, service_account_name=opa_service_account,
+    ) if component == "opa" else []
     kubernetes["hpa"] = collect_hpa(namespace)
     kubernetes["pvc"] = collect_pvcs(namespace)
     return _build_snapshot(environment, component, namespace, kubernetes)
@@ -1684,6 +1703,74 @@ _SCHEMA_FALLBACK: Final[dict[str, Any]] = {
     "notes": "No schema entry found; default fallback applied",
 }
 
+_SCHEMA_ROOT_FIELDS: Final[set[str]] = {
+    "terraform_source_refs", "settings", "resource_rules", "runtime_rules",
+}
+_SCHEMA_SETTING_FIELDS: Final[set[str]] = {
+    "severity", "compare_mode", "required", "review_needed", "need_review", "notes",
+    "source_refs", "terraform_references", "env_tokens", "pattern", "policy", "id", "rule_id", "name",
+}
+_SAFE_POLICY_FIELDS: Final[set[str]] = {"allowed_values", "pattern"}
+_RUNTIME_RULE_FIELDS: Final[set[str]] = {
+    "id", "kind", "name", "name_pattern", "namespace", "operator", "field", "pattern", "expected", "annotation",
+    "key", "containers", "container", "command_tokens", "arg_tokens", "env", "port", "port_name",
+    "probe", "path", "volume", "volume_name", "mount_path", "read_only", "service_type", "selector", "target_port",
+    "secret_type", "severity", "required", "message", "source_refs", "terraform_references",
+    "protocol", "headless", "tokens", "config_map", "secret_ref_present",
+}
+_RUNTIME_OPERATORS: Final[set[str]] = {
+    "resource_exists", "field_matches", "annotation_shape", "key_present",
+    "containers_present", "container_tokens", "env_matches", "container_port",
+    "http_probe", "container_mount", "volume", "service_contract", "secret_metadata",
+    "field_contains", "container_field_matches", "field_compare", "env_present",
+    "env_from_configmap", "exec_probe", "configmap_value_pattern", "service_port",
+}
+
+
+def validate_schema(schema: dict[str, Any]) -> list[str]:
+    """Return deterministic validation errors for unsupported schema fields."""
+    errors: list[str] = []
+    unknown_root = set(schema) - _SCHEMA_ROOT_FIELDS
+    for field in sorted(unknown_root):
+        errors.append(f"unsupported schema root field: {field}")
+    settings = schema.get("settings", {})
+    if not isinstance(settings, dict):
+        errors.append("settings must be a mapping")
+    else:
+        for key, entry in settings.items():
+            if not isinstance(entry, dict):
+                errors.append(f"settings.{key} must be a mapping")
+                continue
+            for field in sorted(set(entry) - _SCHEMA_SETTING_FIELDS):
+                errors.append(f"unsupported settings.{key} field: {field}")
+            mode = entry.get("compare_mode", "exact")
+            if mode not in {"exact", "template", "pattern", "policy", "ignore"}:
+                errors.append(f"unsupported compare_mode for settings.{key}: {mode}")
+            policy = entry.get("policy", {})
+            if policy:
+                if not isinstance(policy, dict):
+                    errors.append(f"settings.{key}.policy must be a mapping")
+                else:
+                    for field in sorted(set(policy) - _SAFE_POLICY_FIELDS):
+                        errors.append(f"unsupported value-derived policy field for settings.{key}: {field}")
+    for index, rule in enumerate(schema.get("runtime_rules", []) or []):
+        if not isinstance(rule, dict):
+            errors.append(f"runtime_rules[{index}] must be a mapping")
+            continue
+        for field in sorted(set(rule) - _RUNTIME_RULE_FIELDS):
+            errors.append(f"unsupported runtime_rules[{index}] field: {field}")
+        for required in ("id", "kind", "operator", "severity", "required", "source_refs"):
+            if required not in rule:
+                errors.append(f"runtime_rules[{index}] missing required field: {required}")
+        operator = rule.get("operator")
+        if operator not in _RUNTIME_OPERATORS:
+            errors.append(f"unsupported runtime_rules[{index}] operator: {operator}")
+        if not isinstance(rule.get("required", True), bool):
+            errors.append(f"runtime_rules[{index}].required must be a boolean")
+        if not isinstance(rule.get("source_refs", []), list):
+            errors.append(f"runtime_rules[{index}].source_refs must be a list")
+    return errors
+
 
 def load_schema(schema_path: str) -> dict[str, Any]:
     """Load a single component schema file.
@@ -1696,7 +1783,9 @@ def load_schema(schema_path: str) -> dict[str, Any]:
         import yaml  # type: ignore[import-untyped]
         with open(schema_path, "r", encoding="utf-8") as f:
             data = yaml.safe_load(f)
-        return data if isinstance(data, dict) else {}
+        if not isinstance(data, dict):
+            return {}
+        return data
     except ImportError:
         # JSON fallback
         try:
@@ -1824,19 +1913,6 @@ def compare_exact(
 
     Returns finding metadata (difference_type, message, etc.) or None if pass.
     """
-    # Handle fingerprinted values
-    src_is_fp = isinstance(source_val, dict) and source_val.get("_type") == "secret_fingerprint"
-    tgt_is_fp = isinstance(target_val, dict) and target_val.get("_type") == "secret_fingerprint"
-
-    if src_is_fp or tgt_is_fp:
-        # Cannot do exact comparison on fingerprints; report as info
-        return {
-            "difference_type": "exact_mismatch",
-            "message": f"Key '{key}' has fingerprinted value; exact comparison not possible",
-            "value_redacted": True,
-            "redaction_reason": "secret_fingerprint",
-        }
-
     # Unwrap safe_value entries
     s_raw, s_hash = _unwrap_safe_value(source_val)
     t_raw, t_hash = _unwrap_safe_value(target_val)
@@ -1877,16 +1953,6 @@ def compare_template(
     """Compare two values in 'template' mode â€” applies env_tokens before comparison."""
     env_tokens = schema_entry.get("env_tokens", [])
 
-    src_is_fp = isinstance(source_val, dict) and source_val.get("_type") == "secret_fingerprint"
-    tgt_is_fp = isinstance(target_val, dict) and target_val.get("_type") == "secret_fingerprint"
-    if src_is_fp or tgt_is_fp:
-        return {
-            "difference_type": "template_mismatch",
-            "message": f"Key '{key}' has fingerprinted value; template comparison not possible",
-            "value_redacted": True,
-            "redaction_reason": "secret_fingerprint",
-        }
-
     # Unwrap safe_value entries
     s_raw, _ = _unwrap_safe_value(source_val)
     t_raw, _ = _unwrap_safe_value(target_val)
@@ -1916,17 +1982,6 @@ def compare_pattern(
     pattern = schema_entry.get("pattern", "")
     if not pattern:
         return {"difference_type": "pass"}
-
-    src_is_fp = isinstance(source_val, dict) and source_val.get("_type") == "secret_fingerprint"
-    tgt_is_fp = isinstance(target_val, dict) and target_val.get("_type") == "secret_fingerprint"
-
-    if src_is_fp or tgt_is_fp:
-        return {
-            "difference_type": "pattern_mismatch",
-            "message": f"Key '{key}' value is redacted; pattern validation skipped",
-            "value_redacted": True,
-            "redaction_reason": "secret_fingerprint",
-        }
 
     # Unwrap safe_value entries
     s_raw, _ = _unwrap_safe_value(source_val)
@@ -1999,170 +2054,50 @@ def compare_policy(
     source_val: Any, target_val: Any, schema_entry: dict[str, Any],
     *, src_env: str = "", tgt_env: str = "", key: str = "",
 ) -> dict[str, Any]:
-    """Compare in 'policy' mode â€” validates fingerprints against policy rules.
+    """Validate safe, non-secret structural values against an explicit policy.
 
-    Each environment is validated independently. Fingerprints are never compared
-    for equality; only policy compliance is checked.
+    Secret values are never available to this function. Supported policy fields
+    are ``allowed_values`` and ``pattern``; unsupported policy fields are
+    intentionally ignored rather than deriving data from a value.
     """
     policy = schema_entry.get("policy", {})
     if not policy:
         return {"difference_type": "pass"}
-
-    min_length = policy.get("min_length", 0)
-    max_length = policy.get("max_length")
-    required_classes = policy.get("required_classes", [])
-
-    all_failures: list[str] = []
-    source_failures: list[str] = []
-    target_failures: list[str] = []
-
-    for env_label, val in [("source", source_val), ("target", target_val)]:
-        if val is None:
+    allowed_values = {str(item) for item in policy.get("allowed_values", [])}
+    pattern = str(policy.get("pattern", ""))
+    try:
+        compiled = re.compile(pattern) if pattern else None
+    except re.error:
+        compiled = None
+    failures: list[str] = []
+    statuses: dict[str, str] = {"source": "pass", "target": "pass"}
+    for label, raw in (("source", source_val), ("target", target_val)):
+        value, _ = _unwrap_safe_value(raw)
+        if isinstance(raw, dict) and raw.get("value_redacted"):
             continue
-        fp = val if isinstance(val, dict) and val.get("_type") == "secret_fingerprint" else None
-        env_name = src_env if env_label == "source" else tgt_env
-        env_failures: list[str] = []
-
-        if fp:
-            length = fp.get("length", 0)
-            classes = fp.get("classes", {})
-
-            if min_length and length < min_length:
-                env_failures.append(f"{env_label} ({env_name}): length {length} < required {min_length}")
-            if max_length and length > max_length:
-                env_failures.append(f"{env_label} ({env_name}): length {length} > max {max_length}")
-            for cls in required_classes:
-                if not classes.get(cls, False):
-                    env_failures.append(f"{env_label} ({env_name}): missing required class '{cls}'")
-        elif isinstance(val, str):
-            # Non-fingerprinted value â€” validate directly
-            length = len(val)
-            if min_length and length < min_length:
-                env_failures.append(f"{env_label} ({env_name}): length {length} < required {min_length}")
-            if max_length and length > max_length:
-                env_failures.append(f"{env_label} ({env_name}): length {length} > max {max_length}")
-            for cls in required_classes:
-                if cls == "upper" and not any(c.isupper() for c in val):
-                    env_failures.append(f"{env_label} ({env_name}): missing required class 'upper'")
-                elif cls == "lower" and not any(c.islower() for c in val):
-                    env_failures.append(f"{env_label} ({env_name}): missing required class 'lower'")
-                elif cls == "digit" and not any(c.isdigit() for c in val):
-                    env_failures.append(f"{env_label} ({env_name}): missing required class 'digit'")
-                elif cls == "special" and not any(not c.isalnum() for c in val):
-                    env_failures.append(f"{env_label} ({env_name}): missing required class 'special'")
-
-        if env_label == "source":
-            source_failures = env_failures
-        else:
-            target_failures = env_failures
-        all_failures.extend(env_failures)
-
-    # --- Uniqueness policy check ---
-    uniqueness = policy.get("uniqueness", "")
-    uniqueness_failure: str | None = None
-    uniqueness_status = "not_checked"
-    uniqueness_skip_reason = ""
-    uniqueness_message = ""
-
-    if uniqueness and uniqueness in SECRET_UNIQUENESS_ALLOWED:
-        uniqueness_status = "not_checked"
-    elif uniqueness:
-        # Extract digests and key_ids from both fingerprints
-        src_digest = ""
-        tgt_digest = ""
-        src_key_id = ""
-        tgt_key_id = ""
-        if isinstance(source_val, dict) and source_val.get("_type") == "secret_fingerprint":
-            src_digest = (source_val.get("digest") or {}).get("value", "")
-            src_key_id = (source_val.get("digest") or {}).get("key_id", "")
-        if isinstance(target_val, dict) and target_val.get("_type") == "secret_fingerprint":
-            tgt_digest = (target_val.get("digest") or {}).get("value", "")
-            tgt_key_id = (target_val.get("digest") or {}).get("key_id", "")
-
-        # Digests are only comparable if produced with the same key.
-        # If key_ids differ or are process-local, skip only sameness/uniqueness.
-        digests_comparable = (
-            src_digest
-            and tgt_digest
-            and src_key_id
-            and tgt_key_id
-            and src_key_id == tgt_key_id
-            and src_key_id != "ephemeral-process"
-        )
-
-        if digests_comparable:
-            uniqueness_status = "checked"
-            digests_match = hmac.compare_digest(src_digest, tgt_digest)
-
-            if uniqueness in SECRET_UNIQUENESS_UNIQUE and digests_match:
-                uniqueness_failure = (
-                    f"Key '{key}': policy requires unique values per environment "
-                    f"(uniqueness={uniqueness}) but source '{src_env}' and "
-                    f"target '{tgt_env}' share the same secret digest"
-                )
-            elif uniqueness in SECRET_UNIQUENESS_SAME and not digests_match:
-                uniqueness_failure = (
-                    f"Key '{key}': policy requires same value across environments "
-                    f"(uniqueness={uniqueness}) but source '{src_env}' and "
-                    f"target '{tgt_env}' have different secret digests"
-                )
-        else:
-            uniqueness_status = "skipped"
-            if not src_key_id or not tgt_key_id:
-                uniqueness_skip_reason = "missing_key_id"
-            elif src_key_id == "ephemeral-process" or tgt_key_id == "ephemeral-process":
-                uniqueness_skip_reason = "process_local_key"
-            elif src_key_id != tgt_key_id:
-                uniqueness_skip_reason = "different_key_id"
-            else:
-                uniqueness_skip_reason = "missing_digest"
-            uniqueness_message = (
-                "Secret uniqueness comparison skipped: fingerprints are process-local "
-                "or not comparable across jobs."
-            )
-
-    if uniqueness_failure:
-        all_failures.append(uniqueness_failure)
-
-    if not all_failures:
-        if uniqueness_status == "skipped":
-            return {
-                "difference_type": "policy_skipped",
-                "message": uniqueness_message,
-                "policy_failures": [],
-                "source_policy_status": "pass",
-                "target_policy_status": "pass",
-                "uniqueness_status": "skipped",
-                "uniqueness_skipped": True,
-                "uniqueness_skip_reason": uniqueness_skip_reason,
-                "value_redacted": True,
-                "redaction_reason": "policy validation uses fingerprint only",
-            }
-        return {"difference_type": "pass"}
-
-    src_status = "fail" if source_failures else "pass"
-    tgt_status = "fail" if target_failures else "pass"
-
-    # Build descriptive message
-    failing_envs = []
-    if source_failures:
-        failing_envs.append(f"source '{src_env}'")
-    if target_failures:
-        failing_envs.append(f"target '{tgt_env}'")
-    if uniqueness_failure:
-        failing_envs.append("uniqueness")
-
+        if value is None:
+            continue
+        value_text = str(value)
+        if allowed_values and value_text not in allowed_values:
+            failures.append(f"{label}: value is not in allowed_values")
+            statuses[label] = "fail"
+        if compiled and not compiled.search(value_text):
+            failures.append(f"{label}: value does not match policy pattern")
+            statuses[label] = "fail"
+    if not failures:
+        return {
+            "difference_type": "pass",
+            "source_policy_status": statuses["source"],
+            "target_policy_status": statuses["target"],
+        }
     return {
         "difference_type": "policy_mismatch",
-        "message": f"Key '{key}' policy validation failed in {', '.join(failing_envs)}: {'; '.join(all_failures)}",
-        "policy_failures": all_failures,
-        "source_policy_status": src_status,
-        "target_policy_status": tgt_status,
-        "uniqueness_status": "fail" if uniqueness_failure else uniqueness_status,
-        "uniqueness_skipped": uniqueness_status == "skipped",
-        "uniqueness_skip_reason": uniqueness_skip_reason,
+        "message": f"Key '{key}' fails its safe structural policy",
+        "policy_failures": failures,
+        "source_policy_status": statuses["source"],
+        "target_policy_status": statuses["target"],
         "value_redacted": True,
-        "redaction_reason": "policy validation uses fingerprint only",
+        "redaction_reason": "policy validation",
     }
 
 
@@ -2264,6 +2199,274 @@ def _litellm_contract_finding(
         key_path=key_path, classification_reason=classification_reason,
         **ctx,
     )
+
+
+def _runtime_probe_matches(container: dict[str, Any] | None, probe_key: str, *, path: str, port: int) -> bool:
+    probe = (container or {}).get(probe_key, {}) or {}
+    http_get = probe.get("http_get", {}) if isinstance(probe, dict) else {}
+    return http_get.get("path") == path and _to_int_port(http_get.get("port")) == port
+
+
+def _runtime_has_mount(container: dict[str, Any] | None, name: str, path: str, *, read_only: bool | None = None) -> bool:
+    for mount in (container or {}).get("volume_mounts", []) or []:
+        if mount.get("name") == name and mount.get("mount_path") == path:
+            return read_only is None or bool(mount.get("read_only")) == read_only
+    return False
+
+
+def _runtime_env(container: dict[str, Any] | None) -> dict[str, Any]:
+    return {str(item.get("name", "")): item for item in (container or {}).get("env", []) or []}
+
+
+def _runtime_resource(kubernetes: dict[str, Any], rule: dict[str, Any]) -> dict[str, Any] | None:
+    """Resolve a schema runtime-rule resource from a normalized snapshot."""
+    kind = str(rule.get("kind", ""))
+    if kind == "Namespace":
+        return kubernetes.get("namespace") if isinstance(kubernetes.get("namespace"), dict) else None
+    collection = {
+        "Deployment": "deployments", "ServiceAccount": "serviceaccounts",
+        "ConfigMap": "configmaps", "Service": "services", "Secret": "secrets",
+        "StatefulSet": "statefulsets", "PVC": "pvc",
+    }.get(kind, "")
+    if not collection:
+        return None
+    name = str(rule.get("name", ""))
+    name_pattern = str(rule.get("name_pattern", ""))
+    for item in kubernetes.get(collection, []) or []:
+        if not isinstance(item, dict):
+            continue
+        item_name = str(item.get("name", ""))
+        if name and item_name == name:
+            return item
+        if name_pattern and re.fullmatch(name_pattern, item_name):
+            return item
+    return None
+
+
+def _runtime_container(resource: dict[str, Any] | None, name: str) -> dict[str, Any] | None:
+    return _find_named_container((resource or {}).get("container_specs", []), name)
+
+
+def _runtime_field(value: Any, field: str) -> Any:
+    """Resolve a dotted field from normalized, schema-safe runtime metadata."""
+    current = value
+    for part in str(field or "").split("."):
+        if not part:
+            continue
+        if not isinstance(current, dict) or part not in current:
+            return None
+        current = current[part]
+    return current
+
+
+def _runtime_rule_value(resource: dict[str, Any] | None, rule: dict[str, Any]) -> Any:
+    selected: Any = resource
+    if rule.get("container"):
+        selected = _runtime_container(resource, str(rule.get("container", "")))
+    return _runtime_field(selected, str(rule.get("field", "")))
+
+
+def _runtime_value_matches(value: Any, rule: dict[str, Any]) -> bool:
+    if "expected" in rule:
+        return value == rule.get("expected")
+    if value is None:
+        return False
+    return bool(re.fullmatch(str(rule.get("pattern", "")), str(value)))
+
+
+def _runtime_configmap_plain_value(resource: dict[str, Any], key: str) -> str | None:
+    value = (resource.get("values") or {}).get(key)
+    if isinstance(value, dict):
+        if value.get("value_redacted"):
+            return None
+        value = value.get("value")
+    return None if value is None else str(value)
+
+
+def _runtime_rule_passes(kubernetes: dict[str, Any], rule: dict[str, Any]) -> bool:
+    """Evaluate one declarative structural rule without exposing value data."""
+    operator = str(rule.get("operator", ""))
+    resource = _runtime_resource(kubernetes, rule)
+    if operator == "resource_exists":
+        return resource is not None
+    if resource is None:
+        return False
+    if operator == "field_matches":
+        return _runtime_value_matches(
+            _runtime_field(resource, str(rule.get("field", ""))), rule,
+        )
+    if operator == "field_contains":
+        value = _runtime_field(resource, str(rule.get("field", "")))
+        return isinstance(value, list) and rule.get("expected") in value
+    if operator == "annotation_shape":
+        annotation = (resource.get("annotations") or {}).get(str(rule.get("annotation", "")), {})
+        return isinstance(annotation, dict) and annotation.get("shape") == rule.get("expected")
+    if operator == "key_present":
+        return str(rule.get("key", "")) in (resource.get("keys") or [])
+    if operator == "containers_present":
+        names = {str(c.get("name", "")) for c in resource.get("container_specs", []) or []}
+        return set(rule.get("containers", [])) <= names
+    if operator == "container_tokens":
+        container = _runtime_container(resource, str(rule.get("container", "")))
+        return bool(container) and set(rule.get("command_tokens", [])) <= set(container.get("command_tokens", [])) and set(rule.get("arg_tokens", [])) <= set(container.get("arg_tokens", []))
+    if operator == "env_matches":
+        container = _runtime_container(resource, str(rule.get("container", "")))
+        env = _runtime_env(container)
+        entry = env.get(str(rule.get("env", "")), {})
+        return bool(entry and re.fullmatch(str(rule.get("pattern", "")), str(entry.get("value", ""))))
+    if operator == "env_present":
+        container = _runtime_container(resource, str(rule.get("container", "")))
+        entry = _runtime_env(container).get(str(rule.get("env", "")), {})
+        if not entry:
+            return False
+        if "secret_ref_present" in rule:
+            return bool(entry.get("secret_ref_present")) == bool(rule.get("secret_ref_present"))
+        return True
+    if operator == "env_from_configmap":
+        container = _runtime_container(resource, str(rule.get("container", "")))
+        return str(rule.get("config_map", "")) in ((container or {}).get("config_map_refs", []) or [])
+    if operator == "container_field_matches":
+        return _runtime_value_matches(_runtime_rule_value(resource, rule), rule)
+    if operator == "container_port":
+        container = _runtime_container(resource, str(rule.get("container", "")))
+        if not _container_has_port(
+            container, expected_port=int(rule.get("port", 0)),
+            expected_name=str(rule.get("port_name", "")),
+        ):
+            return False
+        expected_protocol = str(rule.get("protocol", "")).upper()
+        if not expected_protocol:
+            return True
+        return any(
+            _to_int_port(port.get("container_port")) == int(rule.get("port", 0))
+            and (not rule.get("port_name") or port.get("name") == rule.get("port_name"))
+            and str(port.get("protocol", "TCP")).upper() == expected_protocol
+            for port in (container or {}).get("ports", []) or []
+        )
+    if operator == "http_probe":
+        container = _runtime_container(resource, str(rule.get("container", "")))
+        probe = (container or {}).get(str(rule.get("probe", "")), {}) or {}
+        http_get = probe.get("http_get", {}) if isinstance(probe, dict) else {}
+        return http_get.get("path") == rule.get("path") and _to_int_port(http_get.get("port")) == int(rule.get("port", 0))
+    if operator == "exec_probe":
+        container = _runtime_container(resource, str(rule.get("container", "")))
+        probe = (container or {}).get(str(rule.get("probe", "")), {}) or {}
+        exec_probe = probe.get("exec", {}) if isinstance(probe, dict) else {}
+        command_text = " ".join(str(token) for token in (exec_probe.get("command", []) or []))
+        return bool(command_text) and all(str(token) in command_text for token in (rule.get("tokens", []) or []))
+    if operator == "container_mount":
+        container = _runtime_container(resource, str(rule.get("container", "")))
+        return _runtime_has_mount(container, str(rule.get("volume", "")), str(rule.get("mount_path", "")), read_only=rule.get("read_only"))
+    if operator == "volume":
+        for volume in resource.get("volume_refs", []) or []:
+            if volume.get("name") != rule.get("volume_name"):
+                continue
+            field = str(rule.get("field", ""))
+            return volume.get(field) == rule.get("expected")
+        return False
+    if operator == "service_contract":
+        ports = resource.get("ports", []) or []
+        return (
+            resource.get("type") == rule.get("service_type")
+            and resource.get("selector") == rule.get("selector")
+            and ("headless" not in rule or (not bool(resource.get("has_cluster_ip"))) == bool(rule.get("headless")))
+            and any(
+                _to_int_port(p.get("port")) == int(rule.get("port", 0))
+                and _to_int_port(p.get("target_port")) == int(rule.get("target_port", 0))
+                and (not rule.get("port_name") or p.get("name") == rule.get("port_name"))
+                and (not rule.get("protocol") or str(p.get("protocol", "TCP")).upper() == str(rule.get("protocol")).upper())
+                for p in ports
+            )
+        )
+    if operator == "service_port":
+        expected_port = _to_int_port(rule.get("port"))
+        if expected_port is None:
+            return False
+        expected_target = rule.get("target_port")
+        expected_name = str(rule.get("port_name", ""))
+        expected_protocol = str(rule.get("protocol", "TCP")).upper()
+        for port in resource.get("ports", []) or []:
+            if _to_int_port(port.get("port")) != expected_port:
+                continue
+            if expected_name and str(port.get("name", "")) != expected_name:
+                continue
+            if str(port.get("protocol", "TCP")).upper() != expected_protocol:
+                continue
+            if expected_target is None:
+                return True
+            actual_target = port.get("target_port")
+            if _to_int_port(expected_target) is not None:
+                if _to_int_port(actual_target) == _to_int_port(expected_target):
+                    return True
+            elif str(actual_target) == str(expected_target):
+                return True
+        return False
+    if operator == "secret_metadata":
+        return resource.get("type") == rule.get("secret_type") and str(rule.get("key", "")) in (resource.get("keys") or [])
+    if operator == "configmap_value_pattern":
+        value = _runtime_configmap_plain_value(resource, str(rule.get("key", "")))
+        return value is not None and bool(re.fullmatch(str(rule.get("pattern", "")), value))
+    if operator == "field_compare":
+        # Evaluated across source and target by evaluate_runtime_rules().
+        return True
+    return False
+
+
+def evaluate_runtime_rules(
+    source_kubernetes: dict[str, Any], target_kubernetes: dict[str, Any], schema: dict[str, Any], *,
+    component: str, namespace: str, src_env: str, tgt_env: str,
+    namespace_rules_only: bool = False,
+) -> list[dict[str, Any]]:
+    """Execute schema-declared structural runtime rules for any component."""
+    findings: list[dict[str, Any]] = []
+    for rule in schema.get("runtime_rules", []) or []:
+        if not isinstance(rule, dict):
+            continue
+        if namespace_rules_only and rule.get("kind") != "Namespace":
+            continue
+        if rule.get("namespace") and str(rule["namespace"]) != namespace:
+            continue
+        source_resource = _runtime_resource(source_kubernetes, rule)
+        target_resource = _runtime_resource(target_kubernetes, rule)
+        if (
+            rule.get("kind") == "Namespace"
+            and rule.get("field") == "exists"
+            and bool((source_resource or {}).get("exists"))
+            and not bool((target_resource or {}).get("exists"))
+        ):
+            # compare_snapshots emits the source-only namespace finding and
+            # applies this rule's severity to it, avoiding a duplicate finding.
+            continue
+        required = bool(rule.get("required", True))
+        source_value: Any = None
+        target_value: Any = None
+        if rule.get("operator") == "field_compare":
+            source_value = _runtime_rule_value(source_resource, rule)
+            target_value = _runtime_rule_value(target_resource, rule)
+            source_ok = (source_resource is None and not required) or source_value is not None
+            target_ok = (target_resource is None and not required) or target_value is not None
+            values_match = source_ok and target_ok and source_value == target_value
+            if values_match:
+                continue
+        else:
+            source_ok = (source_resource is None and not required) or _runtime_rule_passes(source_kubernetes, rule)
+            target_ok = (target_resource is None and not required) or _runtime_rule_passes(target_kubernetes, rule)
+        if rule.get("operator") != "field_compare" and source_ok and target_ok:
+            continue
+        finding = _diff_entry(
+            str(rule.get("severity", SEVERITY_WARNING)), str(rule.get("kind", "Metadata")),
+            str(rule.get("message", rule.get("id", "Runtime contract failed"))),
+            source_val=source_value if rule.get("operator") == "field_compare" else source_ok,
+            target_val=target_value if rule.get("operator") == "field_compare" else target_ok,
+            direction="mismatch", difference_type="contract_mismatch",
+            component=component, namespace=namespace, resource_name=str(rule.get("name", "")),
+            source_environment=src_env, target_environment=tgt_env, key_path=str(rule.get("id", "runtime_rule")),
+            classification_reason="Schema runtime structural contract", compare_mode="exact",
+        )
+        if rule.get("source_refs"):
+            finding["terraform_references"] = _normalize_schema_references(rule)
+        findings.append(finding)
+    return findings
 
 
 def _compare_litellm_deployment_contract(
@@ -2821,10 +3024,10 @@ def _compare_single_resource(
                 redact_reason = "secret resource"
             elif "values" in src:
                 raw_val = src.get("values", {}).get(k, "")
-                if isinstance(raw_val, dict) and raw_val.get("_type") == "secret_fingerprint":
+                if isinstance(raw_val, dict) and raw_val.get("value_redacted"):
                     src_preview = "***REDACTED***"
                     is_redacted = True
-                    redact_reason = "sensitive key (fingerprinted)"
+                    redact_reason = str(raw_val.get("redaction_reason") or "sensitive key")
                 elif _is_redacted_config_body(raw_val):
                     src_preview = _configmap_value_preview(raw_val)
                     is_redacted = True
@@ -2868,10 +3071,10 @@ def _compare_single_resource(
                 redact_reason = "secret resource"
             elif "values" in tgt:
                 raw_val = tgt.get("values", {}).get(k, "")
-                if isinstance(raw_val, dict) and raw_val.get("_type") == "secret_fingerprint":
+                if isinstance(raw_val, dict) and raw_val.get("value_redacted"):
                     tgt_preview = "***REDACTED***"
                     is_redacted = True
-                    redact_reason = "sensitive key (fingerprinted)"
+                    redact_reason = str(raw_val.get("redaction_reason") or "sensitive key")
                 elif _is_redacted_config_body(raw_val):
                     tgt_preview = _configmap_value_preview(raw_val)
                     is_redacted = True
@@ -2922,15 +3125,15 @@ def _compare_single_resource(
                     continue
 
                 is_redacted_v = _is_sensitive_key(k)
-                s_is_fp = isinstance(s_val, dict) and s_val.get("_type") == "secret_fingerprint"
-                t_is_fp = isinstance(t_val, dict) and t_val.get("_type") == "secret_fingerprint"
+                s_is_redacted_value = isinstance(s_val, dict) and s_val.get("value_redacted")
+                t_is_redacted_value = isinstance(t_val, dict) and t_val.get("value_redacted")
                 is_body_redacted = s_is_redacted or t_is_redacted
 
                 extra_fields: dict[str, Any] = {}
-                if is_redacted_v or s_is_fp or t_is_fp:
+                if is_redacted_v or s_is_redacted_value or t_is_redacted_value:
                     s_display = "***REDACTED***"
                     t_display = "***REDACTED***"
-                    redact_r = "sensitive key name" if is_redacted_v else "secret_fingerprint"
+                    redact_r = "sensitive key name"
                 elif s_is_hash_backed or t_is_hash_backed:
                     s_display = _configmap_value_preview(s_val)
                     t_display = _configmap_value_preview(t_val)
@@ -2953,35 +3156,11 @@ def _compare_single_resource(
                     direction="mismatch", area=AREA_CONFIGMAP_VALUES, key_path=k,
                     difference_type="value_mismatch",
                     classification_reason="Value mismatch; may be valid per environment",
-                    value_redacted=is_redacted_v or s_is_fp or t_is_fp or is_body_redacted,
+                    value_redacted=is_redacted_v or s_is_redacted_value or t_is_redacted_value or is_body_redacted,
                     redaction_reason=redact_r, **ctx,
                 )
                 entry.update(extra_fields)
                 diffs.append(entry)
-
-        # Secret fingerprint comparison (common keys)
-        if is_secret and "fingerprints" in src and "fingerprints" in tgt:
-            src_fps = src.get("fingerprints", {})
-            tgt_fps = tgt.get("fingerprints", {})
-            for k in sorted(src_keys & tgt_keys):
-                s_fp = src_fps.get(k)
-                t_fp = tgt_fps.get(k)
-                if s_fp is None or t_fp is None:
-                    continue
-                if s_fp == t_fp:
-                    continue
-                fp_entry = _diff_entry(
-                    SEVERITY_WARNING, resource_type,
-                    f"Secret '{name}' key '{k}' fingerprint differs between '{src_env}' and '{tgt_env}'",
-                    direction="mismatch", area=AREA_SECRET_KEYS, key_path=k,
-                    difference_type="fingerprint_mismatch",
-                    classification_reason="Secret fingerprint mismatch; may be expected per environment",
-                    value_redacted=True, redaction_reason="secret fingerprint comparison only",
-                    **ctx,
-                )
-                fp_entry["source_fingerprint"] = s_fp
-                fp_entry["target_fingerprint"] = t_fp
-                diffs.append(fp_entry)
 
     # Redis-specific serviceName and workload contract checks
     if component == "redis" and resource_type == "StatefulSet" and name == "redis":
@@ -3159,19 +3338,9 @@ def _compare_single_resource(
                     classification_reason="HPA scaling parameter difference", **ctx,
                 ))
 
-    # PVC comparison
-    if resource_type == "PVC":
-        src_phase = src.get("phase", "")
-        tgt_phase = tgt.get("phase", "")
-        if src_phase and tgt_phase and src_phase != tgt_phase:
-            sev = SEVERITY_CRITICAL if src_phase == "Bound" and tgt_phase != "Bound" else SEVERITY_WARNING
-            diffs.append(_diff_entry(
-                sev, resource_type,
-                f"PVC '{name}' phase differs: source '{src_env}' ({src_phase}), target '{tgt_env}' ({tgt_phase})",
-                source_val=src_phase, target_val=tgt_phase,
-                direction="mismatch", difference_type="value_mismatch",
-                classification_reason="PVC phase difference; critical if target not bound", **ctx,
-            ))
+    # PVC status and binding fields are runtime-generated. Contract comparison
+    # is handled through schema rules for requested storage, class, modes, and
+    # volume wiring only.
 
     # Ingress comparison
     if resource_type == "Ingress" and not (component == "litellm" and name == "litellm"):
@@ -3404,16 +3573,30 @@ def compare_snapshots(
     # Namespace comparison
     src_ns = src_k8s.get("namespace", {})
     tgt_ns = tgt_k8s.get("namespace", {})
-    if src_ns.get("exists") and not tgt_ns.get("exists"):
+    source_namespace_exists = bool(src_ns.get("exists"))
+    target_namespace_exists = bool(tgt_ns.get("exists"))
+    both_namespaces_exist = source_namespace_exists and target_namespace_exists
+    namespace_severity = SEVERITY_CRITICAL
+    for rule in (schema or {}).get("runtime_rules", []) or []:
+        if (
+            isinstance(rule, dict)
+            and rule.get("kind") == "Namespace"
+            and rule.get("namespace") == ns
+            and rule.get("field") == "exists"
+            and rule.get("expected") is True
+        ):
+            namespace_severity = str(rule.get("severity", SEVERITY_CRITICAL))
+            break
+    if source_namespace_exists and not target_namespace_exists:
         diffs.append(_diff_entry(
-            SEVERITY_CRITICAL, "Namespace",
+            namespace_severity, "Namespace",
             f"Namespace '{src_ns.get('name')}' exists in source '{src_env}' but missing in target '{tgt_env}'",
             direction="source-only", difference_type="resource_missing",
             classification_reason="Required namespace missing in target",
             component=component, namespace=ns, resource_name=src_ns.get("name", ""),
             source_environment=src_env, target_environment=tgt_env,
         ))
-    elif not src_ns.get("exists") and tgt_ns.get("exists"):
+    elif not source_namespace_exists and target_namespace_exists:
         diffs.append(_diff_entry(
             SEVERITY_INFO, "Namespace",
             f"Namespace '{tgt_ns.get('name')}' exists in target '{tgt_env}' but missing in source '{src_env}'",
@@ -3435,14 +3618,17 @@ def compare_snapshots(
         ("hpa", "HPA", False),
         ("pvc", "PVC", False),
     ]
-    for k8s_key, res_type, critical in resource_configs:
-        diffs.extend(_compare_resource_lists(
-            src_k8s.get(k8s_key, []), tgt_k8s.get(k8s_key, []),
-            res_type, critical_if_missing=critical, resource_rules=resource_rules, **ctx,
-        ))
+    # A missing namespace is the actionable root cause. Do not emit a cascade
+    # of duplicate missing Service/Secret/ConfigMap findings below it.
+    if both_namespaces_exist:
+        for k8s_key, res_type, critical in resource_configs:
+            diffs.extend(_compare_resource_lists(
+                src_k8s.get(k8s_key, []), tgt_k8s.get(k8s_key, []),
+                res_type, critical_if_missing=critical, resource_rules=resource_rules, **ctx,
+            ))
 
     # Redis-specific cross-resource checks that need both StatefulSet + Service context.
-    if component == "redis":
+    if both_namespaces_exist and component == "redis":
         src_statefulset = next(
             (item for item in src_k8s.get("statefulsets", []) if item.get("name") == "redis"),
             None,
@@ -3481,21 +3667,45 @@ def compare_snapshots(
                     finding["target_observation"] = f"Service/{tgt_ref} is missing in namespace {ns}."
                 diffs.append(finding)
 
-    if component == "litellm":
+    if both_namespaces_exist and component == "litellm":
         diffs.extend(_compare_litellm_cross_resource_contracts(
             src_k8s, tgt_k8s,
             src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns,
         ))
+    if schema and both_namespaces_exist:
+        diffs.extend(evaluate_runtime_rules(
+            src_k8s, tgt_k8s, schema, component=component, namespace=ns,
+            src_env=src_env, tgt_env=tgt_env,
+        ))
+    elif schema and not source_namespace_exists and not target_namespace_exists:
+        # Preserve explicitly modelled optional namespace checks, such as the
+        # SecGov Phase-1 consumer namespaces, without evaluating child rules.
+        diffs.extend(evaluate_runtime_rules(
+            src_k8s, tgt_k8s, schema, component=component, namespace=ns,
+            src_env=src_env, tgt_env=tgt_env, namespace_rules_only=True,
+        ))
 
-    # Pod comparison
+    # Pod comparison. A component schema may ignore generated/ephemeral Pods
+    # with the same resource_rules mechanism used for other resource kinds.
+    source_pods = src_k8s.get("pods", []) if both_namespaces_exist else []
+    target_pods = tgt_k8s.get("pods", []) if both_namespaces_exist else []
+    if resource_rules:
+        source_pods = [
+            pod for pod in source_pods
+            if not _should_ignore_resource("Pod", str(pod.get("name", "")), resource_rules)[0]
+        ]
+        target_pods = [
+            pod for pod in target_pods
+            if not _should_ignore_resource("Pod", str(pod.get("name", "")), resource_rules)[0]
+        ]
     if component == "litellm":
         diffs.extend(_compare_litellm_pods(
-            src_k8s.get("pods", []), tgt_k8s.get("pods", []),
+            source_pods, target_pods,
             src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns,
         ))
     else:
         diffs.extend(_compare_pods(
-            src_k8s.get("pods", []), tgt_k8s.get("pods", []),
+            source_pods, target_pods,
             src_env=src_env, tgt_env=tgt_env, component=component, namespace=ns,
         ))
 
@@ -3559,11 +3769,12 @@ def compare_snapshots(
 
     # Pass count: resources compared without findings
     compared_resources: set[tuple[str, str]] = set()
-    for k8s_key, _, _ in resource_configs:
-        for item in src_k8s.get(k8s_key, []):
-            compared_resources.add((k8s_key, item.get("name", "")))
-        for item in tgt_k8s.get(k8s_key, []):
-            compared_resources.add((k8s_key, item.get("name", "")))
+    if both_namespaces_exist:
+        for k8s_key, _, _ in resource_configs:
+            for item in src_k8s.get(k8s_key, []):
+                compared_resources.add((k8s_key, item.get("name", "")))
+            for item in tgt_k8s.get(k8s_key, []):
+                compared_resources.add((k8s_key, item.get("name", "")))
     resources_with_findings = {
         (d.get("category", ""), d.get("resource_name", ""))
         for d in (diffs + ignored_findings)
@@ -3573,7 +3784,6 @@ def compare_snapshots(
 
     # Review needed count
     review_needed_count = sum(1 for d in diffs if d.get("review_needed"))
-    policy_skipped_count = sum(1 for d in diffs if d.get("uniqueness_skipped"))
 
     # Schema coverage tracking
     coverage = _empty_schema_coverage()
@@ -3605,7 +3815,6 @@ def compare_snapshots(
             "warning_count": len(warnings),
             "info_count": len(info),
             "pass_count": pass_count,
-            "policy_skipped_count": policy_skipped_count,
             "total_differences": len(diffs),
             "area_counts": area_counts,
             "review_needed_count": review_needed_count,
@@ -3632,7 +3841,12 @@ def _apply_schema_to_findings(
     combined schema-vs-environment result matrix.
     """
     settings = schema.get("settings", {})
-    if not settings:
+    runtime_rules = {
+        str(rule.get("id", "")): rule
+        for rule in schema.get("runtime_rules", []) or []
+        if isinstance(rule, dict) and rule.get("id")
+    }
+    if not settings and not runtime_rules:
         return
 
     for f in findings:
@@ -3647,6 +3861,18 @@ def _apply_schema_to_findings(
         if not key:
             continue
         entry = settings.get(key)
+        if entry is None and key in runtime_rules:
+            runtime_entry = runtime_rules[key]
+            f["severity"] = str(runtime_entry.get("severity", SEVERITY_WARNING))
+            f["schema_severity"] = f["severity"]
+            f["schema_required"] = bool(runtime_entry.get("required", True))
+            f["schema_rule_id"] = key
+            f["review_needed"] = False
+            f["schema_notes"] = str(runtime_entry.get("message", "Runtime structural contract"))
+            refs = _normalize_schema_references(runtime_entry)
+            if refs:
+                f["terraform_references"] = refs
+            continue
         if entry is None:
             # No schema entry â€” always fallback to exact mode and surface as warning.
             f["severity"] = SEVERITY_WARNING
@@ -3662,7 +3888,7 @@ def _apply_schema_to_findings(
 
             if f.get("difference_type") in {
                 "value_mismatch", "metadata_difference", "exact_mismatch", "template_mismatch",
-                "fingerprint_mismatch", "policy_mismatch", "pattern_mismatch",
+                "policy_mismatch", "pattern_mismatch",
             }:
                 fallback_result = compare_exact(
                     _finding_compare_value(f, "source", compare_mode="exact"),
@@ -3720,7 +3946,7 @@ def _apply_schema_to_findings(
 
         if compare_mode in {"template", "policy", "pattern"} and f.get("difference_type") in {
             "value_mismatch", "metadata_difference", "exact_mismatch", "template_mismatch",
-            "fingerprint_mismatch", "policy_mismatch", "pattern_mismatch",
+            "policy_mismatch", "pattern_mismatch",
         }:
             source_cmp = _finding_compare_value(f, "source", compare_mode=compare_mode)
             target_cmp = _finding_compare_value(f, "target", compare_mode=compare_mode)
@@ -3736,16 +3962,11 @@ def _apply_schema_to_findings(
             f["difference_type"] = mode_result.get("difference_type", "pass")
             f["message"] = mode_result.get("message", f.get("message", ""))
             f["severity"] = schema_sev
-            if f["difference_type"] == "policy_skipped":
-                f["severity"] = SEVERITY_INFO
             if compare_mode == "policy":
                 default_status = "pass" if mode_result.get("difference_type") == "pass" else "fail"
                 f["source_policy_status"] = mode_result.get("source_policy_status", default_status)
                 f["target_policy_status"] = mode_result.get("target_policy_status", default_status)
                 f["policy_failures"] = mode_result.get("policy_failures", [])
-                for k in ("uniqueness_status", "uniqueness_skipped", "uniqueness_skip_reason"):
-                    if k in mode_result:
-                        f[k] = mode_result[k]
             elif compare_mode == "pattern":
                 default_status = "pass" if mode_result.get("difference_type") == "pass" else "fail"
                 f["source_pattern_status"] = mode_result.get("source_pattern_status", default_status)
@@ -3884,12 +4105,7 @@ def _build_side_block(
         "observation": source_obs if side == "source" else target_obs,
     }
 
-    fp_key = "source_fingerprint" if side == "source" else "target_fingerprint"
     val_key = "source_value" if side == "source" else "target_value"
-
-    fp_val = finding.get(fp_key)
-    if isinstance(fp_val, dict) and fp_val.get("_type") == "secret_fingerprint":
-        block["fingerprint"] = fp_val
 
     if not finding.get("value_redacted"):
         val = finding.get(val_key)
@@ -3912,11 +4128,6 @@ def _to_user_finding(finding: dict[str, Any], status: str, src_env: str, tgt_env
         schema_check["rule_id"] = finding.get("schema_rule_id")
     if finding.get("terraform_references"):
         schema_check["terraform_references"] = finding.get("terraform_references", [])
-    if finding.get("uniqueness_status"):
-        schema_check["uniqueness_status"] = finding.get("uniqueness_status")
-    if finding.get("uniqueness_skipped"):
-        schema_check["uniqueness_skipped"] = True
-        schema_check["uniqueness_skip_reason"] = finding.get("uniqueness_skip_reason", "")
 
     key = finding.get("key") or finding.get("key_path")
     resource = {
@@ -3991,6 +4202,13 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[st
                 bucket["schema_coverage"] = comp.get("schema_coverage", {})
             if comp.get("summary", {}).get("review_needed_count") is not None:
                 bucket["review_needed_count"] = comp.get("summary", {}).get("review_needed_count", 0)
+            bucket["area_counts"] = comp.get("area_counts", comp.get("summary", {}).get("area_counts", {}))
+            bucket["pass_count"] = max(
+                len(bucket["pass"]),
+                int(comp.get("pass_count", 0) or 0),
+                int(comp.get("summary", {}).get("pass_count", 0) or 0),
+                int(bucket.get("schema_coverage", {}).get("pass_by_schema", 0) or 0),
+            )
             components_map[comp_name] = bucket
     else:
         # Single component internal shape
@@ -4013,12 +4231,20 @@ def build_user_facing_comparison(internal_comparison: dict[str, Any]) -> dict[st
             bucket["schema_coverage"] = internal_comparison.get("schema_coverage", {})
         if internal_comparison.get("summary", {}).get("review_needed_count") is not None:
             bucket["review_needed_count"] = internal_comparison.get("summary", {}).get("review_needed_count", 0)
+        bucket["pass_count"] = max(
+            len(bucket["pass"]),
+            int(internal_comparison.get("summary", {}).get("pass_count", 0) or 0),
+            int(bucket.get("schema_coverage", {}).get("pass_by_schema", 0) or 0),
+        )
         components_map[comp_name] = bucket
 
     status_counts = {status: 0 for status in USER_STATUS_ORDER}
     for comp_bucket in components_map.values():
         for status in USER_STATUS_ORDER:
-            status_counts[status] += len(comp_bucket.get(status, []))
+            if status == "pass":
+                status_counts[status] += int(comp_bucket.get("pass_count", len(comp_bucket.get("pass", []))) or 0)
+            else:
+                status_counts[status] += len(comp_bucket.get(status, []))
 
     return {
         "summary": {
@@ -4058,6 +4284,35 @@ def generate_user_friendly_markdown(user_comparison: dict[str, Any]) -> str:
     for status in USER_STATUS_ORDER:
         lines.append(f"| {status} | {counts.get(status, 0)} |")
     lines.append("")
+
+    if len(components) > 1:
+        lines.append("## Component overview")
+        lines.append("")
+        lines.append("| Component | Critical | Warning | Info | Pass | Ignored | Affected areas |")
+        lines.append("|---|---:|---:|---:|---:|---:|---|")
+        for comp_name in sorted(components.keys()):
+            comp_bucket = components.get(comp_name, {})
+            areas = comp_bucket.get("area_counts", {})
+            area_parts = [f"{area}: {count}" for area, count in sorted(areas.items())]
+            area_label = ", ".join(area_parts) if area_parts else "—"
+            lines.append(
+                f"| {comp_name} | {len(comp_bucket.get('critical', []))} "
+                f"| {len(comp_bucket.get('warning', []))} | {len(comp_bucket.get('info', []))} "
+                f"| {int(comp_bucket.get('pass_count', 0) or 0)} "
+                f"| {len(comp_bucket.get('ignored', []))} | {area_label} |"
+            )
+        lines.append("")
+
+    not_compared_components = summary.get("not_compared_components", [])
+    if isinstance(not_compared_components, list) and not_compared_components:
+        lines.append("## Not compared by environment profile")
+        lines.append("")
+        lines.append("| Component | Reason |")
+        lines.append("|---|---|")
+        for entry in not_compared_components:
+            if isinstance(entry, dict):
+                lines.append(f"| {_md_cell(entry.get('component', ''))} | {_md_cell(entry.get('reason', ''))} |")
+        lines.append("")
 
     for comp_name in sorted(components.keys()):
         lines.append(f"## Component: {comp_name}")
@@ -4154,7 +4409,6 @@ def generate_findings_csv(findings: list[dict[str, Any]]) -> str:
         "finding_id", "component", "status", "severity", "configured_severity", "difference_type", "compare_mode",
         "source_env", "target_env", "namespace", "resource_type",
         "resource_name", "key", "source_value", "target_value", "difference_types",
-        "uniqueness_status", "uniqueness_skipped", "uniqueness_skip_reason",
         "value_redacted", "redaction_reason", "message",
         "classification_reason", "schema_notes", "schema_rule_id", "terraform_references", "review_needed",
         "how_to_check_source", "how_to_check_target",
@@ -4189,9 +4443,6 @@ def generate_findings_csv(findings: list[dict[str, Any]]) -> str:
             "difference_types": ",".join(f.get("difference_types", []))
             if isinstance(f.get("difference_types"), list)
             else str(f.get("difference_types", "")),
-            "uniqueness_status": f.get("uniqueness_status", ""),
-            "uniqueness_skipped": f.get("uniqueness_skipped", False),
-            "uniqueness_skip_reason": f.get("uniqueness_skip_reason", ""),
             "value_redacted": f.get("value_redacted", False),
             "redaction_reason": f.get("redaction_reason", ""),
             "message": f.get("message", ""),
@@ -4346,6 +4597,9 @@ def generate_step_summary(comparison: dict[str, Any], scope_label: str = "") -> 
         forced_status="ignored",
     )
     status_counts = {status: len(items) for status, items in status_buckets.items()}
+    status_counts["pass"] = max(
+        status_counts["pass"], int(summary.get("pass_count", 0) or 0),
+    )
 
     lines.append("# Environment Comparison Summary")
     lines.append("")
@@ -4368,7 +4622,7 @@ def generate_step_summary(comparison: dict[str, Any], scope_label: str = "") -> 
 
     # Component overview
     area_summary_parts = [f"{a}: {c}" for a, c in sorted(area_counts.items())]
-    area_summary_str = ", ".join(area_summary_parts) if area_summary_parts else "â€”"
+    area_summary_str = ", ".join(area_summary_parts) if area_summary_parts else "none"
     ignored_count = len(comparison.get("ignored_findings", []))
     lines.append("## Component overview")
     lines.append("")
@@ -4531,10 +4785,20 @@ def generate_all_step_summary(aggregate: dict[str, Any], scope_label: str = "") 
         lines.append(
             f"| {comp['name']} | {len(comp_bucket.get('critical', []))} "
             f"| {len(comp_bucket.get('warning', []))} | {len(comp_bucket.get('info', []))} "
-            f"| {len(comp_bucket.get('pass', []))} "
+            f"| {int(comp_bucket.get('pass_count', 0) or 0)} "
             f"| {ignored} | {area_str} |"
         )
     lines.append("")
+    not_compared_components = aggregate.get("not_compared_components", [])
+    if isinstance(not_compared_components, list) and not_compared_components:
+        lines.append("## Not compared by environment profile")
+        lines.append("")
+        lines.append("| Component | Reason |")
+        lines.append("|---|---|")
+        for entry in not_compared_components:
+            if isinstance(entry, dict):
+                lines.append(f"| {entry.get('component', '')} | {entry.get('reason', '')} |")
+        lines.append("")
     lines.append("> Full technical details are available in the artifacts.")
     lines.append("")
 
@@ -4663,11 +4927,10 @@ def generate_schema_template(
                     if _is_sensitive_key(key):
                         settings[key] = {
                             "severity": "critical",
-                            "compare_mode": "policy",
+                            "compare_mode": "exact",
                             "required": True,
-                            "policy": {"min_length": 16, "required_classes": ["upper", "lower", "digit", "special"]},
                             "review_needed": True,
-                            "notes": "Sensitive key; generated with policy mode. Review required.",
+                            "notes": "Sensitive key; metadata-only presence contract. Review required.",
                         }
                     else:
                         settings[key] = {
@@ -4690,11 +4953,10 @@ def generate_schema_template(
                 if key not in settings:
                     settings[key] = {
                         "severity": "critical",
-                        "compare_mode": "policy",
+                        "compare_mode": "exact",
                         "required": True,
-                        "policy": {"min_length": 16, "required_classes": ["upper", "lower", "digit", "special"]},
                         "review_needed": True,
-                        "notes": "Secret key; policy mode enforced. Review required.",
+                        "notes": "Secret key; metadata-only presence contract. Review required.",
                     }
 
     # Detect environment-specific values and suggest template mode
@@ -4807,9 +5069,7 @@ def generate_schema_bootstrap(
 ) -> dict[str, Any]:
     """Generate a schema bootstrap package from snapshots.
 
-    Extracts ConfigMap value metadata without raw secrets. Secret fingerprint
-    metadata is intentionally omitted because length/classes/digests are
-    derived from secret values and must not be written to prompt artifacts.
+    Extracts ConfigMap metadata without raw Secret values or derived fields.
     """
     keys_data: list[dict[str, Any]] = []
 
@@ -4831,9 +5091,9 @@ def generate_schema_bootstrap(
                     entry["value"] = "***REDACTED***"
                 elif "values" in cm:
                     val = cm["values"].get(key)
-                    if isinstance(val, dict) and val.get("_type") == "secret_fingerprint":
-                        entry["value_type"] = "secret_fingerprint"
-                        entry["fingerprint"] = val
+                    if isinstance(val, dict) and val.get("value_redacted"):
+                        entry["value_type"] = "redacted"
+                        entry["value"] = "***REDACTED***"
                     elif isinstance(val, dict) and val.get("_type") == "safe_value":
                         entry["value_type"] = "plain"
                         entry["value"] = str(val.get("value", ""))[:200]
@@ -4864,108 +5124,13 @@ def generate_schema_bootstrap(
         "instructions": (
             "Use this file as input for a GenAI agent to generate a schema file. "
             "The agent should classify each key with severity, compare_mode, and notes. "
-            "Raw secret values are never included. ConfigMap values include safe metadata "
-            "(value, hash, truncation flag). Secret resource names, key names, values, and "
-            "value-derived fingerprints are omitted from this bootstrap. If Terraform context is enabled, "
+            "Raw Secret values and all value-derived Secret fields are never included. "
+            "Secret entries are redacted metadata only. If Terraform context is enabled, "
             "derive schema rules from both Kubernetes snapshots and Terraform usage, and add "
             "metadata-only source_refs with Terraform file names, line numbers, and short reasons "
             "where the source line is clear."
         ),
     }
-
-
-def generate_agent_prompt(
-    component: str, bootstrap: dict[str, Any], *,
-    terraform_context: dict[str, Any] | None = None,
-) -> str:
-    """Generate a GenAI prompt for schema classification."""
-    lines = [
-        f"# Schema Classification Task: {component}",
-        "",
-        "## Instructions",
-        "",
-        "For each configuration key below, output a YAML schema entry with:",
-        "- severity: critical|warning|info|ignore",
-        "- compare_mode: exact|template|pattern|policy|ignore",
-        "- pattern: (regex if compare_mode=pattern)",
-        "- env_tokens: (list of {pattern, placeholder} if compare_mode=template)",
-        "- policy: (dict with min_length, required_classes if compare_mode=policy)",
-        "- source_refs: (optional metadata-only list of Terraform file/line references with reasons)",
-        "- review_needed: true|false",
-        "- notes: explaining the decision",
-        "",
-        "## Rules",
-        "",
-        "- NEVER output raw secrets",
-        "- Use fingerprints for secret policy validation (real length and character classes are provided)",
-        "- value_hash fields use SHA-256 for exact comparison across environments",
-        "- Unknown or uncertain fields must use review_needed: true",
-        "- Prefer conservative severity unless operational impact is clear",
-        "- Descriptions/metadata usually become info or ignore",
-        "- Environment-specific values (containing dev01, prod02, etc.) suggest template mode",
-        "- Passwords and tokens always use policy mode with fingerprint validation",
-        "- Use Terraform only during schema creation/bootstrap; do not require Terraform at compare runtime",
-        "- Add source_refs when Terraform clearly defines or templates a schema rule",
-        "- source_refs must be metadata only and must not affect severity, compare_mode, fingerprints, ignore logic, or matching",
-        "- Include Terraform file name plus line number or line range when possible",
-        "- Include a short reason for each Terraform reference when useful",
-        "- Do not invent Terraform references when the source line is unclear",
-        "",
-        "## Keys to classify",
-        "",
-    ]
-
-    seen_keys: set[str] = set()
-    for entry in bootstrap.get("keys", []):
-        key = entry.get("key", "")
-        if key in seen_keys:
-            continue
-        seen_keys.add(key)
-        lines.append(f"- **{key}** (resource: {entry.get('resource_type', '')}/{entry.get('resource_name', '')}, type: {entry.get('value_type', 'plain')})")
-        if entry.get("value") and entry.get("value_type") == "plain":
-            lines.append(f"  Example value: `{entry['value'][:80]}`")
-            if entry.get("value_hash"):
-                lines.append(f"  Hash: {entry['value_hash']}")
-        elif entry.get("value_redacted"):
-            lines.append(f"  Metadata: redacted ({entry.get('redaction_reason', 'sensitive metadata omitted')})")
-        lines.append("")
-
-    tf_ctx = terraform_context or bootstrap.get("terraform_context")
-    if tf_ctx:
-        lines.append("")
-        lines.append("## Terraform Alignment")
-        if tf_ctx.get("enabled"):
-            lines.append(f"- Terraform root: `{tf_ctx.get('terraform_root', '')}`")
-            lines.append(f"- Component directory: `{tf_ctx.get('component_dir', '')}`")
-            lines.append(f"- Files: {', '.join(tf_ctx.get('files', [])) or 'none'}")
-            vars_found = ", ".join(tf_ctx.get("variables", []))
-            lines.append(f"- Variables: {vars_found or 'none'}")
-            r_types = ", ".join(tf_ctx.get("resource_types", []))
-            lines.append(f"- Resource types: {r_types or 'none'}")
-            r_names = ", ".join(tf_ctx.get("resource_names", []))
-            lines.append(f"- Resource names: {r_names or 'none'}")
-            helm_releases = ", ".join(tf_ctx.get("helm_releases", []))
-            lines.append(f"- Helm releases: {helm_releases or 'none'}")
-            refs = tf_ctx.get("source_refs", [])
-            if refs:
-                lines.append("- Terraform source references available for schema metadata:")
-                for ref in refs[:50]:
-                    label = ref.get("name") or ref.get("resource_type") or "terraform"
-                    lines.append(f"  - {ref.get('file', '')}:{ref.get('line', '')} ({ref.get('type', '')}: {label})")
-                if len(refs) > 50:
-                    lines.append(f"  - ... {len(refs) - 50} additional Terraform references omitted from prompt")
-            lines.append("- Prioritize values intentionally set in Terraform when classifying/justifying schema entries.")
-            lines.append("- Add metadata-only source_refs to generated schema rules, for example:")
-            lines.append("  source_refs:")
-            lines.append("    - type: terraform")
-            lines.append("      file: aws/minio/minio-core.tf")
-            lines.append("      line: 52")
-            lines.append("      reason: kubernetes_secret.minio_credentials defines MinIO root credentials")
-        else:
-            lines.append(f"- Terraform context unavailable: {tf_ctx.get('reason', 'not provided')}")
-            lines.append("- Validate schema against Terraform/Infrastructure assumptions during review.")
-
-    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------
@@ -4998,8 +5163,6 @@ def suggest_compare_mode(
     raw_val = value
     if isinstance(value, dict) and value.get("_type") == "safe_value":
         raw_val = value.get("value", "")
-    elif isinstance(value, dict) and value.get("_type") == "secret_fingerprint":
-        raw_val = None  # Can't inspect value
 
     val_str = str(raw_val) if raw_val is not None else ""
 
@@ -5019,23 +5182,12 @@ def suggest_compare_mode(
             "review_priority": "low",
         }
 
-    # B. Secret keys -> policy mode
+    # B. Secret keys -> metadata-only presence checks.
     if resource_type == "Secret" or _is_sensitive_key(key):
-        # Username-like keys -> pattern/info
-        if re.search(r"(?:user|username)$", key, re.IGNORECASE):
-            return {
-                "compare_mode": "pattern", "severity": "info",
-                "required": True,
-                "pattern": r".+",
-                "review_needed": True, "reason": "Username key; pattern check",
-                "review_priority": "low",
-            }
-        # Password/token/key-like -> policy
         return {
-            "compare_mode": "policy", "severity": "critical",
+            "compare_mode": "exact", "severity": "critical",
             "required": True,
-            "policy": {"min_length": 12, "required_classes": ["upper", "lower", "digit", "special"]},
-            "review_needed": True, "reason": "Sensitive key; policy validation",
+            "review_needed": True, "reason": "Secret key presence only; values are never collected",
             "review_priority": "high",
         }
 
@@ -5416,12 +5568,12 @@ def generate_auto_schema_yaml(template: dict[str, Any], component: str = "") -> 
         if entry.get("policy"):
             lines.append("    policy:")
             pol = entry["policy"]
-            if "min_length" in pol:
-                lines.append(f"      min_length: {pol['min_length']}")
-            if "max_length" in pol:
-                lines.append(f"      max_length: {pol['max_length']}")
-            if "required_classes" in pol:
-                lines.append(f"      required_classes: [{', '.join(pol['required_classes'])}]")
+            if "allowed_values" in pol:
+                lines.append("      allowed_values:")
+                for allowed in pol["allowed_values"]:
+                    lines.append(f"        - \"{allowed}\"")
+            if "pattern" in pol:
+                lines.append(f"      pattern: \"{pol['pattern']}\"")
         lines.append(f"    review_needed: {str(entry.get('review_needed', True)).lower()}")
         lines.append(f"    notes: \"{entry.get('notes', '')}\"")
         lines.append("")
@@ -5439,6 +5591,61 @@ def resolve_namespace(component: str, namespace_override: str | None = None) -> 
     if namespace_override:
         return namespace_override
     return COMPONENT_NAMESPACE_MAP.get(component, component)
+
+
+def resolve_component_namespaces(component: str, namespace_override: str | None = None) -> list[str]:
+    """Resolve all namespaces for a logical component without special collectors."""
+    if namespace_override:
+        return [namespace_override]
+    return COMPONENT_MULTI_NAMESPACE_MAP.get(component, [resolve_namespace(component)])
+
+
+def supported_component_names() -> list[str]:
+    """Return the stable, schema-aware component set used by ``component=all``."""
+    return list(COMPONENT_NAMESPACE_MAP) + list(COMPONENT_MULTI_NAMESPACE_MAP)
+
+
+def load_environment_component_profile(
+    environment: str,
+    *,
+    profile_path: Path | None = None,
+) -> dict[str, Any]:
+    """Load optional component applicability for ``component=all`` safely.
+
+    A missing or malformed profile is intentionally non-blocking: all supported
+    components remain in scope. Explicit component selections never use this
+    profile and therefore remain strict comparisons.
+    """
+    supported = supported_component_names()
+    result: dict[str, Any] = {
+        "environment": environment,
+        "profile_found": False,
+        "applicable_components": supported,
+        "excluded_components": [],
+    }
+    path = profile_path or ENVIRONMENT_COMPONENT_PROFILES_PATH
+    if not path.is_file():
+        return result
+    try:
+        import yaml  # type: ignore[import-untyped]
+        with path.open("r", encoding="utf-8") as file:
+            data = yaml.safe_load(file) or {}
+    except (OSError, ImportError, ValueError):
+        return result
+    profiles = data.get("profiles", {}) if isinstance(data, dict) else {}
+    profile = profiles.get(environment.lower(), {}) if isinstance(profiles, dict) else {}
+    if not isinstance(profile, dict) or not profile:
+        return result
+    raw_excluded = profile.get("excluded_components", [])
+    if not isinstance(raw_excluded, list) or not all(isinstance(item, str) for item in raw_excluded):
+        return result
+    excluded = [component for component in supported if component in set(raw_excluded)]
+    result.update({
+        "profile_found": True,
+        "applicable_components": [component for component in supported if component not in excluded],
+        "excluded_components": excluded,
+    })
+    return result
 
 
 def resolve_namespaces_for_all(
@@ -5467,7 +5674,22 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
         print("ERROR: No component specified.")
         return 1
     if selected == ["all"]:
-        return cmd_snapshot_all(args)
+        # ``all`` is the supported Environment Comparison component set, not an
+        # unbounded discovery of cluster namespaces.  The optional environment
+        # profile narrows only this automatic scope; explicit selections remain
+        # strict and are never silently filtered.
+        environment = getattr(args, "environment", "")
+        profile = load_environment_component_profile(environment)
+        selected_components = profile["applicable_components"]
+        print(f"  Environment profile: {environment} ({'found' if profile['profile_found'] else 'default'})")
+        if profile["excluded_components"]:
+            print(f"  Not applicable in this environment: {', '.join(profile['excluded_components'])}")
+        return cmd_snapshot_selected(
+            args,
+            selected_components,
+            all_mode=True,
+            environment_profile=profile,
+        )
     if len(selected) > 1:
         is_valid, error_msg = validate_selected_components(selected)
         if not is_valid:
@@ -5481,7 +5703,10 @@ def cmd_snapshot(args: argparse.Namespace) -> int:
         print(f"ERROR: {error_msg}")
         return 1
 
-    namespace = resolve_namespace(component, args.namespace)
+    namespaces = resolve_component_namespaces(component, args.namespace)
+    if len(namespaces) > 1:
+        return cmd_snapshot_selected(args, [component])
+    namespace = namespaces[0]
     print(f"Collecting snapshot for environment={args.environment}, component={component}, namespace={namespace}")
 
     enable_validation = getattr(args, "enable_value_validation", False)
@@ -5579,8 +5804,14 @@ def cmd_snapshot_all(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_snapshot_selected(args: argparse.Namespace, selected_components: list[str]) -> int:
-    """Handle snapshot for comma-separated selected components."""
+def cmd_snapshot_selected(
+    args: argparse.Namespace,
+    selected_components: list[str],
+    *,
+    all_mode: bool = False,
+    environment_profile: dict[str, Any] | None = None,
+) -> int:
+    """Handle snapshot for comma-separated or profile-scoped components."""
     print(f"Collecting selected components for environment={args.environment}")
     print(f"  Components: {', '.join(selected_components)}")
 
@@ -5596,43 +5827,53 @@ def cmd_snapshot_selected(args: argparse.Namespace, selected_components: list[st
 
     include_safe_metadata = getattr(args, "include_safe_value_metadata", False)
 
+    run_metadata: dict[str, Any] = {
+        "environment": args.environment, "cloud": "aws",
+        "component": ", ".join(selected_components),
+        "selected_components": selected_components,
+        "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    if all_mode:
+        run_metadata["all_mode"] = True
+        run_metadata["environment_component_profile"] = environment_profile or {
+            "environment": args.environment,
+            "profile_found": False,
+            "applicable_components": selected_components,
+            "excluded_components": [],
+        }
+
     all_snapshots: dict[str, Any] = {
-        "run": {
-            "environment": args.environment, "cloud": "aws",
-            "component": ", ".join(selected_components),
-            "selected_components": selected_components,
-            "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        },
+        "run": run_metadata,
         "namespaces_collected": [], "components": [],
     }
 
     for component in selected_components:
-        namespace = resolve_namespace(component)
-        print(f"  Collecting: {component} (namespace: {namespace}) ...", end=" ", flush=True)
-        try:
-            snapshot = collect_snapshot(
-                environment=args.environment, component=component, namespace=namespace,
-                include_secrets=args.include_secrets_metadata,
-                include_configmaps=args.include_configmaps_metadata,
-                include_configmap_values=enable_validation, validation_rules=validation_rules,
-                include_safe_value_metadata=include_safe_metadata,
-            )
-            all_snapshots["components"].append(snapshot)
-            all_snapshots["namespaces_collected"].append(namespace)
-            ns_exists = snapshot["kubernetes"]["namespace"]["exists"]
-            print(f"OK ({len(snapshot['kubernetes']['pods'])} pods)" if ns_exists else "namespace not found")
-        except Exception as e:
-            print(f"ERROR: {e}")
-            all_snapshots["components"].append({
-                "run": {"environment": args.environment, "cloud": "aws", "component": component,
-                        "namespace": namespace, "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
-                "kubernetes": {"namespace": {"name": namespace, "exists": False, "labels": {}},
-                               "deployments": [], "statefulsets": [], "pods": [], "services": [],
-                               "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
-                               "hpa": [], "pvc": []},
-                "summary": {"status": "error", "critical_count": 0, "warning_count": 0, "info_count": 0},
-                "error": str(e),
-            })
+        for namespace in resolve_component_namespaces(component):
+            print(f"  Collecting: {component} (namespace: {namespace}) ...", end=" ", flush=True)
+            try:
+                snapshot = collect_snapshot(
+                    environment=args.environment, component=component, namespace=namespace,
+                    include_secrets=args.include_secrets_metadata,
+                    include_configmaps=args.include_configmaps_metadata,
+                    include_configmap_values=enable_validation, validation_rules=validation_rules,
+                    include_safe_value_metadata=include_safe_metadata,
+                )
+                all_snapshots["components"].append(snapshot)
+                all_snapshots["namespaces_collected"].append(namespace)
+                ns_exists = snapshot["kubernetes"]["namespace"]["exists"]
+                print(f"OK ({len(snapshot['kubernetes']['pods'])} pods)" if ns_exists else "namespace not found")
+            except Exception as e:
+                print(f"ERROR: {e}")
+                all_snapshots["components"].append({
+                    "run": {"environment": args.environment, "cloud": "aws", "component": component,
+                            "namespace": namespace, "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
+                    "kubernetes": {"namespace": {"name": namespace, "exists": False, "labels": {}},
+                                   "deployments": [], "statefulsets": [], "pods": [], "services": [],
+                                   "endpoints": [], "ingresses": [], "configmaps": [], "secrets": [],
+                                   "hpa": [], "pvc": [], "serviceaccounts": []},
+                    "summary": {"status": "error", "critical_count": 0, "warning_count": 0, "info_count": 0},
+                    "error": str(e),
+                })
 
     with open(args.output, "w", encoding="utf-8") as f:
         json.dump(all_snapshots, f, indent=2, default=str)
@@ -5789,8 +6030,45 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
     if comp_rules:
         print(f"  Loaded {len(comp_rules)} comparison rules")
 
-    src_components = {c["run"]["namespace"]: c for c in source.get("components", [])}
-    tgt_components = {c["run"]["namespace"]: c for c in target.get("components", [])}
+    source_run = source.get("run", {})
+    target_run = target.get("run", {})
+    source_selected = set(source_run.get("selected_components", []))
+    target_selected = set(target_run.get("selected_components", []))
+    profile_scoped_all = bool(source_run.get("all_mode")) and bool(target_run.get("all_mode"))
+    comparable_logical_components: set[str] | None = None
+    not_compared_components: list[dict[str, str]] = []
+    if profile_scoped_all:
+        comparable_logical_components = source_selected & target_selected
+        for component in sorted(source_selected - target_selected):
+            not_compared_components.append({
+                "component": component,
+                "reason": f"Not applicable in target environment profile '{tgt_env}'.",
+            })
+        for component in sorted(target_selected - source_selected):
+            not_compared_components.append({
+                "component": component,
+                "reason": f"Not applicable in source environment profile '{src_env}'.",
+            })
+        print(f"  Profile-scoped components to compare: {', '.join(sorted(comparable_logical_components))}")
+        if not_compared_components:
+            print("  Not compared by environment profile: " + ", ".join(
+                entry["component"] for entry in not_compared_components
+            ))
+
+    source_snapshots = source.get("components", [])
+    target_snapshots = target.get("components", [])
+    if comparable_logical_components is not None:
+        source_snapshots = [
+            snapshot for snapshot in source_snapshots
+            if snapshot.get("run", {}).get("component") in comparable_logical_components
+        ]
+        target_snapshots = [
+            snapshot for snapshot in target_snapshots
+            if snapshot.get("run", {}).get("component") in comparable_logical_components
+        ]
+
+    src_components = {c["run"]["namespace"]: c for c in source_snapshots}
+    tgt_components = {c["run"]["namespace"]: c for c in target_snapshots}
     all_namespaces = sorted(set(list(src_components.keys()) + list(tgt_components.keys())))
     print(f"  Total namespaces to compare: {len(all_namespaces)}")
 
@@ -5877,6 +6155,7 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
             "total_differences": comparison["summary"].get("total_differences", 0),
             "area_counts": comparison["summary"].get("area_counts", {}),
             "review_needed_count": comparison["summary"].get("review_needed_count", 0),
+            "pass_count": comparison["summary"].get("pass_count", 0),
             "critical": comparison.get("critical", []),
             "warnings": comparison.get("warnings", []),
             "info": comparison.get("info", []),
@@ -5900,8 +6179,9 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
 
     aggregate = {
         "source_environment": src_env, "target_environment": tgt_env,
-        "scope": source.get("run", {}).get("selected_components", ["all"]),
+        "scope": sorted(comparable_logical_components) if comparable_logical_components is not None else source.get("run", {}).get("selected_components", ["all"]),
         "schema_registry_enabled": bool(schema_registry),
+        "not_compared_components": not_compared_components,
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "status": overall_status,
         "summary": {
@@ -5915,9 +6195,10 @@ def cmd_compare_all(args: argparse.Namespace, source: dict[str, Any], target: di
         "components": component_results,
     }
     user_aggregate = build_user_facing_comparison(aggregate)
+    user_aggregate["summary"]["not_compared_components"] = not_compared_components
 
     # Determine scope label
-    selected_components = source.get("run", {}).get("selected_components", [])
+    selected_components = sorted(comparable_logical_components) if comparable_logical_components is not None else source.get("run", {}).get("selected_components", [])
     scope_label = ", ".join(selected_components) if selected_components else "all components"
     if isinstance(aggregate["scope"], list):
         aggregate["scope"] = scope_label
@@ -6146,7 +6427,7 @@ def main() -> int:
     snap_parser.add_argument("--exclude-namespaces", default=None)
     snap_parser.add_argument("--enable-value-validation", action="store_true", default=False, dest="enable_value_validation")
     snap_parser.add_argument("--include-safe-value-metadata", action="store_true", default=False, dest="include_safe_value_metadata",
-                             help="Collect safe value metadata: non-sensitive values with hashes, sensitive values fingerprinted")
+                             help="Collect non-sensitive ConfigMap values; sensitive values are redacted and Secrets remain metadata-only")
     snap_parser.add_argument("--rules-file", default=None, dest="rules_file")
 
     # Compare subcommand

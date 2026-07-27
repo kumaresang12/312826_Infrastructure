@@ -361,6 +361,12 @@ resource "keycloak_group_roles" "riai_default_group_roles" {
     var.enable_tools ? module.tools[0].tools_backend_manager_role_id : null,
     var.enable_tools ? module.tools[0].tools_backend_viewer_role_id : null,
 
+    # --- Talent Acquisition ---
+    var.enable_talent_acquisition ? module.talent_acquisition[0].talent_acquisition_manager_role_id : null,
+    var.enable_talent_acquisition ? module.talent_acquisition[0].talent_acquisition_viewer_role_id : null,
+    var.enable_talent_acquisition ? module.talent_acquisition[0].talent_acquisition_backend_manager_role_id : null,
+    var.enable_talent_acquisition ? module.talent_acquisition[0].talent_acquisition_backend_viewer_role_id : null,
+
     # --- Connectors ---
     var.enable_connectors ? keycloak_role.connectors_backend_manager[0].id : null,
     var.enable_connectors ? keycloak_role.connectors_backend_viewer[0].id : null,
