@@ -1161,6 +1161,12 @@ resource "aws_ssm_parameter" "opa_management_log_level" {
   type        = "String"
   value       = var.opa_management_log_level
   description = "Log level for the OPA Management consumer (LOG_LEVEL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# =============================================================================
 # SSM Parameter Store — OPA Management Backend
 # =============================================================================
 # Application-specific SSM parameters for the OPA Management Backend
