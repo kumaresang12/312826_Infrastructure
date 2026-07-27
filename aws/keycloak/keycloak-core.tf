@@ -96,7 +96,7 @@ resource "kubectl_manifest" "keycloak_deployment" {
   yaml_body = templatefile("${path.module}/keycloak-config/keycloak-deployment-aurora.yaml", {
     namespace              = kubernetes_namespace.keycloak.metadata[0].name,
     aurora_endpoint        = local.aurora_endpoint,
-    keycloak_external_url  = local.environment_base_url,
+    keycloak_external_url  = local.keycloak_external_url,
     keycloak_replicas      = var.keycloak_replicas
   })
 
