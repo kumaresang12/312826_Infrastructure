@@ -1504,7 +1504,8 @@ resource "aws_ssm_parameter" "opa_mgmt_github_api_url" {
 }
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key_path" {
-  count = var.enable_opa_management ? 1 : 0
+  # Only created when a file-based key path is provided (empty string = inline key used instead)
+  count = var.enable_opa_management && var.opa_mgmt_github_app_private_key_path != "" ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_app_private_key_path"
   type        = "String"
