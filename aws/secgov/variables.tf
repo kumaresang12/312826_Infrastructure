@@ -1061,3 +1061,166 @@ variable "otel_xray_log_correlation" {
   default     = "true"
 }
 
+# =============================================================================
+# OPA Management Consumer Configuration
+# (enable_opa_management gates all SSM outputs in the opa-management block)
+# =============================================================================
+
+variable "enable_opa_management" {
+  description = "Enable SSM Parameter Store outputs for the OPA Management Kafka consumer"
+  type        = bool
+  default     = false
+}
+
+variable "opa_management_log_level" {
+  description = "Log level for the OPA Management consumer (LOG_LEVEL)"
+  type        = string
+  default     = "INFO"
+}
+
+variable "opa_management_github_target_branch" {
+  description = "Target branch the OPA Management consumer pushes policy changes to (GITHUB_TARGET_BRANCH)"
+  type        = string
+  default     = "main"
+}
+
+variable "opa_management_consumer_replicas" {
+  description = "Number of OPA Management consumer pod replicas (REPLICAS)"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.opa_management_consumer_replicas >= 1
+    error_message = "opa_management_consumer_replicas must be >= 1."
+  }
+}
+
+variable "opa_management_consumer_requests_cpu" {
+  description = "CPU request for the OPA Management consumer pod (CPU_REQUEST)"
+  type        = string
+  default     = "100m"
+}
+
+variable "opa_management_consumer_limits_cpu" {
+  description = "CPU limit for the OPA Management consumer pod (CPU_LIMIT)"
+  type        = string
+  default     = "500m"
+}
+
+variable "opa_management_consumer_requests_memory" {
+  description = "Memory request for the OPA Management consumer pod (MEMORY_REQUEST)"
+  type        = string
+  default     = "256Mi"
+}
+
+variable "opa_management_consumer_limits_memory" {
+  description = "Memory limit for the OPA Management consumer pod (MEMORY_LIMIT)"
+  type        = string
+  default     = "512Mi"
+}
+
+# --- Kafka consumer settings ---
+
+variable "opa_management_kafka_consumer_topics" {
+  description = "Comma-separated Kafka topics the OPA Management consumer subscribes to (KAFKA_CONSUMER_TOPICS)"
+  type        = string
+  default     = "opa_create,opa_update,opa_delete,opa_manage_workspace"
+}
+
+variable "opa_management_kafka_consumer_group_id" {
+  description = "Kafka consumer group ID for the OPA Management consumer (KAFKA_CONSUMER_GROUP_ID)"
+  type        = string
+  default     = "opa-management-consumer-group"
+}
+
+variable "opa_management_kafka_consumer_auto_offset_reset" {
+  description = "Kafka auto.offset.reset policy for the OPA Management consumer (KAFKA_CONSUMER_AUTO_OFFSET_RESET)"
+  type        = string
+  default     = "earliest"
+}
+
+variable "opa_management_kafka_consumer_enable_auto_commit" {
+  description = "Whether the OPA Management consumer auto-commits offsets (KAFKA_CONSUMER_ENABLE_AUTO_COMMIT)"
+  type        = string
+  default     = "false"
+}
+
+variable "opa_management_kafka_consumer_max_poll_interval_ms" {
+  description = "max.poll.interval.ms for the OPA Management consumer (KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS)"
+  type        = string
+  default     = "300000"
+}
+
+variable "opa_management_kafka_consumer_session_timeout_ms" {
+  description = "session.timeout.ms for the OPA Management consumer (KAFKA_CONSUMER_SESSION_TIMEOUT_MS)"
+  type        = string
+  default     = "45000"
+}
+
+variable "opa_management_kafka_consumer_heartbeat_interval_ms" {
+  description = "heartbeat.interval.ms for the OPA Management consumer (KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS)"
+  type        = string
+  default     = "3000"
+}
+
+variable "opa_management_kafka_consumer_poll_timeout_seconds" {
+  description = "Poll timeout in seconds for the OPA Management consumer (KAFKA_CONSUMER_POLL_TIMEOUT_SECONDS)"
+  type        = string
+  default     = "1.0"
+}
+
+variable "opa_management_kafka_audit_topic" {
+  description = "Kafka topic the OPA Management consumer publishes audit events to (KAFKA_AUDIT_TOPIC)"
+  type        = string
+  default     = "secgov.audit.events"
+}
+
+# --- GitHub integration settings ---
+
+variable "opa_management_github_auth_method" {
+  description = "GitHub authentication method: 'github_app' or 'pat' (GITHUB_AUTH_METHOD)"
+  type        = string
+  default     = "github_app"
+
+  validation {
+    condition     = contains(["github_app", "pat"], var.opa_management_github_auth_method)
+    error_message = "opa_management_github_auth_method must be 'github_app' or 'pat'."
+  }
+}
+
+variable "opa_management_github_api_url" {
+  description = "GitHub API base URL (GITHUB_API_URL)"
+  type        = string
+  default     = "https://api.github.com"
+}
+
+variable "opa_management_github_owner" {
+  description = "GitHub organisation/owner that holds the OPA Policies repository (GITHUB_OWNER)"
+  type        = string
+  default     = "Accenture-NEU"
+}
+
+variable "opa_management_github_repo" {
+  description = "GitHub repository name that holds the OPA policies (GITHUB_REPO)"
+  type        = string
+  default     = "312826_OPA_Policies"
+}
+
+variable "opa_management_github_app_jwt_lifetime_seconds" {
+  description = "GitHub App JWT lifetime in seconds — must be <= 600 (GITHUB_APP_JWT_LIFETIME_SECONDS)"
+  type        = string
+  default     = "540"
+}
+
+variable "opa_management_github_app_token_refresh_skew_minutes" {
+  description = "Minutes before GitHub-reported token expiry at which to renew the token (GITHUB_APP_TOKEN_REFRESH_SKEW_MINUTES)"
+  type        = string
+  default     = "5"
+}
+
+variable "opa_management_github_app_private_key_path" {
+  description = "Path to the GitHub App private key file inside the container — leave empty when using the GITHUB_APP_PRIVATE_KEY env var (GITHUB_APP_PRIVATE_KEY_PATH)"
+  type        = string
+  default     = ""
+}
+

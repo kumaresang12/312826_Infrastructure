@@ -1146,3 +1146,290 @@ resource "aws_ssm_parameter" "secgov_keycloak_issuer_url" {
 
   tags = local.common_tags
 }
+
+# =============================================================================
+# OPA Management Consumer — Runtime Configuration
+# Consumed by the opa-management Kafka consumer via envsubst in the
+# opa-management_build-deploy-opa-management.yml CI/CD pipeline.
+# Gated on var.enable_opa_management.
+# =============================================================================
+
+resource "aws_ssm_parameter" "opa_management_log_level" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/log_level"
+  type        = "String"
+  value       = var.opa_management_log_level
+  description = "Log level for the OPA Management consumer (LOG_LEVEL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_github_target_branch" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/github_target_branch"
+  type        = "String"
+  value       = var.opa_management_github_target_branch
+  description = "Target branch the OPA Management consumer pushes OPA policy changes to (GITHUB_TARGET_BRANCH)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_consumer_replicas" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/consumer/replicas"
+  type        = "String"
+  value       = tostring(var.opa_management_consumer_replicas)
+  description = "Number of OPA Management consumer pod replicas (REPLICAS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_consumer_requests_cpu" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/consumer/requests_cpu"
+  type        = "String"
+  value       = var.opa_management_consumer_requests_cpu
+  description = "CPU request for the OPA Management consumer pod (CPU_REQUEST)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_consumer_limits_cpu" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/consumer/limits_cpu"
+  type        = "String"
+  value       = var.opa_management_consumer_limits_cpu
+  description = "CPU limit for the OPA Management consumer pod (CPU_LIMIT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_consumer_requests_memory" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/consumer/requests_memory"
+  type        = "String"
+  value       = var.opa_management_consumer_requests_memory
+  description = "Memory request for the OPA Management consumer pod (MEMORY_REQUEST)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_consumer_limits_memory" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/consumer/limits_memory"
+  type        = "String"
+  value       = var.opa_management_consumer_limits_memory
+  description = "Memory limit for the OPA Management consumer pod (MEMORY_LIMIT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# --- Kafka consumer settings ---
+
+resource "aws_ssm_parameter" "opa_management_kafka_consumer_topics" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/kafka_consumer_topics"
+  type        = "String"
+  value       = var.opa_management_kafka_consumer_topics
+  description = "Comma-separated Kafka topics the OPA Management consumer subscribes to (KAFKA_CONSUMER_TOPICS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_kafka_consumer_group_id" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/kafka_consumer_group_id"
+  type        = "String"
+  value       = var.opa_management_kafka_consumer_group_id
+  description = "Kafka consumer group ID for the OPA Management consumer (KAFKA_CONSUMER_GROUP_ID)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_kafka_consumer_auto_offset_reset" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/kafka_consumer_auto_offset_reset"
+  type        = "String"
+  value       = var.opa_management_kafka_consumer_auto_offset_reset
+  description = "Kafka auto.offset.reset policy for the OPA Management consumer (KAFKA_CONSUMER_AUTO_OFFSET_RESET)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_kafka_consumer_enable_auto_commit" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/kafka_consumer_enable_auto_commit"
+  type        = "String"
+  value       = var.opa_management_kafka_consumer_enable_auto_commit
+  description = "Whether the OPA Management consumer auto-commits offsets (KAFKA_CONSUMER_ENABLE_AUTO_COMMIT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_kafka_consumer_max_poll_interval_ms" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/kafka_consumer_max_poll_interval_ms"
+  type        = "String"
+  value       = var.opa_management_kafka_consumer_max_poll_interval_ms
+  description = "max.poll.interval.ms for the OPA Management consumer (KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_kafka_consumer_session_timeout_ms" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/kafka_consumer_session_timeout_ms"
+  type        = "String"
+  value       = var.opa_management_kafka_consumer_session_timeout_ms
+  description = "session.timeout.ms for the OPA Management consumer (KAFKA_CONSUMER_SESSION_TIMEOUT_MS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_kafka_consumer_heartbeat_interval_ms" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/kafka_consumer_heartbeat_interval_ms"
+  type        = "String"
+  value       = var.opa_management_kafka_consumer_heartbeat_interval_ms
+  description = "heartbeat.interval.ms for the OPA Management consumer (KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_kafka_consumer_poll_timeout_seconds" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/kafka_consumer_poll_timeout_seconds"
+  type        = "String"
+  value       = var.opa_management_kafka_consumer_poll_timeout_seconds
+  description = "Poll timeout in seconds for the OPA Management consumer (KAFKA_CONSUMER_POLL_TIMEOUT_SECONDS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_kafka_audit_topic" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/kafka_audit_topic"
+  type        = "String"
+  value       = var.opa_management_kafka_audit_topic
+  description = "Kafka topic the OPA Management consumer publishes audit events to (KAFKA_AUDIT_TOPIC)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# --- GitHub integration settings ---
+
+resource "aws_ssm_parameter" "opa_management_github_auth_method" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/github_auth_method"
+  type        = "String"
+  value       = var.opa_management_github_auth_method
+  description = "GitHub authentication method for the OPA Management consumer (GITHUB_AUTH_METHOD)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_github_api_url" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/github_api_url"
+  type        = "String"
+  value       = var.opa_management_github_api_url
+  description = "GitHub API base URL for the OPA Management consumer (GITHUB_API_URL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_github_owner" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/github_owner"
+  type        = "String"
+  value       = var.opa_management_github_owner
+  description = "GitHub organisation that holds the OPA Policies repository (GITHUB_OWNER)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_github_repo" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/github_repo"
+  type        = "String"
+  value       = var.opa_management_github_repo
+  description = "GitHub repository name that holds the OPA policies (GITHUB_REPO)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_github_app_jwt_lifetime_seconds" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/github_app_jwt_lifetime_seconds"
+  type        = "String"
+  value       = var.opa_management_github_app_jwt_lifetime_seconds
+  description = "GitHub App JWT lifetime in seconds (GITHUB_APP_JWT_LIFETIME_SECONDS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_github_app_token_refresh_skew_minutes" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/github_app_token_refresh_skew_minutes"
+  type        = "String"
+  value       = var.opa_management_github_app_token_refresh_skew_minutes
+  description = "Minutes before token expiry at which to renew the GitHub App token (GITHUB_APP_TOKEN_REFRESH_SKEW_MINUTES)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_github_app_private_key_path" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/secgov/opa_management/github_app_private_key_path"
+  type        = "String"
+  value       = var.opa_management_github_app_private_key_path
+  description = "Path to GitHub App private key file inside the container — empty when using GITHUB_APP_PRIVATE_KEY env var (GITHUB_APP_PRIVATE_KEY_PATH)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
