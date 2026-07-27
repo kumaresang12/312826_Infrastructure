@@ -89,8 +89,10 @@ cors_origins            = "[\"http://localhost:3000\", \"http://127.0.0.1:3000\"
 enable_security_headers = "true"
 
 # ── Kafka ─────────────────────────────────────────────────────────────────────
-kafka_serialization       = "json"
-kafka_schema_registry_url = "http://localhost:8081"
+kafka_serialization         = "json"
+kafka_schema_registry_url   = "http://localhost:8081"
+kafka_security_protocol     = "PLAINTEXT"
+kafka_sasl_mechanism        = "PLAIN"
 
 # ── Kafka OTel Topics ─────────────────────────────────────────────────────────
 kafka_topic_traces  = "otel-traces"
@@ -231,11 +233,60 @@ maintenance_jobs_resources = {
 decision_api_url = "http://security-api.security-api.svc.cluster.local:8003"
 
 # ── Kafka Consumer ────────────────────────────────────────────────────────────
-kafka_consumer_topic                = "secgov.audit.events"
-kafka_consumer_group_id             = "audit-events-consumer-group"
-kafka_consumer_auto_offset_reset    = "earliest"
-kafka_consumer_enable_auto_commit   = "false"
-kafka_consumer_max_poll_interval_ms = "300000"
-kafka_consumer_session_timeout_ms   = "45000"
+kafka_consumer_topic                 = "secgov.audit.events"
+kafka_consumer_group_id              = "audit-events-consumer-group"
+kafka_consumer_auto_offset_reset     = "earliest"
+kafka_consumer_enable_auto_commit    = "false"
+kafka_consumer_max_poll_interval_ms  = "300000"
+kafka_consumer_session_timeout_ms    = "45000"
 kafka_consumer_heartbeat_interval_ms = "3000"
-kafka_consumer_poll_timeout_seconds = "1.0"
+kafka_consumer_poll_timeout_seconds  = "1.0"
+
+# =============================================================================
+# OPA Management Consumer Configuration
+# =============================================================================
+# Variables for the OPA Management Kafka consumer SSM parameters.
+# Consumed by opa-management_build-deploy-opa-management.yml to populate
+# k8s manifests for the consumer deployment via envsubst.
+#
+# Sensitive credentials (opa_mgmt_github_pat, opa_mgmt_github_app_id,
+# opa_mgmt_github_app_installation_id, opa_mgmt_github_app_private_key)
+# must be passed via TF_VAR_* in CI/CD — they are not stored here.
+# =============================================================================
+
+# Feature flag — set true in environments where OPA Management is deployed
+enable_opa_management = true
+
+# ── Observability & pod sizing ────────────────────────────────────────────────
+opa_management_log_level                 = "INFO"
+opa_management_consumer_replicas         = 1
+opa_management_consumer_requests_cpu     = "100m"
+opa_management_consumer_limits_cpu       = "500m"
+opa_management_consumer_requests_memory  = "256Mi"
+opa_management_consumer_limits_memory    = "512Mi"
+
+# ── Kafka consumer settings ───────────────────────────────────────────────────
+opa_management_kafka_consumer_topics               = "opa_create,opa_update,opa_delete,opa_manage_workspace"
+opa_management_kafka_consumer_group_id             = "opa-management-consumer-group"
+opa_management_kafka_consumer_auto_offset_reset    = "earliest"
+opa_management_kafka_consumer_enable_auto_commit   = "false"
+opa_management_kafka_consumer_max_poll_interval_ms = "300000"
+opa_management_kafka_consumer_session_timeout_ms   = "45000"
+opa_management_kafka_consumer_heartbeat_interval_ms = "3000"
+opa_management_kafka_consumer_poll_timeout_seconds = "1.0"
+opa_management_kafka_audit_topic                   = "secgov.audit.events"
+
+# ── GitHub integration (shared with 312826_OPA-Management backend, and 312826_sre-sec-and-gov-control-plane-consumer opa-management) ────────────
+opa_mgmt_github_auth_method                    = "github_app"
+opa_mgmt_github_api_url                        = "https://api.github.com"
+opa_mgmt_github_owner                          = "Accenture-NEU"
+opa_mgmt_github_repo                           = "312826_OPA"
+opa_mgmt_github_target_branch                  = "dev"
+opa_mgmt_github_app_jwt_lifetime_seconds       = "540"
+opa_mgmt_github_app_token_refresh_skew_minutes = "5"
+opa_mgmt_github_app_private_key_path           = ""
+# Sensitive — set via TF_VAR_* in CI/CD (not stored in tfvars):
+# opa_mgmt_github_pat
+# opa_mgmt_github_app_id
+# opa_mgmt_github_app_installation_id
+# opa_mgmt_github_app_private_key
