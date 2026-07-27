@@ -626,15 +626,3 @@ variable "tgw_amazon_side_asn" {
   type        = number
   default     = 64512
 }
-
-variable "hub_transit_gateway_id" {
-  description = "Transit Gateway ID in the hub account (where VPN terminates)"
-  type        = string
-  default     = ""
-}
-
-variable "hub_account_id" {
-  description = "AWS account ID of the hub account (for TGW peering)"
-  type        = string
-  default     = ""
-}

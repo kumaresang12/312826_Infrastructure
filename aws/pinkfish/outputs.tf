@@ -69,11 +69,11 @@ output "mcpfarm_service_name" {
 }
 
 output "transit_gateway" {
-  description = "Transit Gateway details for VPN connectivity"
+  description = "Transit Gateway details - provide to hub account team for peering"
   value = var.enable_transit_gateway ? {
-    id                    = aws_ec2_transit_gateway.this[0].id
-    arn                   = aws_ec2_transit_gateway.this[0].arn
-    vpc_attachment_id     = aws_ec2_transit_gateway_vpc_attachment.this[0].id
-    peering_attachment_id = var.hub_transit_gateway_id != "" ? aws_ec2_transit_gateway_peering_attachment.hub[0].id : null
+    id                = aws_ec2_transit_gateway.this[0].id
+    arn               = aws_ec2_transit_gateway.this[0].arn
+    vpc_attachment_id = aws_ec2_transit_gateway_vpc_attachment.this[0].id
+    vpc_cidr          = var.vpc_cidr
   } : null
 }

@@ -1,8 +1,13 @@
 # =============================================================================
 # Transit Gateway for VPN Connectivity
 # =============================================================================
-# Creates a TGW, attaches the pinkfish VPC, peers with the hub TGW,
-# and adds routes for VPN CIDR access.
+# Creates a TGW and attaches the pinkfish VPC.
+# 
+# IMPORTANT: TGW peering to the hub must be configured by the hub account team.
+# After this is applied, provide them:
+#   - TGW ID: aws_ec2_transit_gateway.this[0].id
+#   - VPC CIDR: 10.40.0.0/16
+# They will create the peering and add routes on their side.
 
 resource "aws_ec2_transit_gateway" "this" {
   count = var.enable_transit_gateway ? 1 : 0
@@ -32,20 +37,6 @@ resource "aws_ec2_transit_gateway_vpc_attachment" "this" {
   })
 }
 
-# Peering to hub TGW (where VPN terminates)
-resource "aws_ec2_transit_gateway_peering_attachment" "hub" {
-  count = var.enable_transit_gateway && var.hub_transit_gateway_id != "" ? 1 : 0
-
-  transit_gateway_id      = aws_ec2_transit_gateway.this[0].id
-  peer_transit_gateway_id = var.hub_transit_gateway_id
-  peer_account_id         = var.hub_account_id
-  peer_region             = var.aws_region
-
-  tags = merge(local.common_tags, {
-    Name = "${local.resource_prefix}pinkfish-to-hub-peering"
-  })
-}
-
 # Route for VPN CIDR in private route tables → TGW
 resource "aws_route" "private_vpn" {
   count = var.enable_transit_gateway ? 2 : 0
@@ -71,7 +62,6 @@ resource "aws_route" "public_vpn" {
 # =============================================================================
 # TGW Route Table Configuration
 # =============================================================================
-# Add route to TGW route table for return traffic from hub
 
 resource "aws_ec2_transit_gateway_route" "to_vpc" {
   count = var.enable_transit_gateway ? 1 : 0
@@ -79,14 +69,4 @@ resource "aws_ec2_transit_gateway_route" "to_vpc" {
   destination_cidr_block         = var.vpc_cidr
   transit_gateway_attachment_id  = aws_ec2_transit_gateway_vpc_attachment.this[0].id
   transit_gateway_route_table_id = aws_ec2_transit_gateway.this[0].association_default_route_table_id
-}
-
-resource "aws_ec2_transit_gateway_route" "to_hub" {
-  count = var.enable_transit_gateway && var.hub_transit_gateway_id != "" ? 1 : 0
-
-  destination_cidr_block         = var.vpn_cidr
-  transit_gateway_attachment_id  = aws_ec2_transit_gateway_peering_attachment.hub[0].id
-  transit_gateway_route_table_id = aws_ec2_transit_gateway.this[0].association_default_route_table_id
-
-  depends_on = [aws_ec2_transit_gateway_peering_attachment.hub]
 }
