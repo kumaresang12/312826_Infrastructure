@@ -357,12 +357,20 @@ def check_write_read_delete(sock: socket.socket, test_case: str = "TC-PRIVATE-RE
       4. GET again and verify key is gone
     """
     function_name = "SET/GET/DEL Check"
-    logger.info("===> Running %s write/read/delete check <===", COMPONENT_NAME_FRIENDLY)
-    request_started_at: float = perf_counter()
-
     key = f"riai:sanity:{COMPONENT_NAME}:{test_case}:{uuid.uuid4().hex}"
     value = f"ok-{uuid.uuid4().hex[:12]}"
     ttl_seconds = "300"
+
+    logger.info(
+        "===> [%s] Running %s write/read/delete check at %s:%d (key=%s, ttl=%ss) <===",
+        test_case,
+        COMPONENT_NAME_FRIENDLY,
+        REDIS_HOST,
+        REDIS_PORT,
+        key,
+        ttl_seconds,
+    )
+    request_started_at: float = perf_counter()
 
     try:
         set_response = _send_redis_command(sock, "SET", key, value, "EX", ttl_seconds)
