@@ -1524,7 +1524,10 @@ data "aws_iam_policy_document" "ec2_launch_template_access" {
       "ec2:GetLaunchTemplateData",
       "ec2:ModifyLaunchTemplate",
       "ec2:RunInstances",
+      "ec2:TerminateInstances",
       "ec2:DescribeInstances",
+      "ec2:DescribeInstanceAttribute",
+      "ec2:ModifyInstanceAttribute",
       "ec2:DescribeInstanceTypes",
       "ec2:DescribeImages",
       "ec2:DescribeKeyPairs"
