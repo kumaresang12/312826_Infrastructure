@@ -1067,15 +1067,7 @@ variable "otel_xray_log_correlation" {
 # =============================================================================
 
 variable "enable_opa_management" {
-  description = "Enable SSM Parameter Store outputs for the OPA Management Kafka consumer"
-# OPA Management Backend Configuration
-# =============================================================================
-# Variables for the OPA Management Backend (FastAPI) SSM parameters.
-# Defaults are derived from backend/config/config.py in 312826_OPA-Management.
-# =============================================================================
-
-variable "enable_opa_management" {
-  description = "Enable OPA Management Backend SSM parameters. Set true in environments where the OPA Management service is deployed."
+  description = "Enable OPA Management SSM parameters. Set true in environments where the OPA Management service is deployed."
   type        = bool
   default     = false
 }
