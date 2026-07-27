@@ -1,0 +1,360 @@
+name: Environment Comparison
+run-name: "Environment Comparison —> [${{ inputs.source_environment }} vs ${{ inputs.target_environment }}] (${{ inputs.component }})"
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_environment:
+        description: "Reference environment to compare from, e.g. devops14"
+        required: true
+        type: string
+        default: "devops14"
+      target_environment:
+        description: "Environment to check against the reference, e.g. devops18"
+        required: true
+        type: string
+        default: "devops18"
+      component:
+        description: "Component(s) to compare. Use one component (redis), a comma-separated list (redis,keycloak,minio), or all supported Environment Comparison components."
+        required: true
+        type: string
+        default: "keycloak"
+
+permissions:
+  id-token: write
+  contents: read
+  actions: read
+
+jobs:
+  # ============================================
+  # JOB: Validate inputs
+  # ============================================
+  validate:
+    name: Validate Inputs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate environments are different
+        env:
+          SOURCE_ENVIRONMENT: ${{ inputs.source_environment }}
+          TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
+          COMPONENT_INPUT: ${{ inputs.component }}
+        run: |
+          if [ "${SOURCE_ENVIRONMENT}" = "${TARGET_ENVIRONMENT}" ]; then
+            echo "❌ Source and target environments must be different."
+            exit 1
+          fi
+          echo "✅ Comparing ${SOURCE_ENVIRONMENT} (source) vs ${TARGET_ENVIRONMENT} (target)"
+          echo "   Component: ${COMPONENT_INPUT}"
+
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Validate component input
+        env:
+          COMPONENT_INPUT: ${{ inputs.component }}
+        run: |
+          python <<'PY'
+          import os
+          import sys
+
+          sys.path.insert(0, '.github/scripts/utilities')
+          from environment_compare import parse_component_input, validate_selected_components
+
+          raw = os.environ.get('COMPONENT_INPUT', '')
+          selected = parse_component_input(raw)
+          if not selected:
+              print('❌ No component specified.')
+              sys.exit(1)
+          if selected == ['all']:
+              print('✅ Scope: all components')
+              sys.exit(0)
+          is_valid, err = validate_selected_components(selected)
+          if not is_valid:
+              print(f'❌ {err}')
+              sys.exit(1)
+          print(f'✅ Scope: {", ".join(selected)}')
+          PY
+
+  # ============================================
+  # JOB: Collect source environment snapshot
+  # ============================================
+  snapshot-source:
+    name: "Snapshot: ${{ inputs.source_environment }}"
+    runs-on: ubuntu-latest
+    needs: validate
+    environment: ${{ inputs.source_environment }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install pyyaml
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.source_environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.source_environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Collect source snapshot
+        id: collect
+        env:
+          COMPONENT_INPUT: ${{ inputs.component }}
+          SOURCE_ENVIRONMENT: ${{ inputs.source_environment }}
+        run: |
+          # Determine output file: 'all' or multi-component uses aggregate format
+          OUTPUT_FILE="source_snapshot.json"
+          if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
+            OUTPUT_FILE="source_snapshot_all.json"
+          fi
+
+          python .github/scripts/utilities/environment_compare.py snapshot \
+            --environment "$SOURCE_ENVIRONMENT" \
+            --component "$COMPONENT_INPUT" \
+            --output "${OUTPUT_FILE}" \
+            --include-safe-value-metadata
+
+      - name: Upload source snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: source-snapshot
+          path: |
+            source_snapshot.json
+            source_snapshot_all.json
+          retention-days: 30
+
+      - name: Remove runner IP from EKS whitelist
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB: Collect target environment snapshot
+  # ============================================
+  snapshot-target:
+    name: "Snapshot: ${{ inputs.target_environment }}"
+    runs-on: ubuntu-latest
+    needs: validate
+    environment: ${{ inputs.target_environment }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install pyyaml
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.target_environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.target_environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Collect target snapshot
+        id: collect
+        env:
+          COMPONENT_INPUT: ${{ inputs.component }}
+          TARGET_ENVIRONMENT: ${{ inputs.target_environment }}
+        run: |
+          # Determine output file: 'all' or multi-component uses aggregate format
+          OUTPUT_FILE="target_snapshot.json"
+          if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
+            OUTPUT_FILE="target_snapshot_all.json"
+          fi
+
+          python .github/scripts/utilities/environment_compare.py snapshot \
+            --environment "$TARGET_ENVIRONMENT" \
+            --component "$COMPONENT_INPUT" \
+            --output "${OUTPUT_FILE}" \
+            --include-safe-value-metadata
+
+      - name: Upload target snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: target-snapshot
+          path: |
+            target_snapshot.json
+            target_snapshot_all.json
+          retention-days: 30
+
+      - name: Remove runner IP from EKS whitelist
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB: Compare snapshots and generate reports
+  # ============================================
+  compare:
+    name: Compare Environments
+    runs-on: ubuntu-latest
+    needs: [validate, snapshot-source, snapshot-target]
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install pyyaml
+
+      - name: Download source snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: source-snapshot
+
+      - name: Download target snapshot
+        uses: actions/download-artifact@v4
+        with:
+          name: target-snapshot
+
+      - name: Run comparison
+        id: comparison
+        env:
+          COMPONENT_INPUT: ${{ inputs.component }}
+        run: |
+          # Determine file names based on mode
+          # 'all' or multi-component (comma-separated) uses aggregate format
+          if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
+            SOURCE_FILE="source_snapshot_all.json"
+            TARGET_FILE="target_snapshot_all.json"
+            OUTPUT_JSON="comparison_all.json"
+            OUTPUT_MD="comparison_all.md"
+          else
+            SOURCE_FILE="source_snapshot.json"
+            TARGET_FILE="target_snapshot.json"
+            OUTPUT_JSON="comparison.json"
+            OUTPUT_MD="comparison.md"
+          fi
+
+          python .github/scripts/utilities/environment_compare.py compare \
+            --source "${SOURCE_FILE}" \
+            --target "${TARGET_FILE}" \
+            --output-json "${OUTPUT_JSON}" \
+            --output-md "${OUTPUT_MD}" \
+            --output-csv "comparison_findings.csv" \
+            --step-summary "$GITHUB_STEP_SUMMARY" \
+            --schema-dir .github/config-schemas
+
+      - name: Generate schema bootstrap
+        if: false
+        env:
+          COMPONENT_INPUT: ${{ inputs.component }}
+        run: |
+          if [ "$COMPONENT_INPUT" = "all" ] || echo "$COMPONENT_INPUT" | grep -q ","; then
+            SOURCE_FILE="source_snapshot_all.json"
+            TARGET_FILE="target_snapshot_all.json"
+          else
+            SOURCE_FILE="source_snapshot.json"
+            TARGET_FILE="target_snapshot.json"
+          fi
+          python .github/scripts/utilities/environment_compare.py generate-schema-bootstrap \
+            --component "$COMPONENT_INPUT" \
+            --snapshots "${SOURCE_FILE}" "${TARGET_FILE}" \
+            --output "schema_bootstrap.json"
+
+      - name: Upload comparison artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: environment-comparison-report
+          path: |
+            source_snapshot.json
+            target_snapshot.json
+            source_snapshot_all.json
+            target_snapshot_all.json
+            comparison.json
+            comparison.md
+            comparison_all.json
+            comparison_all.md
+            comparison_findings.csv
+            *_ignored.json
+            schema_bootstrap.json
+          retention-days: 30

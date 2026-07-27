@@ -1,0 +1,61 @@
+# =============================================================================
+# Aurora Module - Example tfvars (Azure)
+# =============================================================================
+# Copy to terraform.tfvars and adjust. The admin password is sensitive: supply
+# it via the environment (TF_VAR_administrator_password) / CI secret, NOT here.
+
+# --- Environment & identity ---------------------------------------------------
+subscription_id  = "" # empty = use ambient subscription (az login / OIDC)
+location         = "eastus"
+environment_name = "devops18"
+environment_type = "sandbox"
+client_id        = "riai"
+product          = "common"
+owner            = "SRE"
+
+# --- Handover Key Vault (azure/parameter-store) ------------------------------
+key_vault_name                = "riai-sandbox-kv"
+key_vault_resource_group_name = "riai-sandbox-kv-rg"
+read_network_from_key_vault   = true # reads VNet + DB subnet IDs published by azure/network
+
+# --- Connectivity (private access) -------------------------------------------
+create_private_dns_zone = true
+private_dns_zone_name    = "" # empty = derive '<env>-<client>-pg.private.postgres.database.azure.com'
+
+# --- Engine & sizing ----------------------------------------------------------
+postgresql_version        = "16"
+sku_name                  = "B_Standard_B2s" # sandbox ~ db.t4g.medium; prod e.g. MO_Standard_E8ds_v5 ~ db.r6g.2xlarge
+storage_mb                = 32768            # 32 GiB
+storage_auto_grow_enabled = true
+availability_zone         = "1"
+
+# --- Credentials (parity with Aurora master user/password) -------------------
+administrator_login = "admincoe"
+# administrator_password supplied via TF_VAR_administrator_password
+database_name = "postgres"
+databases     = [] # optional extra databases (e.g. ["keycloak", "temporal"])
+
+# --- Backup & maintenance -----------------------------------------------------
+backup_retention_days        = 7
+geo_redundant_backup_enabled = false
+maintenance_window = {
+  day_of_week  = 0 # Sunday
+  start_hour   = 4
+  start_minute = 0
+}
+
+# --- High availability & read replicas ---------------------------------------
+enable_high_availability       = false # requires GP/MO SKU (not Burstable)
+standby_availability_zone      = "2"
+read_replica_count             = 0
+read_replica_availability_zone = ""
+
+# --- Security / monitoring ----------------------------------------------------
+require_secure_transport   = true
+enable_diagnostics         = false
+log_analytics_workspace_id = "" # e.g. the workspace created by azure/foundation
+
+# --- Handover ----------------------------------------------------------------
+publish_handover_outputs = true
+
+tags = {}

@@ -3,7 +3,7 @@
 # =============================================================================
 
 variable "environment_name" {
-  description = "Name of the environment (e.g., devops01, devops03, prod01)"
+  description = "Name of the environment (e.g., devops01, devops18, prod01)"
   type        = string
 }
 
@@ -61,6 +61,48 @@ variable "enable_oidc_role_mappers" {
   default     = true
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls creation of new generic groups. 'restricted' creates them; 'permissive' skips them."
+  type        = string
+  default     = "restricted"
+}
+
+variable "enable_granular_env_access" {
+  description = "Whether to create the authorized_idp data source lookup and new generic groups."
+  type        = bool
+  default     = false
+}
+
+variable "enable_canvas_integration" {
+  description = "Whether to integrate Canvas client roles into UMP groups (only set to true if Canvas is deployed in this environment)"
+  type        = bool
+  default     = false
+}
+
+variable "canvas_web_manager_role_id" {
+  description = "Keycloak role ID for canvas-web-core manager (sourced from Canvas module output)"
+  type        = string
+  default     = null
+}
+
+variable "canvas_web_viewer_role_id" {
+  description = "Keycloak role ID for canvas-web-core viewer (sourced from Canvas module output)"
+  type        = string
+  default     = null
+}
+
+variable "canvas_backend_manager_role_id" {
+  description = "Keycloak role ID for canvas-backend-core manager (sourced from Canvas module output)"
+  type        = string
+  default     = null
+}
+
+variable "canvas_backend_viewer_role_id" {
+  description = "Keycloak role ID for canvas-backend-core viewer (sourced from Canvas module output)"
+  type        = string
+  default     = null
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for UMP"
   type        = string
@@ -90,7 +132,7 @@ variable "ump_path" {
 }
 
 variable "environment_base_url" {
-  description = "Base URL for the environment (e.g., https://devops03.riai.rockwellautomation.com)"
+  description = "Base URL for the environment (e.g., https://devops18.riai.rockwellautomation.com)"
   type        = string
   default     = ""
 }

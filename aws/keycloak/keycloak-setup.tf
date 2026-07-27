@@ -146,6 +146,8 @@ resource "keycloak_realm" "riai" {
   access_token_lifespan_for_implicit_flow  = "15m"
   sso_session_idle_timeout                 = "30m"
   sso_session_max_lifespan                 = "10h"
+  client_session_idle_timeout              = "30m"
+  client_session_max_lifespan              = "10h"
   offline_session_idle_timeout             = "720h"
   offline_session_max_lifespan_enabled     = false
   access_code_lifespan                     = "1m"
@@ -348,6 +350,138 @@ resource "keycloak_realm_user_profile" "riai_user_profile" {
 }
 
 # =============================================================================
+# Custom First Broker Login Flow
+# =============================================================================
+
+resource "keycloak_authentication_flow" "riai_first_broker_login" {
+  realm_id    = keycloak_realm.riai.id
+  alias       = "riai first broker login"
+  description = "RIAI copy of the default first broker login flow for IdP customization"
+  provider_id = "basic-flow"
+}
+
+# Execution - Review Profile
+resource "keycloak_authentication_execution" "riai_first_broker_login_review_profile" {
+  realm_id          = keycloak_realm.riai.id
+  parent_flow_alias = keycloak_authentication_flow.riai_first_broker_login.alias
+  authenticator     = "idp-review-profile"
+  requirement       = "REQUIRED"
+  priority          = 10
+
+  depends_on = [keycloak_authentication_flow.riai_first_broker_login]
+}
+
+resource "keycloak_authentication_execution_config" "riai_first_broker_login_review_profile" {
+  realm_id     = keycloak_realm.riai.id
+  execution_id = keycloak_authentication_execution.riai_first_broker_login_review_profile.id
+  alias        = "riai review profile config"
+  config = {
+    "update.profile.on.first.login" = "missing"
+  }
+}
+
+#Subflow - User Creation or Linking
+resource "keycloak_authentication_subflow" "riai_user_creation_or_linking" {
+  realm_id          = keycloak_realm.riai.id
+  alias             = "riai user creation or linking"
+  parent_flow_alias = keycloak_authentication_flow.riai_first_broker_login.alias
+  provider_id       = "basic-flow"
+  description       = "RIAI copy of the default user creation or linking subflow"
+  requirement       = "REQUIRED"
+  priority          = 20
+
+  depends_on = [keycloak_authentication_execution.riai_first_broker_login_review_profile]
+}
+
+# Step - Create User If Unique
+resource "keycloak_authentication_execution" "riai_create_user_if_unique" {
+  realm_id          = keycloak_realm.riai.id
+  parent_flow_alias = keycloak_authentication_subflow.riai_user_creation_or_linking.alias
+  authenticator     = "idp-create-user-if-unique"
+  requirement       = "ALTERNATIVE"
+  priority          = 10
+
+  depends_on = [keycloak_authentication_subflow.riai_user_creation_or_linking]
+}
+
+resource "keycloak_authentication_execution_config" "riai_create_user_if_unique" {
+  realm_id     = keycloak_realm.riai.id
+  execution_id = keycloak_authentication_execution.riai_create_user_if_unique.id
+  alias        = "riai create unique user config"
+  config = {
+    "require.password.update.after.registration" = "false"
+  }
+}
+
+# Subflow - Handle Existing Account
+resource "keycloak_authentication_subflow" "riai_handle_existing_account" {
+  realm_id          = keycloak_realm.riai.id
+  alias             = "riai handle existing account"
+  parent_flow_alias = keycloak_authentication_subflow.riai_user_creation_or_linking.alias
+  provider_id       = "basic-flow"
+  description       = "RIAI copy of the default existing-account handling subflow"
+  requirement       = "ALTERNATIVE"
+  priority          = 20
+
+  depends_on = [keycloak_authentication_execution.riai_create_user_if_unique]
+}
+
+# Step - Automatically set existing users
+resource "keycloak_authentication_execution" "riai_set_existing_user" {
+  realm_id          = keycloak_realm.riai.id
+  parent_flow_alias = keycloak_authentication_subflow.riai_handle_existing_account.alias
+  authenticator     = "idp-auto-link"
+  requirement       = "REQUIRED"
+  priority          = 10
+
+  depends_on = [keycloak_authentication_subflow.riai_handle_existing_account]
+}
+
+# Step - Confirm Linking Existing Account
+resource "keycloak_authentication_execution" "riai_confirm_link" {
+  realm_id          = keycloak_realm.riai.id
+  parent_flow_alias = keycloak_authentication_subflow.riai_handle_existing_account.alias
+  authenticator     = "idp-confirm-link"
+  requirement       = "ALTERNATIVE"
+  priority          = 20
+
+  depends_on = [keycloak_authentication_execution.riai_set_existing_user]
+}
+
+
+resource "keycloak_authentication_subflow" "riai_first_broker_login_conditional_organization" {
+  realm_id          = keycloak_realm.riai.id
+  alias             = "riai first broker login - conditional organization"
+  parent_flow_alias = keycloak_authentication_flow.riai_first_broker_login.alias
+  provider_id       = "basic-flow"
+  description       = "RIAI copy of the default organization onboarding subflow"
+  requirement       = "CONDITIONAL"
+  priority          = 50
+
+  depends_on = [keycloak_authentication_subflow.riai_user_creation_or_linking]
+}
+
+resource "keycloak_authentication_execution" "riai_first_broker_login_conditional_organization_check" {
+  realm_id          = keycloak_realm.riai.id
+  parent_flow_alias = keycloak_authentication_subflow.riai_first_broker_login_conditional_organization.alias
+  authenticator     = "conditional-user-configured"
+  requirement       = "REQUIRED"
+  priority          = 10
+
+  depends_on = [keycloak_authentication_subflow.riai_first_broker_login_conditional_organization]
+}
+
+resource "keycloak_authentication_execution" "riai_first_broker_login_add_organization_member" {
+  realm_id          = keycloak_realm.riai.id
+  parent_flow_alias = keycloak_authentication_subflow.riai_first_broker_login_conditional_organization.alias
+  authenticator     = "idp-add-organization-member"
+  requirement       = "REQUIRED"
+  priority          = 20
+
+  depends_on = [keycloak_authentication_execution.riai_first_broker_login_conditional_organization_check]
+}
+
+# =============================================================================
 # Identity Providers (OpenID Connect v1.0)
 # =============================================================================
 
@@ -370,14 +504,16 @@ resource "keycloak_oidc_identity_provider" "external_oidc" {
   disable_user_info             = true
   disable_type_claim_check      = true
   backchannel_supported         = false
-  sync_mode                     = var.oidc_identity_provider_sync_mode
+  first_broker_login_flow_alias  = keycloak_authentication_flow.riai_first_broker_login.alias
+  post_broker_login_flow_alias   = var.enable_granular_env_access ? keycloak_authentication_flow.deny_if_no_env_access[0].alias : ""
+  sync_mode                      = var.oidc_identity_provider_sync_mode
   default_scopes                = "openid api://${var.oidc_identity_provider_client_id}/${var.oidc_identity_provider_scopes}"
   extra_config = {
     clientAuthMethod    = var.oidc_identity_provider_client_auth_method
     isAccessTokenJWT    = "true"  
   }
 
-  depends_on = [keycloak_realm.riai]
+  depends_on = [keycloak_authentication_execution.riai_first_broker_login_add_organization_member]
 }
 
 resource "keycloak_attribute_importer_identity_provider_mapper" "external_oidc_job_title" {
@@ -427,6 +563,39 @@ resource "keycloak_attribute_importer_identity_provider_mapper" "external_oidc_l
  
   depends_on = [keycloak_oidc_identity_provider.external_oidc]
 }
+
+resource "keycloak_attribute_importer_identity_provider_mapper" "external_oidc_oid" {
+  count = local.sso_oidc_provider_id != "" ? 1 : 0
+ 
+  realm                   = keycloak_realm.riai.id
+  name                    = "oid-attribute-importer"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  claim_name              = "oid"
+  user_attribute          = "oid"
+ 
+  extra_config = {
+    syncMode = "FORCE"
+  }
+ 
+  depends_on = [keycloak_oidc_identity_provider.external_oidc]
+}
+
+resource "keycloak_user_template_importer_identity_provider_mapper" "external_oidc_user_oid_template" {
+  count = local.sso_oidc_provider_id != "" ? 1 : 0
+
+  realm                   = keycloak_realm.riai.id
+  name                    = "user-oid-template-importer"
+  identity_provider_alias = var.oidc_identity_provider_alias
+  template                = "$${CLAIM.oid}"
+
+  extra_config = {
+    syncMode = "FORCE"
+    target   = "BROKER_ID"
+  }
+
+  depends_on = [keycloak_oidc_identity_provider.external_oidc]
+}
+
 
 # =============================================================================
 # Realm Roles
@@ -521,6 +690,10 @@ resource "aws_ssm_parameter" "keycloak_realm_name" {
   description = "Keycloak realm name for OIDC authentication"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_realm_display_name" {
@@ -530,6 +703,10 @@ resource "aws_ssm_parameter" "keycloak_realm_display_name" {
   description = "Keycloak realm display name"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_oidc_provider" {
@@ -539,6 +716,10 @@ resource "aws_ssm_parameter" "keycloak_oidc_provider" {
   description = "External OIDC provider name for product mapper configuration"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_pkce_enabled" {
@@ -548,6 +729,10 @@ resource "aws_ssm_parameter" "keycloak_pkce_enabled" {
   description = "Whether PKCE S256 should be enforced for product clients"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # =============================================================================
@@ -563,6 +748,10 @@ resource "aws_ssm_parameter" "keycloak_issuer_url" {
   description = "Keycloak OIDC issuer URL"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_auth_url" {
@@ -574,6 +763,10 @@ resource "aws_ssm_parameter" "keycloak_auth_url" {
   description = "Keycloak OIDC authorization endpoint"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_token_url" {
@@ -585,6 +778,10 @@ resource "aws_ssm_parameter" "keycloak_token_url" {
   description = "Keycloak OIDC token endpoint"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_jwks_url" {
@@ -596,6 +793,10 @@ resource "aws_ssm_parameter" "keycloak_jwks_url" {
   description = "Keycloak OIDC JWKS endpoint for token verification"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "keycloak_logout_url" {
@@ -607,6 +808,10 @@ resource "aws_ssm_parameter" "keycloak_logout_url" {
   description = "Keycloak OIDC logout endpoint"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # =============================================================================

@@ -19,8 +19,8 @@
 #
 # Usage:
 #   tofu init
-#   tofu plan -var-file="tfvars/devops03.tfvars"
-#   tofu apply -var-file="tfvars/devops03.tfvars"
+#   tofu plan -var-file="tfvars/devops18.tfvars"
+#   tofu apply -var-file="tfvars/devops18.tfvars"
 # =============================================================================
 
 terraform {
@@ -37,6 +37,10 @@ terraform {
       source  = "hashicorp/helm"
       version = "~> 2.0"
     }
+    kubectl = {
+      source  = "gavinbunney/kubectl"
+      version = "~> 1.14"
+    }
     random = {
       source  = "hashicorp/random"
       version = ">= 3.0"
@@ -46,6 +50,10 @@ terraform {
 
 provider "aws" {
   region = var.aws_region
+
+  ignore_tags {
+    keys = ["EnvironmentType"]
+  }
 }
 
 # Configure Kubernetes provider to connect to EKS
@@ -69,6 +77,13 @@ provider "helm" {
     cluster_ca_certificate = base64decode(data.aws_eks_cluster.cluster.certificate_authority[0].data)
     token                  = data.aws_eks_cluster_auth.cluster.token
   }
+}
+
+provider "kubectl" {
+  host                   = data.aws_eks_cluster.cluster.endpoint
+  cluster_ca_certificate = base64decode(data.aws_eks_cluster.cluster.certificate_authority[0].data)
+  token                  = data.aws_eks_cluster_auth.cluster.token
+  load_config_file       = false
 }
 
 # Get current AWS account ID for IAM resources

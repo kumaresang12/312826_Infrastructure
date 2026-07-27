@@ -6,7 +6,7 @@
 # =============================================================================
 
 # Strimzi Operator (0.51.0 required for Kubernetes 1.30-1.34 compatibility)
-strimzi_operator_version = "0.51.0"
+strimzi_operator_version = "1.0.0"
 kafka_cluster_name       = "kafka-cluster"
 kafka_version            = "4.2.0"
 kafka_metadata_version   = "4.2-IV0"

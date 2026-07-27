@@ -8,7 +8,7 @@ variable "aws_region" {
 }
 
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
+  description = "Environment name used for SSM parameter paths (e.g., devops18, prod01)"
   type        = string
 }
 
@@ -233,7 +233,7 @@ variable "alb_listener_rule_priority" {
 # =============================================================================
 
 variable "client_id" {
-  description = "Client identifier (e.g., devops03, pesb01)"
+  description = "Client identifier (e.g., devops18, pesb01)"
   type        = string
 }
 
@@ -266,7 +266,7 @@ variable "tags" {
 # =============================================================================
 # These variables enable dynamic URL construction for Keycloak.
 # URLs are derived using the pattern: https://{environment_name}.{domain_name}/keycloak
-# Example: https://devops03.app-coe.com/keycloak
+# Example: https://devops18.app-coe.com/keycloak
 # =============================================================================
 
 variable "domain_name" {
@@ -277,6 +277,12 @@ variable "domain_name" {
 
 variable "use_ssm_domain" {
   description = "Whether to read domain_name from SSM Parameter Store"
+  type        = bool
+  default     = true
+}
+
+variable "use_ssm_subdomain" {
+  description = "Whether to read subdomain_name from SSM Parameter Store (for Blue-Green deployments where subdomain differs from environment name)."
   type        = bool
   default     = true
 }
@@ -338,5 +344,21 @@ variable "oidc_identity_provider_scopes" {
   description = "Additional scopes to request from the OIDC provider"
   type        = string
   default     = "access_as_user"
+}
+
+# =============================================================================
+# IAM Groups Configuration (RIAI-8278)
+# =============================================================================
+
+variable "oidc_access_claim_value" {
+  description = "The Entra ID role claim value that grants environment access (e.g. 'riai-access'). Both riai-access-group-mapper and riai-default-group-mapper match against this claim."
+  type        = string
+  default     = "riai-access"
+}
+
+variable "enable_granular_env_access" {
+  description = "Whether to create the granular environment IDP login flow (authorized_idp realm role + deny-if-no-env-access post-login flow). Set to false for environments that do not restrict login via IDP group membership."
+  type        = bool
+  default     = false
 }
 

@@ -27,6 +27,20 @@ data "aws_ssm_parameter" "eks_oidc_provider_url" {
 }
 
 # -----------------------------------------------------------------------------
+# EKS Node Group Configuration (from Foundation pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "eks_node_role_arn" {
+  name = "${local.ssm_prefix}/eks/node_role_arn"
+}
+
+# -----------------------------------------------------------------------------
+# Network Configuration (from Network pipeline)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "eks_subnet_ids" {
+  name = "${local.ssm_prefix}/network/eks_subnet_ids"
+}
+
+# -----------------------------------------------------------------------------
 # VPC Configuration (from EKS pipeline)
 # -----------------------------------------------------------------------------
 data "aws_ssm_parameter" "vpc_id" {
@@ -59,6 +73,14 @@ data "aws_ssm_parameter" "environment_base_url" {
   name  = "${local.ssm_prefix}/environment/base_url"
 }
 
+# Subdomain from Foundation (for external URLs)
+# Always read from SSM when SSM is enabled - independent of domain_name source
+# This supports Blue-Green deployments where subdomain_name != environment_name
+data "aws_ssm_parameter" "subdomain_name" {
+  count = var.use_ssm_domain ? 1 : 0
+  name  = "${local.ssm_prefix}/environment/subdomain_name"
+}
+
 # -----------------------------------------------------------------------------
 # Local Variables - Resolved Values from SSM
 # -----------------------------------------------------------------------------
@@ -72,6 +94,10 @@ locals {
   # Extract OIDC issuer ID from the ARN for IAM role trust policy
   oidc_issuer_id = replace(local.eks_oidc_provider_url, "https://", "")
   
+  # Node Group Configuration
+  eks_node_role_arn = data.aws_ssm_parameter.eks_node_role_arn.value
+  eks_subnet_ids   = split(",", data.aws_ssm_parameter.eks_subnet_ids.value)
+
   # VPC Configuration
   vpc_id = data.aws_ssm_parameter.vpc_id.value
   
@@ -82,7 +108,7 @@ locals {
   # =============================================================================
   # Dynamic URL Derivation
   # Priority: 1) Explicit variable, 2) SSM parameter
-  # Pattern: https://{environment_name}.{domain_name}/milvus
+  # Pattern: https://{subdomain_name}.{domain_name}/milvus
   # =============================================================================
   
   # Resolve domain_name from variable or SSM
@@ -92,13 +118,16 @@ locals {
     : (var.use_ssm_domain ? try(data.aws_ssm_parameter.domain_name[0].value, "") : "")
   )
   
+  # Subdomain for external URLs (from Foundation SSM, defaults to environment_name)
+  subdomain_name = try(data.aws_ssm_parameter.subdomain_name[0].value, var.environment_name)
+  
   # URL protocol based on enable_https setting
   url_protocol = var.enable_https ? "https" : "http"
   
-  # Base URL for the environment (e.g., https://devops03.app-coe.com)
+  # Base URL for the environment (e.g., https://devops18.app-coe.com)
   environment_base_url = (
     local.resolved_domain_name != ""
-    ? "${local.url_protocol}://${var.environment_name}.${local.resolved_domain_name}"
+    ? "${local.url_protocol}://${local.subdomain_name}.${local.resolved_domain_name}"
     : ""
   )
   

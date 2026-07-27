@@ -17,8 +17,9 @@ kafka_topic_min_insync_replicas = 2
 # Audit - Clean up quickly in production
 db_init_job_ttl_seconds = 120
 
-# SSL Mode - Use verify-full in production for enhanced security
-postgresql_ssl_mode = "verify-full"
+# SSL Mode - Use require for SSL encryption without certificate verification
+# (verify-full requires RDS CA certificate to be mounted in pods)
+postgresql_ssl_mode = "require"
 
 # =============================================================================
 # Shared Application Configuration — Production Overrides
@@ -74,15 +75,15 @@ otel_pg_error_threshold                = 5
 otel_log_retention_days                = 90
 
 
-# Audit Consumer resource requests/limits for development; adjust as needed for local testing
-audit_consumer_resources = {
+# Consumer resource requests/limits for production workload
+consumer_resources = {
   requests_cpu    = "250m"
   requests_memory = "512Mi"
   limits_cpu      = "500m"
   limits_memory   = "1Gi"
 }
-audit_consumer_replicas     = 3
-audit_consumer_log_level    = "INFO"
+consumer_replicas     = 3
+consumer_log_level    = "INFO"
 
 # Security & Governance Control Plane API — production replica count and resource defaults
 control_plane_api_replicas = 2
@@ -91,4 +92,34 @@ control_plane_api_resources = {
   requests_memory = "256Mi"
   limits_cpu      = "500m"
   limits_memory   = "512Mi"
+}
+
+# =============================================================================
+# SecGov PostgreSQL Connection Configuration
+# =============================================================================
+# host/port/db/user/password sourced from /{env}/riai/audit/database_* (audit module)
+secgov_postgres_pool_min = "1"
+secgov_postgres_pool_max = "20"
+secgov_postgres_table_waivers        = "waivers"
+secgov_postgres_table_evidence_packs = "evidence_packs"
+
+# =============================================================================
+# Kafka SSL Certificate Configuration (SecGov-specific)
+# =============================================================================
+kafka_ssl_certificate_location = ""
+kafka_ssl_key_location         = ""
+# kafka_ssl_key_password — set via TF_VAR_kafka_ssl_key_password (sensitive)
+
+# =============================================================================
+# Maintenance Jobs Configuration
+# =============================================================================
+waiver_expiry_cron_schedule    = "0 */6 * * *"
+enable_waiver_expiry_scheduler = "true"
+maintenance_jobs_replicas      = 1
+
+maintenance_jobs_resources = {
+  requests_cpu    = "100m"
+  requests_memory = "128Mi"
+  limits_cpu      = "250m"
+  limits_memory   = "256Mi"
 }

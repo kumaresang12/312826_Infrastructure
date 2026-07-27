@@ -12,8 +12,8 @@ environment_type = "performance"
 # Aurora Configuration - Production sizing for performance testing
 # =============================================================================
 
-engine_version  = "16.6"
-instance_class  = "db.r6g.2xlarge"
+engine_version  = "16.11"
+instance_class  = "db.t4g.medium"
 
 # Security and snapshot settings - for performance
 deletion_protection                   = false

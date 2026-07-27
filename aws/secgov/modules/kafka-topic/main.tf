@@ -4,7 +4,7 @@
 
 resource "kubernetes_manifest" "topic" {
   manifest = {
-    apiVersion = "kafka.strimzi.io/v1beta2"
+    apiVersion = "kafka.strimzi.io/v1"
     kind       = "KafkaTopic"
     metadata = {
       name      = var.topic_resource_name
@@ -28,4 +28,5 @@ resource "kubernetes_manifest" "topic" {
       }
     }
   }
+
 }

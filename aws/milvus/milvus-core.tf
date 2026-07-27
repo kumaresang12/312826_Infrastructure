@@ -8,7 +8,7 @@
 # Create Kubernetes namespace for Milvus
 resource "kubernetes_namespace" "milvus" {
   metadata {
-    name = "${var.milvus_namespace}"
+    name = var.milvus_namespace
     labels = {
       name             = var.milvus_namespace
       environment      = var.environment_name
@@ -18,8 +18,9 @@ resource "kubernetes_namespace" "milvus" {
 
   lifecycle {
     ignore_changes = [
-      # Dynatrace OneAgent Operator adds this label dynamically
+      # Dynatrace OneAgent Operator adds these labels dynamically
       metadata[0].labels["dynakube.internal.dynatrace.com/instance"],
+      metadata[0].labels["dynatrace.com/inject"],
     ]
   }
 }
@@ -318,6 +319,11 @@ resource "helm_release" "milvus" {
   }
 
   set {
+    name  = "etcd.image.tag"
+    value = var.etcd_image_tag
+  }
+
+  set {
     name  = "etcd.persistence.storageClass"
     value = var.storage_class_name
   }
@@ -506,6 +512,11 @@ resource "helm_release" "milvus" {
   # =============================================================================
 
   set {
+    name  = "dataNode.replicas"
+    value = var.datanode_replicas
+  }
+
+  set {
     name  = "dataNode.resources.requests.cpu"
     value = var.datanode_cpu_request
   }
@@ -523,6 +534,35 @@ resource "helm_release" "milvus" {
   set {
     name  = "dataNode.resources.limits.memory"
     value = var.datanode_memory_limit
+  }
+
+  # =============================================================================
+  # Index Node Configuration
+  # =============================================================================
+
+  set {
+    name  = "indexNode.replicas"
+    value = var.indexnode_replicas
+  }
+
+  set {
+    name  = "indexNode.resources.requests.cpu"
+    value = var.indexnode_cpu_request
+  }
+
+  set {
+    name  = "indexNode.resources.requests.memory"
+    value = var.indexnode_memory_request
+  }
+
+  set {
+    name  = "indexNode.resources.limits.cpu"
+    value = var.indexnode_cpu_limit
+  }
+
+  set {
+    name  = "indexNode.resources.limits.memory"
+    value = var.indexnode_memory_limit
   }
 
   # =============================================================================
@@ -578,6 +618,11 @@ resource "helm_release" "milvus" {
   # =============================================================================
 
   set {
+    name  = "queryNode.replicas"
+    value = var.querynode_replicas
+  }
+
+  set {
     name  = "queryNode.resources.requests.cpu"
     value = var.querynode_cpu_request
   }
@@ -597,11 +642,120 @@ resource "helm_release" "milvus" {
     value = var.querynode_memory_limit
   }
 
+  # =============================================================================
+  # Query Node Disk Configuration - only when mmap is enabled
+  # Sets ephemeral-storage limit to prevent unbounded node disk usage.
+  # =============================================================================
+
+  dynamic "set" {
+    for_each = var.querynode_mmap_enabled ? [1] : []
+    content {
+      name  = "queryNode.disk.enabled"
+      value = "true"
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.querynode_mmap_enabled ? [1] : []
+    content {
+      name  = "queryNode.disk.size.enabled"
+      value = "true"
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.querynode_mmap_enabled ? [1] : []
+    content {
+      name  = "queryNode.resources.limits.ephemeral-storage"
+      value = var.querynode_disk_size
+    }
+  }
+
+  dynamic "set" {
+    for_each = var.querynode_mmap_enabled ? [1] : []
+    content {
+      name  = "queryNode.resources.requests.ephemeral-storage"
+      value = var.querynode_disk_size
+    }
+  }
+
+  # =============================================================================
+  # Query Node MMap Configuration
+  # =============================================================================
+
+  dynamic "set" {
+    for_each = var.querynode_mmap_enabled ? [1] : []
+    content {
+      name = "extraConfigFiles.user\\.yaml"
+      value = yamlencode({
+        log = {
+          level = var.milvus_log_level
+        }
+        queryNode = {
+          mmap = {
+            mmapEnabled = true
+          }
+          lazyload = {
+            enabled = true
+          }
+          tieredStorage = {
+            evictionEnabled           = true
+            backgroundEvictionEnabled = true
+            diskHighWatermarkRatio    = 0.8
+            diskLowWatermarkRatio     = 0.75
+          }
+        }
+      })
+    }
+  }
+
+  # =============================================================================
+  # Dedicated Node Group Scheduling
+  # =============================================================================
+
+  set {
+    name  = "nodeSelector.nodeclass"
+    value = "milvus"
+  }
+
+  # etcd scheduling
+  set {
+    name  = "etcd.nodeSelector.nodeclass"
+    value = "milvus"
+  }
+
+  # Pulsar scheduling
+  set {
+    name  = "pulsar.bookkeeper.nodeSelector.nodeclass"
+    value = "milvus"
+  }
+
+  set {
+    name  = "pulsar.broker.nodeSelector.nodeclass"
+    value = "milvus"
+  }
+
+  set {
+    name  = "pulsar.proxy.nodeSelector.nodeclass"
+    value = "milvus"
+  }
+
+  set {
+    name  = "pulsar.zookeeper.nodeSelector.nodeclass"
+    value = "milvus"
+  }
+
+  set {
+    name  = "pulsar.autorecovery.nodeSelector.nodeclass"
+    value = "milvus"
+  }
+
   depends_on = [
     kubernetes_namespace.milvus,
     kubernetes_service_account.milvus,
     kubernetes_storage_class.ebs_gp3,
-    aws_s3_bucket.milvus
+    aws_s3_bucket.milvus,
+    aws_eks_node_group.milvus,
   ]
 }
 

@@ -9,7 +9,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.0"
+      version = "~> 6.26" # Previous: ~> 5.0 (upgraded for aws_neptunegraph_graph support)
     }
   }
 }
@@ -78,6 +78,35 @@ resource "aws_s3_bucket_public_access_block" "vscode_uploads" {
   block_public_policy     = true
   ignore_public_acls      = true
   restrict_public_buckets = true
+}
+
+# =============================================================================
+# S3 Bucket Policy: Enforce SSL
+# =============================================================================
+
+resource "aws_s3_bucket_policy" "vscode_uploads" {
+  bucket = aws_s3_bucket.vscode_uploads.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "ForceSSLOnlyAccess"
+        Effect    = "Deny"
+        Principal = "*"
+        Action    = "s3:*"
+        Resource = [
+          aws_s3_bucket.vscode_uploads.arn,
+          "${aws_s3_bucket.vscode_uploads.arn}/*"
+        ]
+        Condition = {
+          Bool = {
+            "aws:SecureTransport" = "false"
+          }
+        }
+      }
+    ]
+  })
 }
 
 # =============================================================================

@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment to test (e.g., devops01, devops03, prod01)'
+        description: 'Target Environment to test (e.g., devops01, devops18, prod01)'
         required: true
         type: string
         default: ''
@@ -90,7 +90,7 @@ jobs:
       
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Validate Required Variables
         id: validate-vars
@@ -192,7 +192,7 @@ jobs:
     
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Configure AWS Credentials
         uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
@@ -328,7 +328,7 @@ jobs:
     
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Configure AWS Credentials
         uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev

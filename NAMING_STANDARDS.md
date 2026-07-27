@@ -39,11 +39,11 @@ ${environment}-${CLIENT_ID}[-${functional identifier}][-${resource type short co
 
 ## Examples:
 
-devops03-riai-marketplace-s3 (bucket)
-devops03-riai-canvas (bucket, but is accessible and visible from external tools, so it is justified to skip the resource type short code)
+devops18-riai-marketplace-s3 (bucket)
+devops18-riai-canvas (bucket, but is accessible and visible from external tools, so it is justified to skip the resource type short code)
 	
-devops03-keycloak-tg (target group)	
-devops03-temporal-tg (target group)	
+devops18-keycloak-tg (target group)	
+devops18-temporal-tg (target group)	
 
-devops03-riai-eks (eks)
-devops03-riai-marketplace-eks (future additional no common eks for marketplace, if needed)
+devops18-riai-eks (eks)
+devops18-riai-marketplace-eks (future additional no common eks for marketplace, if needed)

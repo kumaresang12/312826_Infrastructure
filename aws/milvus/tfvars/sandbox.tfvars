@@ -1,11 +1,11 @@
 # =============================================================================
-# Milvus Sandbox/Development Environment Configuration
+# Milvus Sandbox Environment Configuration
 # =============================================================================
-# Minimal resources for development and testing.
-# Prioritizes cost savings over high availability.
+# Sized per Zilliz sizing tool for ~1M vectors / ~2.9 GB raw data.
+# Cluster: 2× r6i.2xlarge (16 vCPU / 128 GiB)
 # =============================================================================
 
-# HA Configuration - Single replicas for dev/sandbox
+# HA Configuration - Single replicas (sandbox)
 root_coordinator_replicas  = 1
 index_coordinator_replicas = 1
 query_coordinator_replicas = 1
@@ -13,7 +13,7 @@ data_coordinator_replicas  = 1
 proxy_replicas             = 1
 coordinator_active_standby = false
 
-# Resource Configuration - Minimal for sandbox
+# Resource Configuration
 root_coordinator_cpu_limit    = "0.5"
 root_coordinator_memory_limit = "1Gi"
 
@@ -26,70 +26,93 @@ query_coordinator_memory_limit = "256Mi"
 data_coordinator_cpu_limit    = "0.25"
 data_coordinator_memory_limit = "256Mi"
 
-proxy_cpu_limit    = "100m"
-proxy_memory_limit = "320Mi"
+# Proxy - Zilliz: 1 Core / 4 GB × 1
+proxy_cpu_limit      = "1"
+proxy_memory_limit   = "4Gi"
+proxy_cpu_request    = "500m"
+proxy_memory_request = "2Gi"
 
-# etcd Configuration - Single replica for sandbox
-etcd_replicas     = 1
-etcd_storage_size = "10Gi"
+# MixCoord - Zilliz: 1 Core / 4 GB × 1
+mixcoord_cpu_request    = "500m"
+mixcoord_cpu_limit      = "1"
+mixcoord_memory_request = "2Gi"
+mixcoord_memory_limit   = "4Gi"
 
-# Pulsar Configuration - Minimal for sandbox
-pulsar_bookie_replicas       = 2
-pulsar_bookie_cpu_request    = "100m"
-pulsar_bookie_cpu_limit      = "500m"
-pulsar_bookie_memory_request = "1024Mi"
-pulsar_bookie_memory_limit   = "1344Mi"
+# etcd Configuration - Zilliz: 1 Core / 4 GB × 3
+etcd_replicas     = 3
+etcd_storage_size = "20Gi"
+etcd_cpu_request    = "500m"
+etcd_cpu_limit      = "1"
+etcd_memory_request = "2Gi"
+etcd_memory_limit   = "4Gi"
 
-pulsar_broker_replicas       = 1
-pulsar_broker_cpu_request    = "100m"
-pulsar_broker_cpu_limit      = "500m"
-pulsar_broker_memory_request = "2432Mi"
-pulsar_broker_memory_limit   = "2496Mi"
+# Pulsar Configuration
+# Bookie - Zilliz: 1 Core / 8 GB × 3
+pulsar_bookie_replicas       = 3
+pulsar_bookie_cpu_request    = "500m"
+pulsar_bookie_cpu_limit      = "1"
+pulsar_bookie_memory_request = "4Gi"
+pulsar_bookie_memory_limit   = "8Gi"
 
-pulsar_proxy_replicas       = 1
-pulsar_proxy_cpu_request    = "100m"
-pulsar_proxy_cpu_limit      = "250m"
-pulsar_proxy_memory_request = "1280Mi"
-pulsar_proxy_memory_limit   = "1280Mi"
+# Broker - Zilliz: 1 Core / 4 GB × 2
+pulsar_broker_replicas       = 2
+pulsar_broker_cpu_request    = "500m"
+pulsar_broker_cpu_limit      = "1"
+pulsar_broker_memory_request = "2Gi"
+pulsar_broker_memory_limit   = "4Gi"
 
-pulsar_zookeeper_replicas       = 1
-pulsar_zookeeper_cpu_request    = "100m"
-pulsar_zookeeper_cpu_limit      = "250m"
-pulsar_zookeeper_memory_request = "1408Mi"
-pulsar_zookeeper_memory_limit   = "1408Mi"
+# Proxy - Zilliz: 0.5 Core / 4 GB × 2
+pulsar_proxy_replicas       = 2
+pulsar_proxy_cpu_request    = "250m"
+pulsar_proxy_cpu_limit      = "500m"
+pulsar_proxy_memory_request = "2Gi"
+pulsar_proxy_memory_limit   = "4Gi"
+
+# Zookeeper - Zilliz: 0.5 Core / 2 GB × 3
+pulsar_zookeeper_replicas       = 3
+pulsar_zookeeper_cpu_request    = "250m"
+pulsar_zookeeper_cpu_limit      = "500m"
+pulsar_zookeeper_memory_request = "1Gi"
+pulsar_zookeeper_memory_limit   = "2Gi"
 
 pulsar_autorecovery_cpu_request    = "100m"
 pulsar_autorecovery_cpu_limit      = "250m"
-pulsar_autorecovery_memory_request = "576Mi"
-pulsar_autorecovery_memory_limit   = "576Mi"
+pulsar_autorecovery_memory_request = "512Mi"
+pulsar_autorecovery_memory_limit   = "1Gi"
 
-# Streaming Node Configuration - Minimal
+# Streaming Node - Zilliz: 2 Core / 8 GB × 1
 streaming_node_replicas       = 1
-streaming_node_cpu_request    = "250m"
-streaming_node_cpu_limit      = "500m"
-streaming_node_memory_request = "704Mi"
-streaming_node_memory_limit   = "896Mi"
+streaming_node_cpu_request    = "1"
+streaming_node_cpu_limit      = "2"
+streaming_node_memory_request = "4Gi"
+streaming_node_memory_limit   = "8Gi"
 
-# Core Milvus Component Resources
-datanode_cpu_request    = "100m"
-datanode_cpu_limit      = "250m"
-datanode_memory_request = "384Mi"
-datanode_memory_limit   = "768Mi"
+# Data Node - Zilliz: 2 Core / 8 GB × 1
+datanode_replicas       = 1
+datanode_cpu_request    = "1"
+datanode_cpu_limit      = "2"
+datanode_memory_request = "4Gi"
+datanode_memory_limit   = "8Gi"
 
-etcd_cpu_request    = "100m"
-etcd_cpu_limit      = "100m"
-etcd_memory_request = "192Mi"
-etcd_memory_limit   = "256Mi"
+# Index Node
+indexnode_replicas       = 1
+indexnode_cpu_request    = "500m"
+indexnode_cpu_limit      = "1"
+indexnode_memory_request = "2Gi"
+indexnode_memory_limit   = "4Gi"
 
-mixcoord_cpu_request    = "100m"
-mixcoord_cpu_limit      = "100m"
-mixcoord_memory_request = "384Mi"
-mixcoord_memory_limit   = "448Mi"
+# Query Node - Zilliz: 2 Core / 8 GB × 1
+querynode_replicas       = 1
+querynode_cpu_request    = "1"
+querynode_cpu_limit      = "2"
+querynode_memory_request = "4Gi"
+querynode_memory_limit   = "8Gi"
+querynode_mmap_enabled   = true
+querynode_disk_size      = "100Gi"
 
-proxy_cpu_request    = "100m"
-proxy_memory_request = "192Mi"
-
-querynode_cpu_request    = "100m"
-querynode_cpu_limit      = "100m"
-querynode_memory_request = "448Mi"
-querynode_memory_limit   = "512Mi"
+# Dedicated Node Group
+node_group_instance_types = ["r6i.2xlarge"]
+node_group_disk_size      = 500
+node_group_desired_size   = 2
+node_group_max_size       = 3
+node_group_min_size       = 2

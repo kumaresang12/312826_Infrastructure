@@ -115,16 +115,38 @@ resource "helm_release" "litellm" {
         masterKey = local.litellm_master_key
         envVars = merge(
           {
-            LITELLM_MASTER_KEY          = local.litellm_master_key
-            UI_USERNAME                  = local.litellm_ui_username
-            UI_PASSWORD                  = local.litellm_ui_password
-            MCP_TOOL_PREFIX_SEPARATOR    = "_-_"
+            LITELLM_MASTER_KEY               = local.litellm_master_key
+            UI_USERNAME                      = local.litellm_ui_username
+            UI_PASSWORD                      = local.litellm_ui_password
+            MCP_TOOL_PREFIX_SEPARATOR        = "_-_"
+            LITELLM_MCP_STDIO_EXTRA_COMMANDS = "skillz"
           },
-          local.effective_database_mode == "external" && local.database_url != "" ? {
-            DATABASE_URL = local.database_url
-          } : {},
+          local.effective_database_mode == "external" && local.database_url != "" ? merge(
+            {
+              DATABASE_URL = local.database_url
+            },
+            # Override Helm Chart's default DATABASE_HOST (which points to PostgreSQL)
+            # This ensures migrations/provision jobs connect to Aurora, not PostgreSQL
+            # Only set these if we're using Aurora SSM parameters (not custom database_url)
+            local.needs_aurora ? {
+              DATABASE_HOST = data.aws_ssm_parameter.aurora_endpoint[0].value
+              DATABASE_PORT = data.aws_ssm_parameter.aurora_port[0].value
+              DATABASE_NAME = var.litellm_database_name
+              DATABASE_USER = data.aws_ssm_parameter.aurora_master_username[0].value
+            } : {}
+          ) : {},
           var.litellm_use_redis ? {
             REDIS_URL = var.litellm_redis_url != "" ? var.litellm_redis_url : data.aws_ssm_parameter.redis_url[0].value
+          } : {},
+          # OpenTelemetry → Dynatrace
+          var.enable_dynatrace_otel ? {
+            OTEL_EXPORTER                                     = "otlp_http"
+            OTEL_ENDPOINT                                     = local.dynatrace_otlp_endpoint
+            OTEL_HEADERS                                      = "Authorization=Api-Token ${var.dynatrace_otel_token}"
+            OTEL_SERVICE_NAME                                 = "${var.environment_name}-litellm-proxy"
+            OTEL_ENVIRONMENT_NAME                             = var.environment_name
+            OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE = "delta"
+            LITELLM_OTEL_INTEGRATION_ENABLE_METRICS           = "true"
           } : {},
           # MCP server API keys (resolved from AWS Secrets Manager)
           local.resolved_mcp_secrets
@@ -139,6 +161,8 @@ resource "helm_release" "litellm" {
               master_key = "os.environ/LITELLM_MASTER_KEY"
             }
           },
+          # Observability callbacks (prometheus always-on, otel conditional)
+          { litellm_settings = local.litellm_settings },
           # MCP servers configuration (inside proxy_config so it appears in config.yaml)
           # Split into separate conditionals to avoid type mismatch
           length(var.litellm_mcp_servers) > 0 ? { mcp_servers = local.mcp_servers_config } : {},
@@ -158,19 +182,23 @@ resource "helm_release" "litellm" {
   # - "external" : External PostgreSQL (Aurora)
   # ==========================================================================
 
-  # Helm's embedded PostgreSQL - enabled only for "embedded" mode
+  # PostgreSQL configuration is in values block AND explicit set blocks
+  # Some Helm Charts require both to properly disable sub-charts
+
+  # Explicit disable/enable via set blocks with string values
   set {
     name  = "postgresql.enabled"
-    value = local.use_embedded_postgresql
+    value = local.use_embedded_postgresql ? "true" : "false"
+    #value = "false"
   }
 
   set {
     name  = "postgresql.install"
-    value = local.use_embedded_postgresql
+    value = local.use_embedded_postgresql ? "true" : "false"
+    #value = "false"
   }
 
-
-  # Embedded PostgreSQL resource configuration
+  # PostgreSQL resources (only when embedded mode is enabled)
   dynamic "set" {
     for_each = local.use_embedded_postgresql ? [1] : []
     content {
@@ -202,6 +230,8 @@ resource "helm_release" "litellm" {
       value = var.litellm_pg_resources.limits.memory
     }
   }
+
+
   # Root path for reverse proxy deployments (e.g., /litellm)
   # This allows LiteLLM UI and API to work correctly under a sub-path
   dynamic "set" {
@@ -413,7 +443,11 @@ resource "helm_release" "litellm" {
     }
   }
 
-  depends_on = [kubernetes_namespace.litellm, kubernetes_service_account.litellm]
+  depends_on = [
+    kubernetes_namespace.litellm,
+    kubernetes_service_account.litellm,
+    kubectl_manifest.litellm_db_init_job
+  ]
 }
 
 # =============================================================================
@@ -468,9 +502,6 @@ resource "aws_lb_target_group" "litellm" {
 
   lifecycle {
     create_before_destroy = true
-    # Ignore port changes during plan when the data source value is computed
-    # The NodePort doesn't change unless the Kubernetes service is recreated
-    ignore_changes = [port]
   }
 }
 

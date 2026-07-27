@@ -8,7 +8,7 @@ variable "aws_region" {
 }
 
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
+  description = "Environment name used for SSM parameter paths (e.g., devops18, prod01)"
   type        = string
 }
 
@@ -26,6 +26,22 @@ variable "eks_cluster_name" {
 
 variable "domain_name" {
   description = "Domain name for the environment (optional, for ingress)"
+  type        = string
+  default     = ""
+}
+
+variable "url_subdomain" {
+  description = <<-EOT
+    Subdomain for the external URL (optional).
+    If empty, uses environment_name.
+    
+    Use this to decouple the external URL from the internal environment name:
+    - environment_name = "devops20"     (for SSM paths, AWS resources, tags)
+    - url_subdomain    = "devops20-bg"  (for external URLs only)
+    
+    Example: With url_subdomain="devops20-bg" and domain_name="reinventionai.accenture.com",
+    the external URL becomes: https://devops20-bg.reinventionai.accenture.com/litellm/ui
+  EOT
   type        = string
   default     = ""
 }
@@ -159,14 +175,32 @@ variable "litellm_database_url" {
   sensitive   = true
 }
 
+variable "litellm_database_name" {
+  description = "Name of the database to create in Aurora for LiteLLM (only used with external mode)"
+  type        = string
+  default     = "litellm"
+}
+
+variable "litellm_db_init_image" {
+  description = "Docker image for database initialization job (must include psql client)"
+  type        = string
+  default     = "postgres:15-alpine"
+}
+
+variable "litellm_db_init_job_ttl_seconds" {
+  description = "Time to live for completed database init job (in seconds)"
+  type        = number
+  default     = 300
+}
+
 # =============================================================================
 # LiteLLM Model Configuration
 # =============================================================================
 
 variable "litellm_model_list" {
   description = "List of LLM models to configure. litellm_params supports provider-specific fields (e.g., aws_region for Bedrock, api_version for Azure, complexity_router_config for auto routing)."
-  type    = any
-  default = []
+  type        = any
+  default     = []
 
   validation {
     condition = alltrue([
@@ -639,6 +673,7 @@ variable "litellm_keys" {
   type = list(object({
     key_alias = string
     team_id   = optional(string, "")
+    user_id   = optional(string, "")
     models    = optional(list(string), [])
     budget    = optional(number, null)
   }))
@@ -787,4 +822,37 @@ variable "litellm_mcp_secrets" {
     secret_key  = optional(string, "")
   }))
   default = {}
+}
+
+# =============================================================================
+# Dynatrace OpenTelemetry Configuration
+# =============================================================================
+
+variable "enable_dynatrace_otel" {
+  description = "Enable OpenTelemetry export to Dynatrace for AI observability"
+  type        = bool
+  default     = false
+}
+
+variable "dynatrace_api_url" {
+  description = "Dynatrace tenant API URL (e.g., https://<env-id>.live.dynatrace.com/api). Used to derive the OTLP endpoint."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.enable_dynatrace_otel || var.dynatrace_api_url != ""
+    error_message = "dynatrace_api_url must not be empty when enable_dynatrace_otel is true."
+  }
+}
+
+variable "dynatrace_otel_token" {
+  description = "Dynatrace API token with metrics.ingest, logs.ingest, and openTelemetryTrace.ingest scopes"
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !var.enable_dynatrace_otel || var.dynatrace_otel_token != ""
+    error_message = "dynatrace_otel_token must not be empty when enable_dynatrace_otel is true."
+  }
 }

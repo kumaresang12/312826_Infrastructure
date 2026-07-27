@@ -8,7 +8,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.0"
+      version = "~> 6.26" # Previous: ~> 5.0 (upgraded for aws_neptunegraph_graph support)
     }
     keycloak = {
       source  = "keycloak/keycloak"
@@ -18,19 +18,51 @@ terraform {
 }
 
 # =============================================================================
+# Data Sources
+# =============================================================================
+# Canvas role IDs are passed in directly from the Canvas module outputs
+# via var.canvas_web_manager_role_id / canvas_web_viewer_role_id /
+# canvas_backend_manager_role_id / canvas_backend_viewer_role_id.
+
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
+  count    = var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "ump_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "ump-opa-manager"
+}
+
+# =============================================================================
 # Local Values
 # =============================================================================
 
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
 
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
+
   # UMP external URL
   ump_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.ump_path}" : ""
   # UMP Keycloak role/group names
-  ump_admin_role    = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_admin"
-  ump_admin_group   = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_admin"
-  ump_executor_role = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
-  ump_executor_group = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
+  ump_admin_role     = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_admin"
+  ump_admin_group    = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-platform_admin"
+  ump_executor_role  = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-ump_executor"
+  ump_executor_group = "${var.keycloak_name_prefix}-ump-${var.keycloak_name_env_code}-marketeer"
+
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  ump_admin_new_group    = "ump-platform_admin"
+  ump_executor_new_group = "ump-marketeer"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
@@ -55,11 +87,15 @@ resource "keycloak_group" "ump_admin" {
 resource "keycloak_group_roles" "ump_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_admin.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.ump_admin.id,
     keycloak_role.ump_manager.id,
-    keycloak_role.ump_backend_manager.id
-  ]
+    keycloak_role.ump_backend_manager.id,
+    data.keycloak_role.ump_opa_manager.id,
+    var.canvas_web_manager_role_id,
+    var.canvas_backend_manager_role_id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_role" "ump_executor" {
@@ -76,11 +112,14 @@ resource "keycloak_group" "ump_executor" {
 resource "keycloak_group_roles" "ump_executor" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.ump_executor.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.ump_executor.id,
     keycloak_role.ump_viewer.id,
-    keycloak_role.ump_backend_viewer.id
-  ]
+    keycloak_role.ump_backend_viewer.id,
+    var.canvas_web_viewer_role_id,
+    var.canvas_backend_viewer_role_id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "ump_admin" {
@@ -129,6 +168,48 @@ resource "keycloak_custom_identity_provider_mapper" "ump_executor" {
   depends_on = [
     keycloak_group.ump_executor
   ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "ump_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.ump_admin_new_group
+}
+
+resource "keycloak_group_roles" "ump_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.ump_admin_new[0].id
+  role_ids = compact([
+    keycloak_role.ump_manager.id,
+    keycloak_role.ump_backend_manager.id,
+    var.canvas_web_manager_role_id,
+    var.canvas_backend_manager_role_id,
+  ])
+}
+
+resource "keycloak_group" "ump_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.ump_executor_new_group
+}
+
+resource "keycloak_group_roles" "ump_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.ump_executor_new[0].id
+  role_ids = compact([
+    keycloak_role.ump_viewer.id,
+    keycloak_role.ump_backend_viewer.id,
+    var.canvas_web_viewer_role_id,
+    var.canvas_backend_viewer_role_id,
+  ])
 }
 
 # =============================================================================
@@ -252,6 +333,9 @@ resource "keycloak_openid_client" "ump_backend" {
   direct_access_grants_enabled = false
   service_accounts_enabled     = true
 
+  # Disable full scope, roles are assigned via keycloak_generic_role_mapper
+  full_scope_allowed = false
+
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
@@ -295,6 +379,13 @@ resource "keycloak_role" "ump_backend_viewer" {
   description = "Viewer role for UMP Backend application"
 }
 
+resource "keycloak_role" "ump_opa_manager" {
+  realm_id    = var.keycloak_realm_name
+  client_id   = keycloak_openid_client.ump_backend.id
+  name        = "ump-opa-manager"
+  description = "OPA Manager role for UMP Backend application"
+}
+
 # =============================================================================
 # Role Mappers - Add UMP Backend roles to UMP Web client scope
 # =============================================================================
@@ -320,11 +411,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "ump_region" {
   client_id = keycloak_openid_client.ump.id
   name      = "region"
 
-  claim_name       = "region"
+  claim_name = "region"
 
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -337,11 +428,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "ump_backend_region" 
   client_id = keycloak_openid_client.ump_backend.id
   name      = "region"
 
-  claim_name       = "region"
-  
+  claim_name = "region"
+
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true

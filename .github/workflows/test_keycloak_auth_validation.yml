@@ -41,7 +41,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Validate Environment Exists
         uses: Accenture-NEU/312826_ci-cd/.github/actions/validate-environment@dev
@@ -63,7 +63,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -195,7 +195,7 @@ jobs:
 
       - name: Upload Keycloak auth validation logs
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: keycloak-auth-validation-logs-${{ inputs.environment }}-${{ github.run_number }}
           path: .github/scripts/__logs__/**

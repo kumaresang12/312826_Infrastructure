@@ -6,7 +6,7 @@
 # Redis is an in-memory data structure store, used as a database, cache,
 # message broker, and queue.
 #
-# Version: 7-alpine (lightweight Alpine-based image)
+# Version: 8-alpine (lightweight Alpine-based image)
 #
 # Prerequisites:
 #   - EKS cluster deployed (Foundation pipeline)
@@ -14,8 +14,8 @@
 #
 # Usage:
 #   tofu init
-#   tofu plan -var-file="tfvars/devops03.tfvars"
-#   tofu apply -var-file="tfvars/devops03.tfvars"
+#   tofu plan -var-file="tfvars/devops18.tfvars"
+#   tofu apply -var-file="tfvars/devops18.tfvars"
 # =============================================================================
 
 terraform {
@@ -41,6 +41,10 @@ terraform {
 
 provider "aws" {
   region = var.aws_region
+
+  ignore_tags {
+    keys = ["EnvironmentType"]
+  }
 }
 
 # Configure Kubernetes provider to connect to EKS

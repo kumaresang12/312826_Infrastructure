@@ -221,3 +221,4 @@ variable "addons_versions" {
   type        = map(string)
   default     = {}
 }
+

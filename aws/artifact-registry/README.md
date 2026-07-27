@@ -29,10 +29,48 @@ The build-once-deploy-many pattern ensures:
 ```
 aws/artifact-registry/
 ├── main.tf              # Master account infrastructure (S3, IAM roles)
+├── dashboard.tf         # Streamlit deployment dashboard (VPC, ALB, ECS Fargate)
+├── dashboard/
+│   ├── Dockerfile       # Image definition for the dashboard
+│   ├── .dockerignore
+│   └── app/             # Streamlit application source
+│       ├── app.py
+│       └── requirements.txt
 ├── README.md
 └── ecr-push-role/       # Separate module for secondary accounts
     └── main.tf          # ECR push role + EKS deploy role
 ```
+
+## Deployment Dashboard
+
+The `dashboard.tf` file deploys a singleton Streamlit dashboard that visualizes
+deployment metadata stored in the artifacts S3 bucket. It creates a dedicated
+VPC, ALB, and ECS Fargate service in the master account — completely
+independent of the per-environment EKS infrastructure.
+
+**Resources created** (all in the master account):
+
+- VPC `10.99.0.0/16` (configurable via `dashboard_vpc_cidr`) with 2 public
+  subnets across AZs and an Internet Gateway
+- Application Load Balancer (HTTP by default; HTTPS when
+  `dashboard_acm_certificate_arn` is set)
+- ECS Fargate cluster + task definition + service (Streamlit on port 8501)
+- IAM task role with read-only access to the artifacts bucket
+- CloudWatch log group `/aws/ecs/<project_name>-dashboard`
+
+The image is built and pushed by the `build-dashboard-image` job in
+`.github/workflows/setup-artifact-registry.yml`, which creates the ECR
+repository `reinvention-ai/riai-dashboard` on demand. The ECS task definition
+and service are gated on `dashboard_image_tag`, so the very first run (no
+image yet) still succeeds — the VPC/ALB/cluster come up, and the service
+appears once the image build completes and the apply runs again.
+
+**Accessing the dashboard:** after the first successful apply, the URL is
+exposed in the `dashboard_url` Tofu output (and shown in the workflow summary).
+
+**HTTPS / auth:** v1 ships with HTTP-only and no app-level authentication.
+Pass `dashboard_acm_certificate_arn` (workflow input) to enable HTTPS;
+add Cognito or oauth2-proxy in a follow-up.
 
 ## Usage
 

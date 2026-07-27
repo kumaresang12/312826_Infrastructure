@@ -25,25 +25,3 @@ resource "kubernetes_storage_class" "ebs_gp3" {
     encrypted = "true"
   }
 }
-
-# Optionally patch the default gp2 storage class to non-default
-# This is done via kubectl as Terraform cannot modify external resources easily
-resource "kubectl_manifest" "patch_gp2_non_default" {
-  count = var.create_storage_class && var.set_storage_class_default ? 1 : 0
-
-  yaml_body = <<-YAML
-    apiVersion: storage.k8s.io/v1
-    kind: StorageClass
-    metadata:
-      name: gp2
-      annotations:
-        storageclass.kubernetes.io/is-default-class: "false"
-    provisioner: kubernetes.io/aws-ebs
-    parameters:
-      type: gp2
-      fsType: ext4
-    volumeBindingMode: WaitForFirstConsumer
-  YAML
-
-  depends_on = [kubernetes_storage_class.ebs_gp3]
-}

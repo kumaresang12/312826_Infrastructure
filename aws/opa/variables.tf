@@ -8,7 +8,7 @@ variable "aws_region" {
 }
 
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
+  description = "Environment name used for SSM parameter paths (e.g., devops18, prod01)"
   type        = string
 }
 
@@ -66,12 +66,19 @@ variable "opa_github_run_id" {
   default     = "manual"
 }
 
+variable "opa_bearer_token" {
+  description = "Optional: explicit OPA bearer token. If empty, a 64-character alphanumeric token is generated and stored in SSM."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 # =============================================================================
 # Tagging Configuration
 # =============================================================================
 
 variable "client_id" {
-  description = "Client identifier (e.g., devops03, pesb01)"
+  description = "Client identifier (e.g., devops18, pesb01)"
   type        = string
 }
 
@@ -104,7 +111,7 @@ variable "tags" {
 # =============================================================================
 # These variables enable dynamic URL construction for OPA.
 # URLs are derived using the pattern: https://{environment_name}.{domain_name}/opa
-# Example: https://devops03.app-coe.com/opa
+# Example: https://devops18.app-coe.com/opa
 # =============================================================================
 
 variable "domain_name" {

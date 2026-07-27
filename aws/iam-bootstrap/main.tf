@@ -44,9 +44,16 @@ locals {
 
   environment_patterns = {
     production  = ["prod01"]
-    staging     = ["uat01", "demo01", "demo02", "perf01", "sec01"]
-    engineering = ["dev01", "test01", "umpdev*"]
-    sandbox     = ["devops*", "umpsbx*"]
+    staging     = ["uat01", "demo01", "demo02", "demo03", "perf01", "sec01", "train", "umpdemo", "uat02", "perf02", "demo04"]
+    engineering = ["dev01", "dev02", "test01", "umpdev*", "test02"]    
+    sandbox     = ["devops*", "umpsbx*", "sbeng*", "taksbx01", "tltsbx01", "rtrsbx01"]
+    adobe       = ["adobe"]
+    adgp        = ["adgp"]
+    sap         = ["sap"]
+    oracle      = ["oracle"]
+    pega        = ["pega"]
+    myisp       = ["myisp"]
+    banking     = ["banking"]
   }
 
   # Get environment patterns for the current account type
@@ -261,10 +268,16 @@ resource "aws_iam_role_policy" "terraform_state" {
 }
 
 # =============================================================================
-# EKS Access Policy
+# EKS + ECS Access Policy (Container Orchestration)
 # =============================================================================
-# Required for EKS cluster management and kubectl access
-# Created as Managed Policy (not inline) to avoid inline policy size limits
+# Combined into a single managed policy to conserve the managed-policy quota
+# (default 10 per role). EKS for cluster + kubectl access; ECS for cluster,
+# service, task-definition, and task management (used by the codegen-apps
+# pipeline in the Canvas submodule).
+#
+# Note on ECS scoping: ecs:RegisterTaskDefinition and ecs:DescribeTaskDefinition
+# cannot be scoped to a specific resource ARN (AWS limitation). We leave
+# Resource = "*" and rely on the trust policy + account boundary for isolation.
 
 data "aws_iam_policy_document" "eks_access" {
   count = var.enable_eks_access ? 1 : 0
@@ -303,7 +316,11 @@ data "aws_iam_policy_document" "eks_access" {
       "eks:UpdateAccessEntry",
       "eks:AssociateAccessPolicy",
       "eks:DisassociateAccessPolicy",
-      "eks:ListAssociatedAccessPolicies"
+      "eks:ListAssociatedAccessPolicies",
+      "eks:CreateFargateProfile",
+      "eks:DeleteFargateProfile",
+      "eks:DescribeFargateProfile",
+      "eks:ListFargateProfiles"
     ]
     resources = ["*"]
   }
@@ -317,13 +334,77 @@ data "aws_iam_policy_document" "eks_access" {
     ]
     resources = ["*"]
   }
+
+  # ECS cluster management (for the canvas codegen-apps cluster)
+  statement {
+    sid    = "ECSClusterManagement"
+    effect = "Allow"
+    actions = [
+      "ecs:CreateCluster",
+      "ecs:DeleteCluster",
+      "ecs:DescribeClusters",
+      "ecs:ListClusters",
+      "ecs:UpdateCluster",
+      "ecs:PutClusterCapacityProviders",
+      "ecs:TagResource",
+      "ecs:UntagResource",
+      "ecs:ListTagsForResource",
+    ]
+    resources = ["*"]
+  }
+
+  # ECS task definitions (per codegen-app)
+  statement {
+    sid    = "ECSTaskDefinitionManagement"
+    effect = "Allow"
+    actions = [
+      "ecs:RegisterTaskDefinition",
+      "ecs:DescribeTaskDefinition",
+      "ecs:DeregisterTaskDefinition",
+      "ecs:ListTaskDefinitions",
+      "ecs:ListTaskDefinitionFamilies",
+    ]
+    resources = ["*"]
+  }
+
+  # ECS services (per codegen-app)
+  statement {
+    sid    = "ECSServiceManagement"
+    effect = "Allow"
+    actions = [
+      "ecs:CreateService",
+      "ecs:UpdateService",
+      "ecs:DescribeServices",
+      "ecs:ListServices",
+      "ecs:DeleteService",
+      "ecs:UpdateServicePrimaryTaskSet",
+      "ecs:DescribeTaskSets",
+      "ecs:CreateTaskSet",
+      "ecs:UpdateTaskSet",
+      "ecs:DeleteTaskSet",
+    ]
+    resources = ["*"]
+  }
+
+  # ECS task operations (run/stop/describe for ops + ad-hoc tasks)
+  statement {
+    sid    = "ECSTaskOperations"
+    effect = "Allow"
+    actions = [
+      "ecs:RunTask",
+      "ecs:StopTask",
+      "ecs:DescribeTasks",
+      "ecs:ListTasks",
+    ]
+    resources = ["*"]
+  }
 }
 
 resource "aws_iam_policy" "eks_access" {
   count = var.enable_eks_access ? 1 : 0
 
   name        = "${var.role_name}-eks-access"
-  description = "EKS cluster management and kubectl access permissions"
+  description = "EKS and ECS cluster/service management; kubectl auth via STS"
   policy      = data.aws_iam_policy_document.eks_access[0].json
 
   tags = merge(local.common_tags, {
@@ -421,7 +502,10 @@ data "aws_iam_policy_document" "ecr_access" {
       "ecr:PutLifecyclePolicy",
       "ecr:ListImages",
       "ecr:DescribeImages",
-      "ecr:TagResource"
+      "ecr:TagResource",
+      "ecr:SetRepositoryPolicy",
+      "ecr:GetRepositoryPolicy",
+      "ecr:DeleteRepositoryPolicy"
     ]
     resources = ["*"]
   }
@@ -491,13 +575,21 @@ data "aws_iam_policy_document" "s3_access" {
       "s3:PutReplicationConfiguration",
       "s3:DeleteBucketTagging",
       "s3:GetBucketNotification",
-      "s3:PutBucketNotification",
-      "s3:ListAllMyBuckets"
+      "s3:PutBucketNotification"
     ]
     resources = length(var.s3_bucket_arns) > 0 ? concat(
       var.s3_bucket_arns,
       [for arn in var.s3_bucket_arns : "${arn}/*"]
     ) : ["*"]
+  }
+
+  statement {
+    sid    = "S3ListBuckets"
+    effect = "Allow"
+    actions = [
+      "s3:ListAllMyBuckets"
+    ]
+    resources = ["*"]
   }
 }
 
@@ -535,6 +627,7 @@ data "aws_iam_policy_document" "iam_access" {
       "iam:DeleteRolePolicy",
       "iam:GetRolePolicy",
       "iam:ListRolePolicies",
+      "iam:UpdateAssumeRolePolicy",
       "iam:ListInstanceProfilesForRole",
       "iam:ListAttachedRolePolicies"
     ]
@@ -606,6 +699,32 @@ data "aws_iam_policy_document" "iam_access" {
       "arn:aws:iam::${local.aws_account_id}:role/*"
     ]
   }
+
+  # Service-Linked Role creation (merged here to reduce managed policy count).
+  # NOTE: This statement requires enable_iam_access = true. Since IRSA (and all
+  # services) depend on IAM access, this is always enabled in practice.
+  statement {
+    sid    = "ServiceLinkedRoleCreation"
+    effect = "Allow"
+    actions = [
+      "iam:CreateServiceLinkedRole"
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringLike"
+      variable = "iam:AWSServiceName"
+      values = [
+        "rds.amazonaws.com",
+        "elasticloadbalancing.amazonaws.com",
+        "autoscaling.amazonaws.com",
+        "eks.amazonaws.com",
+        "eks-nodegroup.amazonaws.com",
+        "eks-fargate.amazonaws.com",
+        "elasticfilesystem.amazonaws.com",
+        "wafv2.amazonaws.com",
+      ]
+    }
+  }
 }
 
 resource "aws_iam_policy" "iam_access" {
@@ -650,6 +769,7 @@ data "aws_iam_policy_document" "vpc_access" {
       "ec2:DescribeNatGateways",
       "ec2:DescribeVpcEndpoints",
       "ec2:DescribeAddresses",
+      "ec2:DescribeAddressesAttribute",
       "ec2:DescribeAvailabilityZones",
       "ec2:DescribeTags",
       "ec2:DescribeNetworkInterfaces",
@@ -671,6 +791,7 @@ data "aws_iam_policy_document" "vpc_access" {
       "ec2:AuthorizeSecurityGroupEgress",
       "ec2:RevokeSecurityGroupIngress",
       "ec2:RevokeSecurityGroupEgress",
+      "ec2:ModifySecurityGroupRules",
       "ec2:CreateTags",
       "ec2:DeleteTags"
     ]
@@ -905,6 +1026,184 @@ resource "aws_iam_role_policy" "kms_access" {
 }
 
 # =============================================================================
+# Neptune Graph Access Policy
+# =============================================================================
+# Required for Neptune Analytics Graph management.
+# Implemented as an inline policy (aws_iam_role_policy) to avoid hitting the
+# PoliciesPerRole quota of 10 managed policies per IAM role.
+
+data "aws_iam_policy_document" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  # Read-only Neptune Analytics actions - List/Get require wildcard (no resource-level filter in AWS IAM)
+  statement {
+    sid    = "NeptuneGraphReadOnly"
+    effect = "Allow"
+    actions = [
+      "neptune-graph:GetGraph",
+      "neptune-graph:ListGraphs",
+      "neptune-graph:ListTagsForResource",
+      "neptune-graph:GetGraphSnapshot",
+      "neptune-graph:ListGraphSnapshots",
+      "neptune-graph:GetGraphSummary",
+      "neptune-graph:GetImportTask",
+      "neptune-graph:ListImportTasks",
+      "neptune-graph:GetPrivateGraphEndpoint",
+      "neptune-graph:ListPrivateGraphEndpoints"
+    ]
+    resources = ["*"]
+  }
+
+  # Write actions scoped to Neptune Analytics graph resources (not unrestricted *)
+  statement {
+    sid    = "NeptuneGraphWrite"
+    effect = "Allow"
+    actions = [
+      "neptune-graph:CreateGraph",
+      "neptune-graph:DeleteGraph",
+      "neptune-graph:UpdateGraph",
+      "neptune-graph:TagResource",
+      "neptune-graph:UntagResource",
+      "neptune-graph:CreateGraphSnapshot",
+      "neptune-graph:DeleteGraphSnapshot",
+      "neptune-graph:RestoreGraphFromSnapshot",
+      "neptune-graph:CreateGraphUsingImportTask",
+      "neptune-graph:CancelImportTask",
+      "neptune-graph:CreatePrivateGraphEndpoint",
+      "neptune-graph:DeletePrivateGraphEndpoint"
+    ]
+    resources = ["arn:aws:neptune-graph:*:*:graph/*"]
+  }
+
+  # EC2 Describe actions - require wildcard (AWS IAM does not support resource-level for Describe*)
+  statement {
+    sid    = "VpcEndpointDescribeForNeptune"
+    effect = "Allow"
+    actions = [
+      "ec2:DescribeVpcEndpoints",
+      "ec2:DescribeNetworkInterfaces",
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeSubnets",
+      "ec2:DescribeVpcEndpointServices"
+    ]
+    resources = ["*"]
+  }
+
+  # EC2 write actions scoped to VPC endpoint resources
+  statement {
+    sid    = "VpcEndpointWriteForNeptune"
+    effect = "Allow"
+    actions = [
+      "ec2:CreateVpcEndpoint",
+      "ec2:DeleteVpcEndpoints",
+      "ec2:ModifyVpcEndpoint"
+    ]
+    resources = [
+      "arn:aws:ec2:*:*:vpc-endpoint/*",
+      "arn:aws:ec2:*:*:vpc/*",
+      "arn:aws:ec2:*:*:subnet/*",
+      "arn:aws:ec2:*:*:security-group/*"
+    ]
+  }
+
+  # EC2 CreateTags scoped to VPC endpoint resources only
+  statement {
+    sid     = "VpcEndpointTaggingForNeptune"
+    effect  = "Allow"
+    actions = ["ec2:CreateTags"]
+    resources = ["arn:aws:ec2:*:*:vpc-endpoint/*"]
+  }
+
+  # CloudTrail read - requires wildcard (no resource-level support for LookupEvents)
+  statement {
+    sid    = "CloudTrailLookupForNeptuneDiagnostics"
+    effect = "Allow"
+    actions = [
+      "cloudtrail:LookupEvents"
+    ]
+    resources = ["*"]
+  }
+
+  # Route 53 read actions - List operations require wildcard
+  # Neptune acts on behalf of our session (invokedBy: neptune-graph.amazonaws.com)
+  # and needs these permissions to complete Step 2 & 3 of endpoint creation.
+  statement {
+    sid    = "Route53ReadForNeptuneHostedZone"
+    effect = "Allow"
+    actions = [
+      "route53:GetHostedZone",
+      "route53:ListHostedZones",
+      "route53:ListHostedZonesByName",
+      "route53:ListResourceRecordSets",
+      "route53:GetChange"
+    ]
+    resources = ["*"]
+  }
+
+  # Route 53 write actions scoped to hosted zone and change resources
+  statement {
+    sid    = "Route53WriteForNeptuneHostedZone"
+    effect = "Allow"
+    actions = [
+      "route53:CreateHostedZone",
+      "route53:DeleteHostedZone",
+      "route53:ChangeResourceRecordSets",
+      "route53:AssociateVPCWithHostedZone",
+      "route53:DisassociateVPCFromHostedZone"
+    ]
+    resources = [
+      "arn:aws:route53:::hostedzone/*",
+      "arn:aws:route53:::change/*"
+    ]
+  }
+
+  # IAM: allow Neptune Analytics to create its Service Linked Role on first graph creation.
+  # Neptune automatically invokes iam:CreateServiceLinkedRole for neptune-graph.amazonaws.com
+  # when no AWSServiceRoleForNeptuneGraph exists yet in the account.
+  # Scoped via condition on iam:AWSServiceName (AWS-recommended pattern for SLR permissions).
+  # Note: IAM action prefix is "neptune-graph:" (with hyphen), and the service principal is
+  # "neptune-graph.amazonaws.com" (with hyphen) — different from the resource ARN path used in
+  # earlier attempts which incorrectly used "neptunegraph.amazonaws.com" (no hyphen).
+  statement {
+    sid    = "NeptuneServiceLinkedRole"
+    effect = "Allow"
+    actions = [
+      "iam:CreateServiceLinkedRole"
+    ]
+    resources = ["*"]
+    condition {
+      test     = "StringLike"
+      variable = "iam:AWSServiceName"
+      values   = ["neptune-graph.amazonaws.com"]
+    }
+  }
+
+}
+
+# Managed policy: the neptune_graph_access document is too large for the role's
+# 10,240-byte aggregate inline policy limit. Two simpler wildcard policies
+# (elb_access, autoscaling_access) were converted to inline to free managed
+# policy slots (PoliciesPerRole quota: 10), making room for this managed policy.
+resource "aws_iam_policy" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  name        = "${var.role_name}-neptune-graph-access"
+  description = "Neptune Analytics Graph management and private endpoint permissions"
+  policy      = data.aws_iam_policy_document.neptune_graph_access[0].json
+
+  tags = merge(local.common_tags, {
+    Name = "${var.role_name}-neptune-graph-access"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "neptune_graph_access" {
+  count = var.enable_neptune_graph_access ? 1 : 0
+
+  role       = aws_iam_role.github_actions.name
+  policy_arn = aws_iam_policy.neptune_graph_access[0].arn
+}
+
+# =============================================================================
 # CloudWatch Logs Access Policy
 # =============================================================================
 # Required for log group management
@@ -1091,41 +1390,48 @@ resource "aws_iam_role_policy" "acm_access" {
 }
 
 # =============================================================================
-# Elastic Load Balancing Access Policy
+# Elastic Load Balancing + Auto Scaling Access Policy (merged inline)
 # =============================================================================
-# Required for ALB/NLB management
-# Created as Managed Policy (not inline) to avoid inline policy size limits
+# Required for ALB/NLB management and ASG/scaling policies.
+#
+# IAM limits for a single role:
+#   - Max 10 managed policies (soft quota, currently used by 9 others + neptune)
+#   - Max 10 inline policies (hard limit, currently used by 9 others)
+# ELB and Auto Scaling are both simple single-wildcard policies (~150 bytes each).
+# Merging them into ONE inline policy keeps the inline count at exactly 10.
+# Each statement is conditionally included via dynamic blocks so the individual
+# enable_* variables still work independently.
 
-data "aws_iam_policy_document" "elb_access" {
-  count = var.enable_elb_access ? 1 : 0
+data "aws_iam_policy_document" "elb_autoscaling_access" {
+  count = (var.enable_elb_access || var.enable_autoscaling_access) ? 1 : 0
 
-  statement {
-    sid    = "ELBManagement"
-    effect = "Allow"
-    actions = [
-      "elasticloadbalancing:*"
-    ]
-    resources = ["*"]
+  dynamic "statement" {
+    for_each = var.enable_elb_access ? [1] : []
+    content {
+      sid       = "ELBManagement"
+      effect    = "Allow"
+      actions   = ["elasticloadbalancing:*"]
+      resources = ["*"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.enable_autoscaling_access ? [1] : []
+    content {
+      sid       = "AutoScalingAccess"
+      effect    = "Allow"
+      actions   = ["autoscaling:*"]
+      resources = ["*"]
+    }
   }
 }
 
-resource "aws_iam_policy" "elb_access" {
-  count = var.enable_elb_access ? 1 : 0
+resource "aws_iam_role_policy" "elb_autoscaling_access" {
+  count = (var.enable_elb_access || var.enable_autoscaling_access) ? 1 : 0
 
-  name        = "${var.role_name}-elb-access"
-  description = "Elastic Load Balancing (ALB/NLB) management permissions"
-  policy      = data.aws_iam_policy_document.elb_access[0].json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-elb-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "elb_access" {
-  count = var.enable_elb_access ? 1 : 0
-
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.elb_access[0].arn
+  name   = "${var.role_name}-elb-autoscaling-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.elb_autoscaling_access[0].json
 }
 
 # =============================================================================
@@ -1179,44 +1485,6 @@ resource "aws_iam_role_policy_attachment" "waf_access" {
   policy_arn = aws_iam_policy.waf_access[0].arn
 }
 
-
-# =============================================================================
-# Auto Scaling Access Policy
-# =============================================================================
-# Required for ASG and scaling policies
-# Created as Managed Policy (not inline) to avoid inline policy size limits
-
-data "aws_iam_policy_document" "autoscaling_access" {
-  count = var.enable_autoscaling_access ? 1 : 0
-
-  statement {
-    sid    = "AutoScalingAccess"
-    effect = "Allow"
-    actions = [
-      "autoscaling:*"
-    ]
-    resources = ["*"]
-  }
-}
-
-resource "aws_iam_policy" "autoscaling_access" {
-  count = var.enable_autoscaling_access ? 1 : 0
-
-  name        = "${var.role_name}-autoscaling-access"
-  description = "Auto Scaling and scaling policies management permissions"
-  policy      = data.aws_iam_policy_document.autoscaling_access[0].json
-
-  tags = merge(local.common_tags, {
-    Name = "${var.role_name}-autoscaling-access"
-  })
-}
-
-resource "aws_iam_role_policy_attachment" "autoscaling_access" {
-  count = var.enable_autoscaling_access ? 1 : 0
-
-  role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.autoscaling_access[0].arn
-}
 
 # =============================================================================
 # EC2 Launch Template Access Policy
@@ -1426,49 +1694,240 @@ resource "aws_iam_role_policy_attachment" "network_access" {
 }
 
 # =============================================================================
-# Service-Linked Role Creation Policy
+# Serverless Services Access Policy (SQS, EventBridge, Lambda)
 # =============================================================================
-# Created as Managed Policy (not inline) to avoid inline policy size limits
-# Required for AWS services to create their service-linked roles (RDS, ELB, etc.)
+# Serverless + CDN Access Policy (Managed)
+# =============================================================================
+# Combined into a single managed policy to stay within the PoliciesPerRole
+# quota (default 10 managed policies per role).
+#
+# Use cases:
+# - SQS: Dynatrace S3 log forwarder DLQ
+# - EventBridge: S3 event routing rules
+# - Lambda: Dynatrace S3 log forwarder function
+# - CloudFront: Marketplace CDN distribution
+#
+# STATE MIGRATION: If upgrading from the previous per-service inline policies
+# (sqs_access, eventbridge_access, lambda_access), run:
+#   tofu state rm 'aws_iam_role_policy.sqs_access[0]'
+#   tofu state rm 'aws_iam_role_policy.eventbridge_access[0]'
+#   tofu state rm 'aws_iam_role_policy.lambda_access[0]'
+# before apply to avoid a brief permission gap during destroy/create.
+#
+# Resource patterns use *-riai-* to cover all environments served by this
+# account-level role (e.g., demo01-riai-*, demo02-riai-*, prod01-riai-*).
 
-data "aws_iam_policy_document" "service_linked_role" {
+data "aws_iam_policy_document" "serverless_access" {
   statement {
-    sid    = "ServiceLinkedRoleCreation"
+    sid    = "SQSManagement"
     effect = "Allow"
     actions = [
-      "iam:CreateServiceLinkedRole"
+      "sqs:CreateQueue",
+      "sqs:DeleteQueue",
+      "sqs:GetQueueAttributes",
+      "sqs:SetQueueAttributes",
+      "sqs:GetQueueUrl",
+      "sqs:ListQueueTags",
+      "sqs:TagQueue",
+      "sqs:UntagQueue"
     ]
-    # iam:CreateServiceLinkedRole does not support resource-level permissions.
-    # AWS requires Resource = "*" for this action; scoping is done via the
-    # iam:AWSServiceName condition below instead.
+    resources = ["arn:aws:sqs:*:${local.aws_account_id}:*-riai-*"]
+  }
+
+  statement {
+    sid    = "EventBridgeManagement"
+    effect = "Allow"
+    actions = [
+      "events:PutRule",
+      "events:DeleteRule",
+      "events:DescribeRule",
+      "events:PutTargets",
+      "events:RemoveTargets",
+      "events:ListTargetsByRule",
+      "events:ListTagsForResource",
+      "events:TagResource",
+      "events:UntagResource"
+    ]
+    resources = ["arn:aws:events:*:${local.aws_account_id}:rule/*-riai-*"]
+  }
+
+  statement {
+    sid    = "LambdaManagement"
+    effect = "Allow"
+    actions = [
+      "lambda:*"
+    ]
+    resources = ["arn:aws:lambda:*:${local.aws_account_id}:function:*-riai-*"]
+  }
+
+  statement {
+    sid    = "LambdaEventSourceMapping"
+    effect = "Allow"
+    # Event source mappings use UUID-based ARNs that cannot be predicted at
+    # policy creation time, so Resource "*" is required by AWS.
+    actions = [
+      "lambda:*"
+    ]
     resources = ["*"]
-    condition {
-      test     = "StringLike"
-      variable = "iam:AWSServiceName"
-      values = [
-        "rds.amazonaws.com",
-        "elasticloadbalancing.amazonaws.com",
-        "autoscaling.amazonaws.com",
-        "eks.amazonaws.com",
-        "eks-nodegroup.amazonaws.com",
-        "elasticfilesystem.amazonaws.com",
-        "wafv2.amazonaws.com",
-      ]
-    }
+  }
+
+  statement {
+    sid    = "CloudFrontCDNManagement"
+    effect = "Allow"
+    actions = [
+      "cloudfront:CreatePublicKey",
+      "cloudfront:GetPublicKey",
+      "cloudfront:GetPublicKeyConfig",
+      "cloudfront:DeletePublicKey",
+      "cloudfront:UpdatePublicKey",
+      "cloudfront:ListPublicKeys",
+      "cloudfront:CreateKeyGroup",
+      "cloudfront:GetKeyGroup",
+      "cloudfront:GetKeyGroupConfig",
+      "cloudfront:DeleteKeyGroup",
+      "cloudfront:UpdateKeyGroup",
+      "cloudfront:ListKeyGroups",
+      "cloudfront:CreateOriginAccessControl",
+      "cloudfront:GetOriginAccessControl",
+      "cloudfront:GetOriginAccessControlConfig",
+      "cloudfront:DeleteOriginAccessControl",
+      "cloudfront:UpdateOriginAccessControl",
+      "cloudfront:ListOriginAccessControls",
+      "cloudfront:CreateOriginRequestPolicy",
+      "cloudfront:GetOriginRequestPolicy",
+      "cloudfront:GetOriginRequestPolicyConfig",
+      "cloudfront:DeleteOriginRequestPolicy",
+      "cloudfront:UpdateOriginRequestPolicy",
+      "cloudfront:CreateResponseHeadersPolicy",
+      "cloudfront:GetResponseHeadersPolicy",
+      "cloudfront:GetResponseHeadersPolicyConfig",
+      "cloudfront:DeleteResponseHeadersPolicy",
+      "cloudfront:UpdateResponseHeadersPolicy",
+      "cloudfront:CreateDistribution",
+      "cloudfront:GetDistribution",
+      "cloudfront:GetDistributionConfig",
+      "cloudfront:UpdateDistribution",
+      "cloudfront:DeleteDistribution",
+      "cloudfront:ListDistributions",
+      "cloudfront:TagResource",
+      "cloudfront:UntagResource",
+      "cloudfront:ListTagsForResource"
+    ]
+    resources = ["*"]
   }
 }
 
-resource "aws_iam_policy" "service_linked_role" {
-  name        = "${var.role_name}-service-linked-role-creation"
-  description = "Allow creation of service-linked roles for AWS services (RDS, ELB, Autoscaling, EKS)"
-  policy      = data.aws_iam_policy_document.service_linked_role.json
+resource "aws_iam_policy" "serverless_access" {
+  name        = "${var.role_name}-serverless-access"
+  description = "SQS, EventBridge, Lambda, and CloudFront CDN management permissions"
+  policy      = data.aws_iam_policy_document.serverless_access.json
 
   tags = merge(local.common_tags, {
-    Name = "${var.role_name}-service-linked-role-creation"
+    Name = "${var.role_name}-serverless-access"
   })
 }
 
-resource "aws_iam_role_policy_attachment" "service_linked_role" {
+resource "aws_iam_role_policy_attachment" "serverless_access" {
   role       = aws_iam_role.github_actions.name
-  policy_arn = aws_iam_policy.service_linked_role.arn
+  policy_arn = aws_iam_policy.serverless_access.arn
+}
+
+# =============================================================================
+# CodeArtifact Access Policy (npm and PyPI Registries)
+# =============================================================================
+# Read access: authenticate and install npm and Python (PyPI) packages from CodeArtifact.
+# Publish access: additionally allows publishing new package versions.
+#
+# sts:GetServiceBearerToken is required to exchange the AWS token for a
+# CodeArtifact auth token; the condition scopes it strictly to CodeArtifact
+# to prevent misuse of the bearer-token action for other services.
+
+locals {
+  codeartifact_domain_owner   = coalesce(var.codeartifact_domain_owner, local.aws_account_id)
+  codeartifact_domain_arn     = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:domain/${var.codeartifact_domain_name}"
+  codeartifact_npm_repo_arn   = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:repository/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}"
+  codeartifact_pypi_repo_arn  = "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:repository/${var.codeartifact_domain_name}/${var.codeartifact_pypi_repository_name}"
+  # ARN patterns for both npm and PyPI packages. Two entries per format cover
+  # scoped (@scope/pkg) and unscoped package wildcards.
+  codeartifact_pkg_arns = [
+    # npm packages (scoped and unscoped)
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm/*/*",
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_repository_name}/npm//*",
+    # PyPI packages
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_pypi_repository_name}/pypi/*/*",
+    "arn:${local.aws_partition}:codeartifact:${local.aws_region}:${local.codeartifact_domain_owner}:package/${var.codeartifact_domain_name}/${var.codeartifact_pypi_repository_name}/pypi//*"
+  ]
+}
+
+data "aws_iam_policy_document" "codeartifact_read_access" {
+  count = var.enable_codeartifact_read_access || var.enable_codeartifact_publish_access ? 1 : 0
+
+  statement {
+    sid       = "CodeArtifactGetToken"
+    effect    = "Allow"
+    actions   = ["codeartifact:GetAuthorizationToken"]
+    resources = [local.codeartifact_domain_arn]
+  }
+
+  statement {
+    sid       = "STSGetServiceBearerToken"
+    effect    = "Allow"
+    actions   = ["sts:GetServiceBearerToken"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "sts:AWSServiceName"
+      values   = ["codeartifact.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid    = "CodeArtifactReadPackages"
+    effect = "Allow"
+    actions = [
+      "codeartifact:GetRepositoryEndpoint",
+      "codeartifact:ReadFromRepository",
+      "codeartifact:GetPackageVersionAsset",
+      "codeartifact:GetPackageVersionReadme",
+      "codeartifact:ListPackages",
+      "codeartifact:ListPackageVersions",
+      "codeartifact:ListPackageVersionAssets",
+      "codeartifact:ListPackageVersionDependencies",
+      "codeartifact:DescribePackageVersion",
+      "codeartifact:DescribeRepository"
+    ]
+    resources = concat([local.codeartifact_npm_repo_arn, local.codeartifact_pypi_repo_arn], local.codeartifact_pkg_arns)
+  }
+}
+
+resource "aws_iam_role_policy" "codeartifact_read_access" {
+  count = var.enable_codeartifact_read_access || var.enable_codeartifact_publish_access ? 1 : 0
+
+  name   = "codeartifact-read-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.codeartifact_read_access[0].json
+}
+
+data "aws_iam_policy_document" "codeartifact_publish_access" {
+  count = var.enable_codeartifact_publish_access ? 1 : 0
+
+  statement {
+    sid    = "CodeArtifactPublishPackages"
+    effect = "Allow"
+    actions = [
+      "codeartifact:PublishPackageVersion",
+      "codeartifact:PutPackageMetadata",
+      "codeartifact:PutPackageOriginConfiguration",
+      "codeartifact:UpdatePackageVersionsStatus"
+    ]
+    resources = concat([local.codeartifact_npm_repo_arn, local.codeartifact_pypi_repo_arn], local.codeartifact_pkg_arns)
+  }
+}
+
+resource "aws_iam_role_policy" "codeartifact_publish_access" {
+  count = var.enable_codeartifact_publish_access ? 1 : 0
+
+  name   = "codeartifact-publish-access"
+  role   = aws_iam_role.github_actions.name
+  policy = data.aws_iam_policy_document.codeartifact_publish_access[0].json
 }

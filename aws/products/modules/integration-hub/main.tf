@@ -5,19 +5,6 @@
 # for the Integration Hub application.
 # =============================================================================
 
-terraform {
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
-    }
-    keycloak = {
-      source  = "keycloak/keycloak"
-      version = "~> 5.0"
-    }
-  }
-}
-
 # =============================================================================
 # Data Sources - Broker Client
 # =============================================================================
@@ -33,12 +20,33 @@ data "keycloak_role" "broker_read_token" {
   name      = "read-token"
 }
 
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "hub_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "hub-opa-manager"
+}
+
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
+  count    = var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
 # =============================================================================
 # Local Values
 # =============================================================================
 
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Integration Hub external URL
   integration_hub_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.integration_hub_path}" : ""
@@ -48,10 +56,35 @@ locals {
   integration_hub_executor_role  = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_executor"
   integration_hub_executor_group = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_executor"
 
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  integration_hub_admin_new_group    = "integration_hub-ih_admin"
+  integration_hub_executor_new_group = "integration_hub-ih_executor"
+
   # Module-specific tags
   module_tags = merge(var.tags, {
     Application = "integration_hub"
   })
+
+  # S3 bucket name (created by canvas-ide module)
+  vscode_uploads_bucket = "riai-${var.environment_name}-vscode-uploads"
+}
+
+# =============================================================================
+# Data Sources - EKS OIDC Provider
+# =============================================================================
+
+data "aws_ssm_parameter" "eks_oidc_provider_arn" {
+  name = "${local.ssm_prefix}/eks/oidc_provider_arn"
+}
+
+data "aws_ssm_parameter" "eks_oidc_provider_url" {
+  name = "${local.ssm_prefix}/eks/oidc_provider_url"
+}
+
+locals {
+  eks_oidc_provider_arn = data.aws_ssm_parameter.eks_oidc_provider_arn.value
+  eks_oidc_provider_url = data.aws_ssm_parameter.eks_oidc_provider_url.value
+  oidc_issuer_id        = replace(local.eks_oidc_provider_url, "https://", "")
 }
 
 resource "keycloak_role" "integration_hub_admin" {
@@ -68,12 +101,14 @@ resource "keycloak_group" "integration_hub_admin" {
 resource "keycloak_group_roles" "integration_hub_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.integration_hub_admin.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.integration_hub_admin.id,
     keycloak_role.integration_hub_manager.id,
     keycloak_role.integration_hub_backend_manager.id,
-    data.keycloak_role.broker_read_token.id
-  ]
+    data.keycloak_role.hub_opa_manager.id,
+    data.keycloak_role.broker_read_token.id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_role" "integration_hub_executor" {
@@ -90,12 +125,13 @@ resource "keycloak_group" "integration_hub_executor" {
 resource "keycloak_group_roles" "integration_hub_executor" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.integration_hub_executor.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.integration_hub_executor.id,
     keycloak_role.integration_hub_viewer.id,
     keycloak_role.integration_hub_backend_viewer.id,
-    data.keycloak_role.broker_read_token.id
-  ]
+    data.keycloak_role.broker_read_token.id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "integration_hub_admin" {
@@ -143,6 +179,46 @@ resource "keycloak_custom_identity_provider_mapper" "integration_hub_executor" {
 
   depends_on = [
     keycloak_group.integration_hub_executor
+  ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "integration_hub_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.integration_hub_admin_new_group
+}
+
+resource "keycloak_group_roles" "integration_hub_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.integration_hub_admin_new[0].id
+  role_ids = [
+    keycloak_role.integration_hub_manager.id,
+    keycloak_role.integration_hub_backend_manager.id,
+    data.keycloak_role.broker_read_token.id,
+  ]
+}
+
+resource "keycloak_group" "integration_hub_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.integration_hub_executor_new_group
+}
+
+resource "keycloak_group_roles" "integration_hub_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.integration_hub_executor_new[0].id
+  role_ids = [
+    keycloak_role.integration_hub_viewer.id,
+    keycloak_role.integration_hub_backend_viewer.id,
+    data.keycloak_role.broker_read_token.id,
   ]
 }
 
@@ -313,6 +389,7 @@ resource "keycloak_role" "integration_hub_backend_viewer" {
   description = "Viewer role for Integration Hub Backend application"
 }
 
+
 # =============================================================================
 # Role Mappers - Add Integration Hub Backend roles to Integration Hub Web client scope
 # =============================================================================
@@ -345,11 +422,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "integration_hub_regi
   client_id = keycloak_openid_client.integration_hub.id
   name      = "region"
 
-  claim_name       = "region"
+  claim_name = "region"
 
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -362,11 +439,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "integration_hub_back
   client_id = keycloak_openid_client.integration_hub_backend.id
   name      = "region"
 
-  claim_name       = "region"
-  
+  claim_name = "region"
+
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -430,6 +507,95 @@ resource "aws_ssm_parameter" "integration_hub_external_url" {
   type        = "String"
   value       = local.integration_hub_external_url
   description = "integration_hub external URL"
+
+  tags = local.module_tags
+}
+
+# =============================================================================
+# IRSA: IAM Role for Integration Hub Service Account
+# =============================================================================
+
+resource "aws_iam_role" "integration_hub" {
+  name = "${var.environment_name}-integration-hub-irsa"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = local.eks_oidc_provider_arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "${local.oidc_issuer_id}:sub" = "system:serviceaccount:${var.integration_hub_namespace}:${var.integration_hub_service_account_name}"
+            "${local.oidc_issuer_id}:aud" = "sts.amazonaws.com"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = merge(local.module_tags, {
+    Name = "${var.environment_name}-integration-hub-irsa"
+  })
+}
+
+# =============================================================================
+# IAM Policy: S3 Access for VSCode Uploads
+# =============================================================================
+
+data "aws_iam_policy_document" "vscode_uploads" {
+  statement {
+    sid    = "VSCodeUploadsReadWrite"
+    effect = "Allow"
+    actions = [
+      "s3:PutObject",
+      "s3:GetObject",
+      "s3:DeleteObject"
+    ]
+    resources = [
+      "arn:aws:s3:::${local.vscode_uploads_bucket}/*"
+    ]
+  }
+
+  statement {
+    sid    = "VSCodeUploadsListBucket"
+    effect = "Allow"
+    actions = [
+      "s3:ListBucket"
+    ]
+    resources = [
+      "arn:aws:s3:::${local.vscode_uploads_bucket}"
+    ]
+  }
+}
+
+resource "aws_iam_policy" "vscode_uploads" {
+  name        = "${var.environment_name}-integration-hub-vscode-uploads"
+  description = "Allow Integration Hub pods to read/write to the VSCode uploads bucket"
+  policy      = data.aws_iam_policy_document.vscode_uploads.json
+
+  tags = merge(local.module_tags, {
+    Name = "${var.environment_name}-integration-hub-vscode-uploads"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "vscode_uploads" {
+  role       = aws_iam_role.integration_hub.name
+  policy_arn = aws_iam_policy.vscode_uploads.arn
+}
+
+# =============================================================================
+# SSM Parameter: IRSA Role ARN
+# =============================================================================
+
+resource "aws_ssm_parameter" "irsa_role_arn" {
+  name        = "${local.ssm_prefix}/integration_hub/irsa/role_arn"
+  type        = "String"
+  value       = aws_iam_role.integration_hub.arn
+  description = "IAM role ARN for Integration Hub IRSA"
 
   tags = local.module_tags
 }

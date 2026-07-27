@@ -15,7 +15,7 @@ environment_type = "test"
 kubernetes_version = "1.34"
 eks_instance_types = ["r6i.2xlarge"]
 eks_desired_size   = 2
-eks_max_size       = 4
+eks_max_size       = 6
 eks_min_size       = 2
 eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
@@ -67,8 +67,6 @@ alb_enable_access_logs = false
 # =============================================================================
 
 enable_prisma_defender = true
-enable_dynatrace       = false
-enable_dynakube        = false
 
 # =============================================================================
 # CloudWatch Observability

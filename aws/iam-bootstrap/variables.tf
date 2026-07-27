@@ -29,12 +29,19 @@ variable "account_type" {
     - staging:     Branches 'main' and 'release/*', deploys to uat/demo/performance
     - engineering: Branches 'main', 'release/*', and 'dev', deploys to dev01/test
     - sandbox:     All branches allowed, deploys to devops* environments
+    - adobe:       Adobe-specific account
+    - adgp:        ADGP-specific account
+    - sap:         SAP-specific account, deploys to the 'sap' environment
+    - oracle:      Oracle-specific account, deploys to the 'oracle' environment
+    - pega:        Pega-specific account, deploys to the 'pega' environment
+    - myisp:       MyISP-specific account, deploys to the 'myisp' environment
+    - banking:     Banking-specific account, deploys to the 'banking' environment
   EOT
   type        = string
 
   validation {
-    condition     = contains(["production", "staging", "engineering", "sandbox"], var.account_type)
-    error_message = "Account type must be one of: production, staging, engineering, sandbox."
+    condition     = contains(["production", "staging", "engineering", "sandbox", "adobe", "adgp", "sap", "oracle", "pega", "myisp", "banking"], var.account_type)
+    error_message = "Account type must be one of: production, staging, engineering, sandbox, adobe, adgp, sap, oracle, pega, myisp, banking."
   }
 }
 
@@ -162,7 +169,7 @@ variable "terraform_state_dynamodb_tables" {
 # =============================================================================
 
 variable "enable_eks_access" {
-  description = "Enable permissions for EKS cluster management"
+  description = "Enable permissions for EKS cluster management AND ECS (clusters, services, task definitions, tasks). The two are bundled into a single managed policy to conserve the managed-policy quota; ECS is needed by the canvas codegen-apps pipeline."
   type        = bool
   default     = true
 }
@@ -174,7 +181,7 @@ variable "enable_ssm_access" {
 }
 
 variable "ssm_parameter_prefixes" {
-  description = "List of SSM parameter path prefixes to allow access (e.g., ['/devops01/riai', '/devops03/riai', '/prod01/riai'])"
+  description = "List of SSM parameter path prefixes to allow access (e.g., ['/devops01/riai', '/devops18/riai', '/prod01/riai'])"
   type        = list(string)
   default     = []
 }
@@ -229,6 +236,12 @@ variable "enable_secrets_manager_access" {
 
 variable "enable_kms_access" {
   description = "Enable permissions for KMS key management"
+  type        = bool
+  default     = true
+}
+
+variable "enable_neptune_graph_access" {
+  description = "Enable permissions for Neptune Analytics Graph management"
   type        = bool
   default     = true
 }
@@ -292,6 +305,46 @@ variable "enable_network_access" {
   description = "Enable permissions for network infrastructure (CloudFormation, Transit Gateway, VPC management)"
   type        = bool
   default     = true
+}
+
+# =============================================================================
+# Permission Configuration - CodeArtifact (npm and PyPI Registries)
+# =============================================================================
+
+variable "enable_codeartifact_read_access" {
+  description = "Enable permissions for authenticating and installing npm and Python (PyPI) packages from CodeArtifact. Enable for any account whose build workflows run 'npm install' or 'pip install' with internal packages."
+  type        = bool
+  default     = false
+}
+
+variable "enable_codeartifact_publish_access" {
+  description = "Enable permissions for publishing npm and Python (PyPI) packages to CodeArtifact. Only needed for library/shared-component repos — not for application repos that only consume packages."
+  type        = bool
+  default     = false
+}
+
+variable "codeartifact_domain_name" {
+  description = "CodeArtifact domain name. Used to scope the GetAuthorizationToken permission."
+  type        = string
+  default     = "riai"
+}
+
+variable "codeartifact_repository_name" {
+  description = "CodeArtifact npm repository name. Used to scope package read/publish permissions."
+  type        = string
+  default     = "npm-internal"
+}
+
+variable "codeartifact_pypi_repository_name" {
+  description = "CodeArtifact PyPI repository name. Used to scope Python package read/publish permissions."
+  type        = string
+  default     = "pypi-internal"
+}
+
+variable "codeartifact_domain_owner" {
+  description = "AWS account ID that owns the CodeArtifact domain. Defaults to the current account. Set this when the domain lives in a separate master/artifact account."
+  type        = string
+  default     = null
 }
 
 # =============================================================================

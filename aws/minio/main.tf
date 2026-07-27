@@ -13,8 +13,8 @@
 #
 # Usage:
 #   tofu init
-#   tofu plan -var-file="tfvars/devops03.tfvars"
-#   tofu apply -var-file="tfvars/devops03.tfvars"
+#   tofu plan -var-file="tfvars/devops18.tfvars"
+#   tofu apply -var-file="tfvars/devops18.tfvars"
 # =============================================================================
 
 terraform {
@@ -44,6 +44,10 @@ terraform {
 
 provider "aws" {
   region = var.aws_region
+
+  ignore_tags {
+    keys = ["EnvironmentType"]
+  }
 }
 
 # Configure Kubernetes provider to connect to EKS

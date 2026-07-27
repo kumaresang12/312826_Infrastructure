@@ -52,7 +52,7 @@ if ($Environment) { $envs = @($Environment) }
 
 if (-not $components -or -not $envs) {
     Write-Host "`n  No deployment tags found." -ForegroundColor Yellow
-    Write-Host "  Expected format: <component>-<environment> (e.g., aurora-devops03)`n"
+    Write-Host "  Expected format: <component>-<environment> (e.g., aurora-devops18)`n"
     exit 0
 }
 

@@ -90,7 +90,7 @@ output "domain_name" {
 }
 
 output "keycloak_external_url" {
-  description = "External URL for Keycloak access (e.g., https://devops03.app-coe.com/keycloak)"
+  description = "External URL for Keycloak access (e.g., https://devops18.app-coe.com/keycloak)"
   value       = local.keycloak_external_url
   sensitive = true
 }

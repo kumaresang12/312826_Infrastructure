@@ -5,25 +5,33 @@
 # Currently a placeholder - resources will be added as needed.
 # =============================================================================
 
-terraform {
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
-    }
-    keycloak = {
-      source  = "keycloak/keycloak"
-      version = "~> 5.0"
-    }
-  }
-}
-
 # =============================================================================
 # Local Values
 # =============================================================================
 
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
+  count    = var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "enterprise_memory_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "enterprise-memory-opa-manager"
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Enterprise Memory external URL
   enterprise_memory_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.enterprise_memory_path}" : ""
@@ -32,6 +40,10 @@ locals {
   enterprise_memory_admin_group    = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_admin"
   enterprise_memory_executor_role  = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_executor"
   enterprise_memory_executor_group = "${var.keycloak_name_prefix}-enterprise_memory-${var.keycloak_name_env_code}-em_executor"
+
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  enterprise_memory_admin_new_group    = "enterprise_memory-em_admin"
+  enterprise_memory_executor_new_group = "enterprise_memory-em_executor"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
@@ -53,11 +65,13 @@ resource "keycloak_group" "enterprise_memory_admin" {
 resource "keycloak_group_roles" "enterprise_memory_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.enterprise_memory_admin.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.enterprise_memory_admin.id,
     keycloak_role.enterprise_memory_manager.id,
-    keycloak_role.enterprise_memory_backend_manager.id
-  ]
+    keycloak_role.enterprise_memory_backend_manager.id,
+    data.keycloak_role.enterprise_memory_opa_manager.id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_role" "enterprise_memory_executor" {
@@ -74,11 +88,12 @@ resource "keycloak_group" "enterprise_memory_executor" {
 resource "keycloak_group_roles" "enterprise_memory_executor" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.enterprise_memory_executor.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.enterprise_memory_executor.id,
     keycloak_role.enterprise_memory_viewer.id,
-    keycloak_role.enterprise_memory_backend_viewer.id
-  ]
+    keycloak_role.enterprise_memory_backend_viewer.id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_admin" {
@@ -126,6 +141,44 @@ resource "keycloak_custom_identity_provider_mapper" "enterprise_memory_executor"
 
   depends_on = [
     keycloak_group.enterprise_memory_executor
+  ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "enterprise_memory_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.enterprise_memory_admin_new_group
+}
+
+resource "keycloak_group_roles" "enterprise_memory_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.enterprise_memory_admin_new[0].id
+  role_ids = [
+    keycloak_role.enterprise_memory_manager.id,
+    keycloak_role.enterprise_memory_backend_manager.id,
+  ]
+}
+
+resource "keycloak_group" "enterprise_memory_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.enterprise_memory_executor_new_group
+}
+
+resource "keycloak_group_roles" "enterprise_memory_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.enterprise_memory_executor_new[0].id
+  role_ids = [
+    keycloak_role.enterprise_memory_viewer.id,
+    keycloak_role.enterprise_memory_backend_viewer.id,
   ]
 }
 
@@ -253,10 +306,13 @@ resource "keycloak_openid_client" "enterprise_memory_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
+  # Disable full scope; roles are explicitly mapped via keycloak_generic_role_mapper
+  full_scope_allowed = false
+
   valid_redirect_uris = [
     "http://localhost:3000/auth/callback"
   ]
-  web_origins         = []
+  web_origins = []
 }
 
 # =============================================================================
@@ -295,6 +351,7 @@ resource "keycloak_role" "enterprise_memory_backend_viewer" {
   description = "Viewer role for Enterprise Memory Backend application"
 }
 
+
 # =============================================================================
 # Role Mappers - Add Enterprise Memory Backend roles to Enterprise Memory Web client scope
 # =============================================================================
@@ -320,11 +377,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "enterprise_memory_re
   client_id = keycloak_openid_client.enterprise_memory.id
   name      = "region"
 
-  claim_name       = "region"
+  claim_name = "region"
 
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -337,11 +394,11 @@ resource "keycloak_openid_hardcoded_claim_protocol_mapper" "enterprise_memory_ba
   client_id = keycloak_openid_client.enterprise_memory_backend.id
   name      = "region"
 
-  claim_name       = "region"
-  
+  claim_name = "region"
+
   # TODO This is just a placeholder, we will need a variable(s) for it
-  claim_value      = var.aws_region
-  
+  claim_value = var.aws_region
+
   claim_value_type = "String"
 
   add_to_id_token     = true
@@ -408,6 +465,3 @@ resource "aws_ssm_parameter" "enterprise_memory_external_url" {
 
   tags = local.module_tags
 }
-
-
-

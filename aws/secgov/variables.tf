@@ -8,7 +8,7 @@ variable "aws_region" {
 }
 
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
+  description = "Environment name used for SSM parameter paths (e.g., devops18, prod01)"
   type        = string
 }
 
@@ -23,7 +23,7 @@ variable "environment_type" {
 # =============================================================================
 
 variable "client_id" {
-  description = "Client identifier (e.g., devops03, pesb01)"
+  description = "Client identifier (e.g., devops18, pesb01)"
   type        = string
 }
 
@@ -79,6 +79,12 @@ variable "enable_tenant_setup" {
   default     = false
 }
 
+variable "enable_secgov_realm" {
+  description = "Enable provisioning of the sec-gov-control-plane-backend-core OIDC client, three client roles (tenant-admin, audit-viewer, security-admin), and four realm groups within the existing riai-sec Keycloak realm. Requires the Keycloak pipeline to have been applied first so the external URL is in SSM. Set true for sandbox and development. See RIAI-2794."
+  type        = bool
+  default     = false
+}
+
 # =============================================================================
 # Keycloak Tenant Configuration (used when enable_tenant_setup = true)
 # =============================================================================
@@ -104,6 +110,11 @@ variable "keycloak_admin_password" {
   validation {
     condition     = !var.enable_tenant_setup || trimspace(var.keycloak_admin_password) != ""
     error_message = "keycloak_admin_password must be set to a non-empty value when enable_tenant_setup is true."
+  }
+
+  validation {
+    condition     = !var.enable_secgov_realm || trimspace(var.keycloak_admin_password) != ""
+    error_message = "keycloak_admin_password must be provided when enable_secgov_realm is true."
   }
 }
 
@@ -153,6 +164,22 @@ variable "tenant_canvas_web_core_client_id" {
   description = "Client ID for the Canvas Web Core OIDC client"
   type        = string
   default     = "canvas-web-core"
+}
+
+# =============================================================================
+# SecGov Keycloak Realm Configuration (used when enable_secgov_realm = true)
+# =============================================================================
+
+variable "secgov_realm_name" {
+  description = "Name of the existing Keycloak realm to extend with SecGov resources (riai-sec). The realm must already exist — it is not created by this module."
+  type        = string
+  default     = "riai-sec"
+}
+
+variable "secgov_backend_core_client_id" {
+  description = "Client ID for the SecGov Control Plane Backend Core OIDC client"
+  type        = string
+  default     = "sec-gov-control-plane-backend-core"
 }
 
 # =============================================================================
@@ -212,20 +239,34 @@ variable "kafka_cluster_name" {
 }
 
 variable "kafka_topic_partitions" {
-  description = "Partition count per SecGov topic"
+  description = "Partition count per SecGov, OpenTelemetry, and OPA workspace topic"
   type = object({
-    audit_events          = number
-    decision_audit_events = number
-    otel_logs             = number
-    otel_metrics          = number
-    otel_traces           = number
+    audit_events               = number
+    decision_audit_events      = number
+    otel_logs                  = number
+    otel_metrics               = number
+    otel_traces                = number
+    opa_manage_workspace       = number
+    opa_upsert_workspace       = number
+    opa_upsert_workspace_role   = number
+    opa_upsert_workspace_action = number
+    opa_delete_workspace       = number
+    opa_delete_workspace_role   = number
+    opa_delete_workspace_action = number
   })
   default = {
-    audit_events          = 3
-    decision_audit_events = 3
-    otel_logs             = 6
-    otel_metrics          = 6
-    otel_traces           = 6
+    audit_events               = 3
+    decision_audit_events      = 3
+    otel_logs                  = 6
+    otel_metrics               = 6
+    otel_traces                = 6
+    opa_manage_workspace       = 3
+    opa_upsert_workspace       = 3
+    opa_upsert_workspace_role   = 3
+    opa_upsert_workspace_action = 3
+    opa_delete_workspace       = 3
+    opa_delete_workspace_role   = 3
+    opa_delete_workspace_action = 3
   }
 
   validation {
@@ -234,9 +275,16 @@ variable "kafka_topic_partitions" {
       var.kafka_topic_partitions.decision_audit_events >= 3 &&
       var.kafka_topic_partitions.otel_logs >= 3 &&
       var.kafka_topic_partitions.otel_metrics >= 3 &&
-      var.kafka_topic_partitions.otel_traces >= 3
+      var.kafka_topic_partitions.otel_traces >= 3 &&
+      var.kafka_topic_partitions.opa_manage_workspace >= 3 &&
+      var.kafka_topic_partitions.opa_upsert_workspace >= 3 &&
+      var.kafka_topic_partitions.opa_upsert_workspace_role >= 3 &&
+      var.kafka_topic_partitions.opa_upsert_workspace_action >= 3 &&
+      var.kafka_topic_partitions.opa_delete_workspace >= 3 &&
+      var.kafka_topic_partitions.opa_delete_workspace_role >= 3 &&
+      var.kafka_topic_partitions.opa_delete_workspace_action >= 3
     )
-    error_message = "All SecGov and OpenTelemetry topics must use at least 3 partitions."
+    error_message = "All SecGov, OpenTelemetry, and OPA workspace topics must use at least 3 partitions."
   }
 }
 
@@ -509,8 +557,8 @@ variable "adot_resources" {
   }
 }
 
-variable "audit_consumer_resources" {
-  description = "CPU/memory requests and limits for the audit consumer pod"
+variable "consumer_resources" {
+  description = "CPU/memory requests and limits for consumer pods"
   type = object({
     requests_cpu    = string
     requests_memory = string
@@ -525,14 +573,14 @@ variable "audit_consumer_resources" {
   }
 }
 
-variable "audit_consumer_replicas" {
-  description = "Number of audit consumer pod replicas to deploy"
+variable "consumer_replicas" {
+  description = "Number of consumer pod replicas to deploy"
   type        = number
   default     = 1
 }
 
-variable "audit_consumer_log_level" {
-  description = "Log level for audit consumer applications (DEBUG, INFO, WARN, ERROR)"
+variable "consumer_log_level" {
+  description = "Log level for consumer applications (DEBUG, INFO, WARN, ERROR)"
   type        = string
   default     = "INFO"
 }
@@ -563,6 +611,120 @@ variable "control_plane_api_resources" {
   }
 }
 
+# =============================================================================
+# SecGov PostgreSQL Connection Configuration
+# Connection details for the Aurora PostgreSQL cluster used by the
+# control-plane-api and maintenance-jobs services (waivers, evidence_packs tables).
+# POSTGRES_HOST is derived from local.aurora_endpoint when enable_audit = true.
+# Sensitive values (password, dsn) are written as SecureString and only
+# created when non-empty; set ssm-fail-on-missing: false in the pipeline to
+# handle environments where they are not yet provisioned.
+# =============================================================================
+
+# POSTGRES_HOST, POSTGRES_PORT, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD
+# are sourced from the existing audit module SSM params (/{env}/riai/audit/database_*).
+# No Terraform variables are needed here — the pipeline reads them directly.
+
+variable "secgov_postgres_pool_min" {
+  description = "Minimum connection pool size for secgov services (POSTGRES_POOL_MIN)"
+  type        = string
+  default     = "1"
+}
+
+variable "secgov_postgres_pool_max" {
+  description = "Maximum connection pool size for secgov services (POSTGRES_POOL_MAX)"
+  type        = string
+  default     = "10"
+}
+
+variable "secgov_postgres_table_waivers" {
+  description = "PostgreSQL table name for waivers (POSTGRES_TABLE_WAIVERS)"
+  type        = string
+  default     = "waivers"
+}
+
+variable "secgov_postgres_table_evidence_packs" {
+  description = "PostgreSQL table name for evidence packs (POSTGRES_TABLE_EVIDENCE_PACKS)"
+  type        = string
+  default     = "evidence_packs"
+}
+
+# =============================================================================
+# Kafka SSL Certificate Configuration (SecGov-specific)
+# Certificate and key material for mutual TLS Kafka connections.
+# Written as SecureString and only created when non-empty.
+# ssl_ca_location is sourced from /{env}/riai/kafka/ssl_ca_location (Kafka pipeline).
+# =============================================================================
+
+variable "kafka_ssl_certificate_location" {
+  description = "Path or PEM content for the client TLS certificate (KAFKA_SSL_CERTIFICATE_LOCATION). Empty in PLAINTEXT/SASL_PLAINTEXT environments."
+  type        = string
+  default     = ""
+}
+
+variable "kafka_ssl_key_location" {
+  description = "Path or PEM content for the client TLS key (KAFKA_SSL_KEY_LOCATION). Empty in PLAINTEXT/SASL_PLAINTEXT environments."
+  type        = string
+  default     = ""
+}
+
+variable "kafka_ssl_key_password" {
+  description = "Password for the client TLS key (KAFKA_SSL_KEY_PASSWORD). Written as SecureString; only created when non-empty."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+# =============================================================================
+# Maintenance Jobs Configuration
+# Controls the waiver expiry CronJob that runs inside the
+# security-maintenance-jobs Kubernetes Deployment (internal Python scheduler).
+# =============================================================================
+
+variable "waiver_expiry_cron_schedule" {
+  description = "Cron expression for the waiver expiry job internal scheduler (WAIVER_EXPIRY_CRON_SCHEDULE). Default: every 6 hours."
+  type        = string
+  default     = "0 */6 * * *"
+}
+
+variable "enable_waiver_expiry_scheduler" {
+  description = "Toggle the waiver expiry scheduler on/off (ENABLE_WAIVER_EXPIRY_SCHEDULER)"
+  type        = string
+  default     = "true"
+
+  validation {
+    condition     = contains(["true", "false"], var.enable_waiver_expiry_scheduler)
+    error_message = "enable_waiver_expiry_scheduler must be \"true\" or \"false\"."
+  }
+}
+
+variable "maintenance_jobs_replicas" {
+  description = "Number of maintenance-jobs pod replicas. Must be 1 — multiple instances would cause duplicate waiver expiry processing (MAINTENANCE_JOBS_REPLICAS)."
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.maintenance_jobs_replicas == 1
+    error_message = "maintenance_jobs_replicas must be 1 to avoid duplicate waiver expiry processing."
+  }
+}
+
+variable "maintenance_jobs_resources" {
+  description = "CPU/memory requests and limits for the security-maintenance-jobs pod"
+  type = object({
+    requests_cpu    = string
+    requests_memory = string
+    limits_cpu      = string
+    limits_memory   = string
+  })
+  default = {
+    requests_cpu    = "100m"
+    requests_memory = "128Mi"
+    limits_cpu      = "250m"
+    limits_memory   = "256Mi"
+  }
+}
+
 variable "kafka_exporter_port" {
   description = "Port on which the kafka-exporter Prometheus metrics endpoint is exposed"
   type        = number
@@ -572,14 +734,14 @@ variable "kafka_exporter_port" {
 }
 
 variable "otel_consumer_log_group_prefix" {
-  description = "CloudWatch Logs group prefix for audit consumer logs. Defaults to /riai/{environment_name}/audit-consumers when not set, ensuring each environment gets isolated log groups."
+  description = "CloudWatch Logs group prefix for consumer logs. Defaults to /riai/{environment_name}/consumers when not set, ensuring each environment gets isolated log groups."
   type        = string
   default     = null
   nullable    = true
 }
 
 variable "otel_log_retention_days" {
-  description = "CloudWatch log retention period in days for audit consumer log groups"
+  description = "CloudWatch log retention period in days for consumer log groups"
   type        = number
   default     = 30
 
@@ -590,7 +752,7 @@ variable "otel_log_retention_days" {
 }
 
 variable "otel_cloudwatch_metric_namespace" {
-  description = "CloudWatch metric namespace for audit consumer custom metrics. Defaults to RIAI/{environment_name}/AuditConsumers when not set, ensuring each environment's metrics are isolated."
+  description = "CloudWatch metric namespace for consumer custom metrics. Defaults to RIAI/{environment_name}/Consumers when not set, ensuring each environment's metrics are isolated."
   type        = string
   default     = null
   nullable    = true
@@ -683,6 +845,12 @@ variable "enable_security_headers" {
   default     = "true"
 }
 
+variable "decision_api_url" {
+  description = "Internal URL for the decision API service (DECISION_API_URL)"
+  type        = string
+  default     = "http://security-api.security-api.svc.cluster.local:8003"
+}
+
 # ── Kafka ─────────────────────────────────────────────────────────────────────
 
 variable "kafka_serialization" {
@@ -765,6 +933,56 @@ variable "kafka_producer_flush_timeout_seconds" {
   description = "Seconds to wait when flushing the producer buffer on shutdown (KAFKA_PRODUCER_FLUSH_TIMEOUT_SECONDS)"
   type        = string
   default     = "10.0"
+}
+
+# ── Kafka Consumer ──────────────────────────────────────────────────────────────────
+
+variable "kafka_consumer_topic" {
+  description = "Kafka topic the control-plane-api consumer subscribes to (KAFKA_CONSUMER_TOPIC)"
+  type        = string
+  default     = "secgov.audit.events"
+}
+
+variable "kafka_consumer_group_id" {
+  description = "Kafka consumer group ID for the control-plane-api (KAFKA_CONSUMER_GROUP_ID)"
+  type        = string
+  default     = "audit-events-consumer-group"
+}
+
+variable "kafka_consumer_auto_offset_reset" {
+  description = "Auto offset reset strategy for the Kafka consumer (KAFKA_CONSUMER_AUTO_OFFSET_RESET)"
+  type        = string
+  default     = "earliest"
+}
+
+variable "kafka_consumer_enable_auto_commit" {
+  description = "Enable automatic offset commit for the Kafka consumer (KAFKA_CONSUMER_ENABLE_AUTO_COMMIT)"
+  type        = string
+  default     = "false"
+}
+
+variable "kafka_consumer_max_poll_interval_ms" {
+  description = "Maximum delay in ms between consumer poll calls (KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS)"
+  type        = string
+  default     = "300000"
+}
+
+variable "kafka_consumer_session_timeout_ms" {
+  description = "Kafka consumer session timeout in ms (KAFKA_CONSUMER_SESSION_TIMEOUT_MS)"
+  type        = string
+  default     = "45000"
+}
+
+variable "kafka_consumer_heartbeat_interval_ms" {
+  description = "Interval in ms between consumer heartbeats (KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS)"
+  type        = string
+  default     = "3000"
+}
+
+variable "kafka_consumer_poll_timeout_seconds" {
+  description = "Timeout in seconds for each consumer poll call (KAFKA_CONSUMER_POLL_TIMEOUT_SECONDS)"
+  type        = string
+  default     = "1.0"
 }
 
 # ── Kafka Decision Audit ──────────────────────────────────────────────────────

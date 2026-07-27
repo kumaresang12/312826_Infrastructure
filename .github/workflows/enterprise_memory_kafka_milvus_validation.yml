@@ -1,5 +1,5 @@
 name: Enterprise Memory / Kafka / Milvus Validation
-run-name: "EM/Kafka/Milvus Validation —> [${{ inputs.environment }}] ${{ inputs.validation_mode == 'simulated-kafka-milvus-smoke-test' && '(SIMULATED)' || '(READ-ONLY)' }}"
+run-name: "EM/Kafka/Milvus Validation —> [${{ inputs.environment }}] ${{ inputs.validation_mode == 'simulated-kafka-milvus-smoke-test' && '(SIMULATED)' || inputs.run_write_flow && '(WRITE)' || '(READ-ONLY)' }}"
 
 on:
   workflow_dispatch:
@@ -17,6 +17,58 @@ on:
         options:
           - em-read-only-validation
           - simulated-kafka-milvus-smoke-test
+
+      # --- Namespace overrides ---
+      enterprise_memory_namespace:
+        description: 'EM namespace'
+        required: false
+        type: string
+        default: 'enterprise-memory'
+      milvus_namespace:
+        description: 'Milvus namespace'
+        required: false
+        type: string
+        default: 'milvus'
+      kafka_namespace:
+        description: 'Kafka namespace'
+        required: false
+        type: string
+        default: 'kafka'
+
+      # --- Kafka overrides ---
+      kafka_topic:
+        description: 'Kafka ingestion topic'
+        required: false
+        type: string
+        default: 'document.ingestion.events'
+      kafka_dlq_topic:
+        description: 'Kafka DLQ topic'
+        required: false
+        type: string
+        default: 'document.ingestion.dlq'
+      kafka_consumer_group:
+        description: 'Kafka consumer group'
+        required: false
+        type: string
+        default: 'enterprise-memory-ingestion-group'
+
+      # --- Optional read-only checks ---
+      skip_aws:
+        description: 'Skip AWS checks (S3, EBS, Backup)'
+        required: false
+        type: boolean
+        default: false
+      skip_pulsar:
+        description: 'Skip Milvus Pulsar checks'
+        required: false
+        type: boolean
+        default: false
+      log_tail_lines:
+        description: 'Number of log tail lines to collect'
+        required: false
+        type: number
+        default: 200
+
       fail_on_critical:
         description: 'Fail workflow if validation returns CRITICAL'
         required: false
@@ -50,6 +102,33 @@ on:
         type: boolean
         default: false
 
+      # --- Enterprise Memory write/E2E flow (disabled by default) ---
+      run_write_flow:
+        description: 'Enable write/E2E flow (sandbox allowlist and confirmation required)'
+        required: false
+        type: boolean
+        default: false
+      write_confirm:
+        description: 'Confirmation phrase for write flow'
+        required: false
+        type: string
+        default: ''
+      test_tenant:
+        description: 'Tenant ID for write flow'
+        required: false
+        type: string
+        default: ''
+      test_context:
+        description: 'Classification context for write flow'
+        required: false
+        type: string
+        default: ''
+      test_language:
+        description: 'Language for write flow'
+        required: false
+        type: string
+        default: 'en'
+
 permissions:
   id-token: write
   contents: read
@@ -77,6 +156,16 @@ jobs:
             /${{ inputs.environment }}/riai/eks/cluster_name
             /${{ inputs.environment }}/riai/eks/cluster_endpoint
             /${{ inputs.environment }}/riai/vpc/id
+
+      - name: Validate mode combination
+        env:
+          VALIDATION_MODE: ${{ inputs.validation_mode }}
+          RUN_WRITE_FLOW: ${{ inputs.run_write_flow }}
+        run: |
+          if [ "${VALIDATION_MODE}" == "simulated-kafka-milvus-smoke-test" ] && [ "${RUN_WRITE_FLOW}" == "true" ]; then
+            echo "::error::run_write_flow cannot be combined with simulated-kafka-milvus-smoke-test."
+            exit 1
+          fi
 
   # ============================================
   # JOB: EM / Kafka / Milvus Validation
@@ -173,6 +262,20 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENTERPRISE_MEMORY_NAMESPACE: ${{ inputs.enterprise_memory_namespace }}
+          MILVUS_NAMESPACE: ${{ inputs.milvus_namespace }}
+          KAFKA_NAMESPACE: ${{ inputs.kafka_namespace }}
+          KAFKA_TOPIC: ${{ inputs.kafka_topic }}
+          KAFKA_DLQ_TOPIC: ${{ inputs.kafka_dlq_topic }}
+          KAFKA_CONSUMER_GROUP: ${{ inputs.kafka_consumer_group }}
+          LOG_TAIL_LINES: ${{ inputs.log_tail_lines }}
+          SKIP_AWS: ${{ inputs.skip_aws }}
+          SKIP_PULSAR: ${{ inputs.skip_pulsar }}
+          RUN_WRITE_FLOW: ${{ inputs.run_write_flow }}
+          WRITE_CONFIRM: ${{ inputs.write_confirm }}
+          TEST_TENANT: ${{ inputs.test_tenant }}
+          TEST_CONTEXT: ${{ inputs.test_context }}
+          TEST_LANGUAGE: ${{ inputs.test_language }}
         run: |
           START_TIME=$(date +%s)
 
@@ -181,13 +284,39 @@ jobs:
           CMD+=(--env "${ENVIRONMENT}")
           CMD+=(--region "${AWS_REGION}")
           CMD+=(--cluster-name "${{ steps.eks-access.outputs.eks-cluster-name }}")
-          CMD+=(--enterprise-memory-namespace "enterprise-memory")
-          CMD+=(--milvus-namespace "milvus")
-          CMD+=(--kafka-namespace "kafka")
-          CMD+=(--kafka-topic "document.ingestion.events")
-          CMD+=(--kafka-dlq-topic "document.ingestion.dlq")
-          CMD+=(--kafka-consumer-group "enterprise-memory-ingestion-group")
-          CMD+=(--tail "200")
+          CMD+=(--enterprise-memory-namespace "${ENTERPRISE_MEMORY_NAMESPACE}")
+          CMD+=(--milvus-namespace "${MILVUS_NAMESPACE}")
+          CMD+=(--kafka-namespace "${KAFKA_NAMESPACE}")
+          CMD+=(--kafka-topic "${KAFKA_TOPIC}")
+          CMD+=(--kafka-dlq-topic "${KAFKA_DLQ_TOPIC}")
+          CMD+=(--kafka-consumer-group "${KAFKA_CONSUMER_GROUP}")
+          CMD+=(--tail "${LOG_TAIL_LINES}")
+
+          if [ "${SKIP_AWS}" == "true" ]; then
+            CMD+=(--skip-aws)
+          fi
+          if [ "${SKIP_PULSAR}" == "true" ]; then
+            CMD+=(--skip-pulsar)
+          fi
+
+          if [ "${RUN_WRITE_FLOW}" == "true" ]; then
+            CMD+=(--run-write-flow)
+            CMD+=(--allowed-write-envs "devops18,sandbox")
+
+            if [ -n "${WRITE_CONFIRM}" ]; then
+              CMD+=(--confirm "${WRITE_CONFIRM}")
+            fi
+
+            if [ -n "${TEST_TENANT}" ]; then
+              CMD+=(--test-tenant "${TEST_TENANT}")
+            fi
+
+            if [ -n "${TEST_CONTEXT}" ]; then
+              CMD+=(--test-context "${TEST_CONTEXT}")
+            fi
+
+            CMD+=(--test-language "${TEST_LANGUAGE}")
+          fi
 
           echo "Running: ${CMD[*]}"
           set +e
@@ -221,6 +350,8 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           AWS_REGION: ${{ vars.AWS_REGION }}
+          KAFKA_NAMESPACE: ${{ inputs.kafka_namespace }}
+          MILVUS_NAMESPACE: ${{ inputs.milvus_namespace }}
         run: |
           START_TIME=$(date +%s)
 
@@ -237,8 +368,8 @@ jobs:
           CMD+=(--env "${ENVIRONMENT}")
           CMD+=(--region "${AWS_REGION}")
           CMD+=(--cluster-name "${{ steps.eks-access.outputs.eks-cluster-name }}")
-          CMD+=(--kafka-namespace "kafka")
-          CMD+=(--milvus-namespace "milvus")
+          CMD+=(--kafka-namespace "${KAFKA_NAMESPACE}")
+          CMD+=(--milvus-namespace "${MILVUS_NAMESPACE}")
           CMD+=(--test-size "${{ inputs.test_size }}")
           if [ "${{ inputs.allow_stress }}" == "true" ]; then
             CMD+=(--allow-stress)
@@ -282,6 +413,7 @@ jobs:
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           VALIDATION_MODE: ${{ inputs.validation_mode }}
+          RUN_WRITE_FLOW: ${{ inputs.run_write_flow }}
         run: |
           if [ "${VALIDATION_MODE}" == "simulated-kafka-milvus-smoke-test" ]; then
             echo "## Simulated Kafka + Milvus Smoke Test" >> $GITHUB_STEP_SUMMARY
@@ -300,7 +432,11 @@ jobs:
             EXIT_CODE="${{ steps.run-validation.outputs.exit_code }}"
             DURATION="${{ steps.run-validation.outputs.duration }}"
             STATUS="${{ steps.run-validation.outputs.validation_status }}"
-            MODE="READ-ONLY"
+            if [ "${RUN_WRITE_FLOW}" == "true" ]; then
+              MODE="WRITE"
+            else
+              MODE="READ-ONLY"
+            fi
           fi
 
           if [ -z "${STATUS}" ] || [ -z "${EXIT_CODE}" ] || [ -z "${DURATION}" ]; then

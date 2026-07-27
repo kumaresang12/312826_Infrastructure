@@ -2,6 +2,11 @@
 # Outputs for Canvas Submodule
 # =============================================================================
 
+output "canvas_db_namespace" {
+  description = "Kubernetes namespace where Canvas DB resources are deployed"
+  value       = kubernetes_namespace.canvas_db.metadata[0].name
+}
+
 output "canvas_url" {
   description = "Canvas application URL"
   value       = local.canvas_external_url
@@ -15,6 +20,11 @@ output "keycloak_client_id" {
 output "keycloak_client_uuid" {
   description = "Keycloak client internal UUID"
   value       = keycloak_openid_client.canvas.id
+}
+
+output "keycloak_backend_client_uuid" {
+  description = "Keycloak client internal UUID for Canvas Backend client"
+  value       = keycloak_openid_client.canvas_backend.id
 }
 
 output "keycloak_backend_service_account_user_id" {
@@ -75,4 +85,122 @@ output "builder_agent_artifacts_bucket" {
 output "ssm_builder_agent_artifacts_bucket_path" {
   description = "SSM parameter path for the Canvas builder agent artefacts bucket name"
   value       = aws_ssm_parameter.canvas_builder_agent_artifacts_bucket.name
+}
+
+# -----------------------------------------------------------------------------
+# Canvas Database SSM Parameter Paths
+# -----------------------------------------------------------------------------
+
+output "ssm_canvas_db_user_paths" {
+  description = "SSM parameter paths for canvas database usernames"
+  value       = { for k, v in aws_ssm_parameter.canvas_db_user : k => v.name }
+}
+
+output "ssm_canvas_db_password_paths" {
+  description = "SSM parameter paths for canvas database passwords"
+  value       = { for k, v in aws_ssm_parameter.canvas_db_password : k => v.name }
+  sensitive   = true
+}
+
+output "ssm_canvas_db_name_paths" {
+  description = "SSM parameter paths for canvas database names"
+  value       = { for k, v in aws_ssm_parameter.canvas_db_name : k => v.name }
+}
+
+# -----------------------------------------------------------------------------
+# Codegen-Apps Outputs (null when enable_codegen_apps = false)
+# -----------------------------------------------------------------------------
+
+output "codegen_apps_cluster_name" {
+  description = "Name of the codegen-apps ECS cluster"
+  value       = try(aws_ecs_cluster.codegen_apps[0].name, null)
+}
+
+output "codegen_apps_cluster_arn" {
+  description = "ARN of the codegen-apps ECS cluster"
+  value       = try(aws_ecs_cluster.codegen_apps[0].arn, null)
+}
+
+output "codegen_apps_alb_dns_name" {
+  description = "DNS name of the codegen-apps ALB"
+  value       = try(aws_lb.codegen_apps[0].dns_name, null)
+}
+
+output "codegen_apps_alb_https_listener_arn" {
+  description = "ARN of the HTTPS listener on the codegen-apps ALB"
+  value       = try(aws_lb_listener.codegen_apps_https[0].arn, null)
+}
+
+output "codegen_apps_task_role_arn" {
+  description = "ARN of the shared codegen-apps task role"
+  value       = try(aws_iam_role.codegen_apps_task[0].arn, null)
+}
+
+output "codegen_apps_task_execution_role_arn" {
+  description = "ARN of the codegen-apps ECS task-execution role"
+  value       = try(aws_iam_role.codegen_apps_task_execution[0].arn, null)
+}
+
+output "codegen_apps_log_group_name" {
+  description = "Shared CloudWatch log group name for codegen-app tasks"
+  value       = try(aws_cloudwatch_log_group.codegen_apps[0].name, null)
+}
+
+output "codegen_apps_base_domain" {
+  description = "Resolved base domain used to compose codegen-app host names"
+  value       = try(local.codegen_apps_base_domain, null)
+}
+
+# =============================================================================
+# Canvas Module Aurora Database Outputs
+# =============================================================================
+
+output "canvas_database_names" {
+  description = "Canvas database names by logical key"
+  value       = { for k, v in local.canvas_databases_resolved : k => v.database_name }
+  sensitive   = true
+}
+
+output "canvas_database_host" {
+  description = "Canvas database host (Aurora endpoint)"
+  value       = var.aurora_endpoint
+  sensitive   = true
+}
+
+output "canvas_database_port" {
+  description = "Canvas database port"
+  value       = var.postgresql_port
+  sensitive   = true
+}
+
+output "canvas_database_users" {
+  description = "Canvas database usernames by logical key"
+  value       = { for k, v in local.canvas_databases_resolved : k => v.db_user }
+  sensitive   = true
+}
+
+output "canvas_database_passwords" {
+  description = "Canvas database passwords by logical key"
+  value       = { for k, v in local.canvas_databases_resolved : k => v.db_password }
+  sensitive   = true
+}
+
+output "canvas_web_manager_role_id" {
+  description = "Keycloak role ID for canvas-web-core manager"
+  value       = keycloak_role.canvas_manager.id
+}
+
+output "canvas_web_viewer_role_id" {
+  description = "Keycloak role ID for canvas-web-core viewer"
+  value       = keycloak_role.canvas_viewer.id
+}
+
+output "canvas_backend_manager_role_id" {
+  description = "Keycloak role ID for canvas-backend-core manager"
+  value       = keycloak_role.canvas_backend_manager.id
+}
+
+output "canvas_backend_viewer_role_id" {
+  description = "Keycloak role ID for canvas-backend-core viewer"
+  value       = keycloak_role.canvas_backend_viewer.id
 }

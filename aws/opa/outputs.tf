@@ -43,7 +43,12 @@ output "domain_name" {
 }
 
 output "opa_external_url" {
-  description = "External URL for OPA access (e.g., https://devops03.app-coe.com/opa)"
+  description = "External URL for OPA access (e.g., https://devops18.app-coe.com/opa)"
   value       = local.opa_external_url
   sensitive   = true
+}
+
+output "opa_bearer_token_ssm_path" {
+  description = "SSM Parameter Store path for the OPA bearer token (SecureString)"
+  value       = aws_ssm_parameter.opa_bearer_token.name
 }

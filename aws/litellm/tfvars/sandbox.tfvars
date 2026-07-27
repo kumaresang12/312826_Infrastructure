@@ -26,21 +26,26 @@ litellm_resources = {
   }
 }
 
-# Database - Embedded PostgreSQL (Helm chart's built-in)
+# Database - External Aurora PostgreSQL
 # Required for teams/keys persistence
-litellm_database_mode = "embedded"
+# Credentials and URLs are read from SSM parameters created by the Aurora pipeline:
+#   /{environment_name}/riai/aurora/cluster_endpoint
+#   /{environment_name}/riai/aurora/port
+#   /{environment_name}/riai/aurora/master_username
+#   /{environment_name}/riai/aurora/master_password
+litellm_database_mode = "external"
 
-# Embedded PostgreSQL Resources - Right-sized per devops-rightsizing-recommendations.md
-litellm_pg_resources = {
-  requests = {
-    memory = "256Mi"
-    cpu    = "50m"
-  }
-  limits = {
-    memory = "384Mi"
-    cpu    = "50m"
-  }
-}
+# Embedded PostgreSQL Resources - Not needed for external mode
+# litellm_pg_resources = {
+#   requests = {
+#     memory = "256Mi"
+#     cpu    = "50m"
+#   }
+#   limits = {
+#     memory = "384Mi"
+#     cpu    = "50m"
+#   }
+# }
 
 # Redis - Optional (can be enabled for testing)
 litellm_use_redis = false
@@ -58,16 +63,100 @@ litellm_pdb_enabled = false
 litellm_model_secrets = {
   AZURE_OPENAI_API_KEY = { secret_name = "riai/sandbox/azure-openai", secret_key = "api_key" }
   AZURE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/azure-openai", secret_key = "endpoint" }
+  AZURE_FOUNDRY_OPENAI_API_KEY = { secret_name = "riai/sandbox/azure-foundry-openai-eastus2", secret_key = "api_key" }
+  AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry-openai-eastus2", secret_key = "endpoint" }
   AZURE_CLAUDEOPUS46_API_KEY = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "api_key" }
   AZURE_CLAUDEOPUS46_ENDPOINT = { secret_name = "riai/sandbox/azure-claudeopus46-v1", secret_key = "endpoint" }
   AZURE_FOUNDRY_API_KEY = { secret_name = "riai/sandbox/azure-foundry", secret_key = "api_key" }
   AZURE_FOUNDRY_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry", secret_key = "endpoint" }
+  AZURE_FOUNDRY_ANTHROPIC_API_KEY = { secret_name = "riai/sandbox/azure-foundry/anthropic", secret_key = "api_key" }
+  AZURE_FOUNDRY_ANTHROPIC_ENDPOINT = { secret_name = "riai/sandbox/azure-foundry/anthropic", secret_key = "endpoint" }
+  BEDROCK_MANTLE_OPENAI_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "api_key" }
+  BEDROCK_MANTLE_OPENAI_ENDPOINT = { secret_name = "riai/sandbox/bedrock-mantle-openai", secret_key = "endpoint" }
+  BEDROCK_MANTLE_API_KEY = { secret_name = "riai/sandbox/bedrock-mantle", secret_key = "api_key" }
+  BEDROCK_MANTLE_ENDPOINT = { secret_name = "riai/sandbox/bedrock-mantle", secret_key = "endpoint" }
+  VERTEX_AI_TYPE = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "type" }
+  VERTEX_AI_PROJECT_ID = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "project_id" }
+  VERTEX_AI_PRIVATE_KEY_ID = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "private_key_id" }
+  VERTEX_AI_PRIVATE_KEY = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "private_key" }
+  VERTEX_AI_CLIENT_EMAIL = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "client_email" }
+  VERTEX_AI_CLIENT_ID = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "client_id" }
+  VERTEX_AI_AUTH_URI = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "auth_uri" }
+  VERTEX_AI_TOKEN_URI = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "token_uri" }
+  VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "auth_provider_x509_cert_url" }
+  VERTEX_AI_CLIENT_X509_CERT_URL = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "client_x509_cert_url" }
+  VERTEX_AI_UNIVERSE_DOMAIN = { secret_name = "riai/sandbox/gcp-vertex", secret_key = "universe_domain" }
 }
 
 # =============================================================================
 # Model Configuration - Minimal set for sandbox
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "azure-whisper"
+    litellm_params = {
+      model       = "azure/azure-whisper"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+      api_version = "2024-02-15-preview"
+    model_info = {
+      mode = "audio_transcription"
+    }
+    }
+  }, 
+  {
+    model_name = "gpt-5.2"
+    litellm_params = {
+      model       = "azure/gpt5_series/gpt-5.2"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-12-01-preview"
+    }
+  },
+  {
+    model_name = "azure-openai-text-embedding-ada-002"
+    litellm_params = {
+      model       = "azure/text-embedding-ada-002"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
+  {
+    model_name = "gpt-image-2"
+    litellm_params = {
+      model       = "azure/gpt-image-2"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
+  {
+    model_name = "azure-blackforest-flux-2-pro"
+    litellm_params = {
+      model       = "azure_ai/flux.2-pro"
+      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
+  {
+    model_name = "azure-openai-text-embedding-3-large"
+    litellm_params = {
+      model       = "azure/text-embedding-3-large"
+      api_key     = "os.environ/AZURE_FOUNDRY_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
+  {
+    model_name = "azure-claude-opus-4-7"
+    litellm_params = {
+      model       = "azure_ai/claude-opus-4-7"
+      api_key     = "os.environ/AZURE_FOUNDRY_ANTHROPIC_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ANTHROPIC_ENDPOINT"
+    }
+  },
   {
     model_name = "azure-claude-opus-4-6"
     litellm_params = {
@@ -80,16 +169,16 @@ litellm_model_list = [
     model_name = "azure-claude-sonnet-4-5"
     litellm_params = {
       model       = "azure_ai/claude-sonnet-4-5"
-      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
-      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
+      api_key     = "os.environ/AZURE_FOUNDRY_ANTHROPIC_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ANTHROPIC_ENDPOINT"
     }
   },
   {
     model_name = "azure-claude-sonnet-4-6"
     litellm_params = {
       model       = "azure_ai/claude-sonnet-4-6"
-      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY"
-      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT"
+      api_key     = "os.environ/AZURE_FOUNDRY_ANTHROPIC_API_KEY"
+      api_base    = "os.environ/AZURE_FOUNDRY_ANTHROPIC_ENDPOINT"
     }
   },
   {
@@ -129,6 +218,15 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "gpt-5.5"
+    litellm_params = {
+      model       = "azure/gpt5_series/gpt-5.5"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-12-01-preview"
+    }
+  },
+  {
     model_name = "bedrock-claude-haiku-4-5"
     litellm_params = {
       model           = "bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0"
@@ -143,9 +241,23 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-claude-opus-4-5"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-opus-4-5-20251101-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "bedrock-claude-sonnet-4-6"
     litellm_params = {
       model           = "bedrock/global.anthropic.claude-sonnet-4-6"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-opus-4-7"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-opus-4-7"
       aws_region_name = "us-east-1"
     }
   },
@@ -164,6 +276,20 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-claude-opus-4-5-us"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-opus-4-5-20251101-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-opus-4-7-us"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-opus-4-7"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "qwen.qwen3-next-80b-a3b"
     litellm_params = {
       model           = "bedrock/qwen.qwen3-next-80b-a3b"
@@ -174,7 +300,7 @@ litellm_model_list = [
     model_name = "bedrock-qwen.qwen3-235b-a22b-2507"
     litellm_params = {
       model           = "bedrock/qwen.qwen3-235b-a22b-2507-v1:0"
-      aws_region_name = "us-east-1"
+      aws_region_name = "us-east-2"
     }
   },
   {
@@ -185,24 +311,112 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-amazon-titan-embed-text-v2"
+    litellm_params = {
+      model           = "bedrock/amazon.titan-embed-text-v2:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-writer-palmyra-x5-us"
+    litellm_params = {
+      model           = "bedrock/us.writer.palmyra-x5-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "bedrock-mantle-openai.gpt-oss-120b"
     litellm_params = {
       model           = "bedrock_mantle/openai.gpt-oss-120b"
-      aws_region_name = "us-east-1"
+      api_base          = "os.environ/BEDROCK_MANTLE_ENDPOINT"
+      aws_region_name = "us-east-2"
     }
   },
   {
     model_name = "bedrock-mantle-qwen.qwen3-next-80b-a3b-instruct"
     litellm_params = {
       model           = "bedrock_mantle/qwen.qwen3-next-80b-a3b-instruct"
-      aws_region_name = "us-east-1"
+      api_base          = "os.environ/BEDROCK_MANTLE_ENDPOINT"
+      aws_region_name = "us-east-2"
     }
   },
   {
-    model_name = "bedrock-mantle-qwen.qwen3-235b-a22b-2507"
+    model_name = "bedrock-mantle-openai.gpt-5.4"
     litellm_params = {
-      model           = "bedrock_mantle/qwen.qwen3-235b-a22b-2507"
-      aws_region_name = "us-east-1"
+      model           = "bedrock_mantle/openai.gpt-5.4"
+      api_base          = "os.environ/BEDROCK_MANTLE_OPENAI_ENDPOINT"
+      aws_region_name = "us-east-2"
+    }
+  },
+  {
+    model_name = "bedrock-mantle-openai.gpt-5.5"
+    litellm_params = {
+      model           = "bedrock_mantle/openai.gpt-5.5"
+      api_base          = "os.environ/BEDROCK_MANTLE_OPENAI_ENDPOINT"
+      aws_region_name = "us-east-2"
+    }
+  },
+  {
+    model_name = "vertex-gemini-3.1-flash-lite"
+    litellm_params = {
+      model       = "vertex_ai/gemini-3.1-flash-lite"
+      vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
+      vertex_location    = "global"
+      vertex_credentials = {
+          "type"= "os.environ/VERTEX_AI_TYPE",
+          "project_id"= "os.environ/VERTEX_AI_PROJECT_ID",
+          "private_key_id"= "os.environ/VERTEX_AI_PRIVATE_KEY_ID",
+          "private_key"= "os.environ/VERTEX_AI_PRIVATE_KEY",
+          "client_email"= "os.environ/VERTEX_AI_CLIENT_EMAIL",
+          "client_id"= "os.environ/VERTEX_AI_CLIENT_ID",
+          "auth_uri"= "os.environ/VERTEX_AI_AUTH_URI",
+          "token_uri"= "os.environ/VERTEX_AI_TOKEN_URI",
+          "auth_provider_x509_cert_url"= "os.environ/VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL",
+          "client_x509_cert_url"= "os.environ/VERTEX_AI_CLIENT_X509_CERT_URL",
+          "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
+        }
+    }
+  },
+  {
+    model_name = "vertex-gemini-3-pro-image"
+    litellm_params = {
+      model       = "vertex_ai/gemini-3-pro-image"
+      vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
+      vertex_location    = "global"
+      vertex_credentials = {
+          "type"= "os.environ/VERTEX_AI_TYPE",
+          "project_id"= "os.environ/VERTEX_AI_PROJECT_ID",
+          "private_key_id"= "os.environ/VERTEX_AI_PRIVATE_KEY_ID",
+          "private_key"= "os.environ/VERTEX_AI_PRIVATE_KEY",
+          "client_email"= "os.environ/VERTEX_AI_CLIENT_EMAIL",
+          "client_id"= "os.environ/VERTEX_AI_CLIENT_ID",
+          "auth_uri"= "os.environ/VERTEX_AI_AUTH_URI",
+          "token_uri"= "os.environ/VERTEX_AI_TOKEN_URI",
+          "auth_provider_x509_cert_url"= "os.environ/VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL",
+          "client_x509_cert_url"= "os.environ/VERTEX_AI_CLIENT_X509_CERT_URL",
+          "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
+        }
+    }
+  },
+  {
+    model_name = "vertex-gemini-3.1-flash-image-preview"
+    litellm_params = {
+      model       = "vertex_ai/gemini-3.1-flash-image-preview"
+      vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
+      vertex_location    = "global"
+      vertex_credentials = {
+          "type"= "os.environ/VERTEX_AI_TYPE",
+          "project_id"= "os.environ/VERTEX_AI_PROJECT_ID",
+          "private_key_id"= "os.environ/VERTEX_AI_PRIVATE_KEY_ID",
+          "private_key"= "os.environ/VERTEX_AI_PRIVATE_KEY",
+          "client_email"= "os.environ/VERTEX_AI_CLIENT_EMAIL",
+          "client_id"= "os.environ/VERTEX_AI_CLIENT_ID",
+          "auth_uri"= "os.environ/VERTEX_AI_AUTH_URI",
+          "token_uri"= "os.environ/VERTEX_AI_TOKEN_URI",
+          "auth_provider_x509_cert_url"= "os.environ/VERTEX_AI_AUTH_PROVIDER_X509_CERT_URL",
+          "client_x509_cert_url"= "os.environ/VERTEX_AI_CLIENT_X509_CERT_URL",
+          "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
+        }
     }
   },
   {
@@ -211,10 +425,10 @@ litellm_model_list = [
       model = "auto_router/complexity_router"
       complexity_router_config = {
         tiers = {
-          SIMPLE    = "bedrock-claude-haiku-4-5"
-          MEDIUM    = "bedrock-claude-haiku-4-5"
-          COMPLEX   = "bedrock-claude-sonnet-4-5"
-          REASONING = "bedrock-claude-sonnet-4-5"
+          SIMPLE    = "vertex-gemini-3.1-flash-lite"
+          MEDIUM    = "bedrock-claude-sonnet-4-5"
+          COMPLEX   = "gpt-5.5"
+          REASONING = "bedrock-claude-opus-4-7"
         }
         tier_boundaries = {
           simple_medium    = 0.25
@@ -292,6 +506,24 @@ litellm_teams = [
     team_id    = "ump-tenant2"
     team_alias = "ump-tenant2"
   },
+  # Marketplace
+  {
+    team_id    = "mkp-tenant1"
+    team_alias = "mkp-tenant1"
+  },
+  {
+    team_id    = "mkp-tenant2"
+    team_alias = "mkp-tenant2"
+  },
+  # Talent Acquisition
+  {
+    team_id    = "ta-tenant1"
+    team_alias = "ta-tenant1"
+  },
+  {
+    team_id    = "ta-tenant2"
+    team_alias = "ta-tenant2"
+  },
 ]
 
 litellm_keys = [
@@ -299,46 +531,78 @@ litellm_keys = [
   {
     key_alias = "key-em-tenant1"
     team_id   = "em-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-em-tenant2"
     team_id   = "em-tenant2"
+    user_id   = "default_user_id"
   },
   # Intelligent Hub
   {
     key_alias = "key-ih-tenant1"
     team_id   = "ih-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-ih-tenant2"
     team_id   = "ih-tenant2"
+    user_id   = "default_user_id"
   },
   # Canvas
   {
     key_alias = "key-canvas-tenant1"
     team_id   = "canvas-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-canvas-tenant2"
     team_id   = "canvas-tenant2"
+    user_id   = "default_user_id"
   },
   # Tools
   {
     key_alias = "key-tools-tenant1"
     team_id   = "tools-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-tools-tenant2"
     team_id   = "tools-tenant2"
+    user_id   = "default_user_id"
   },
   # UMP
   {
     key_alias = "key-ump-tenant1"
     team_id   = "ump-tenant1"
+    user_id   = "default_user_id"
   },
   {
     key_alias = "key-ump-tenant2"
     team_id   = "ump-tenant2"
+    user_id   = "default_user_id"
+  },
+  # Marketplace
+  {
+    key_alias = "key-mkp-tenant1"
+    team_id   = "mkp-tenant1"
+    user_id   = "default_user_id"
+  },
+  {
+    key_alias = "key-mkp-tenant2"
+    team_id   = "mkp-tenant2"
+    user_id   = "default_user_id"
+  },
+  # Talent Acquisition
+  {
+    key_alias = "key-ta-tenant1"
+    team_id   = "ta-tenant1"
+    user_id   = "default_user_id"
+  },
+  {
+    key_alias = "key-ta-tenant2"
+    team_id   = "ta-tenant2"
+    user_id   = "default_user_id"
   },
 ]
 
@@ -359,6 +623,7 @@ litellm_mcp_secrets = {
   PINKFISH_SERVER          = { secret_name = "riai/sandbox/pinkfish", secret_key = "server" }
   PINKFISH_SALESFORCE_PCID = { secret_name = "riai/sandbox/pinkfish", secret_key = "salesforce_pcid" }
   PINKFISH_EXCEL_PCID      = { secret_name = "riai/sandbox/pinkfish", secret_key = "excel_pcid" }
+  PARALLEL_AI_SEARCH_KEY   = { secret_name = "riai/sandbox/parallel.ai/search", secret_key = "api_key" }
 }
 
 litellm_mcp_servers = {
@@ -385,7 +650,7 @@ litellm_mcp_servers = {
   umapfetch = {
     alias       = "umapfetch"
     transport   = "stdio"
-    command     = "/usr/bin/python"
+    command     = "/app/.venv/bin/python"
     args        = ["-m", "mcp_server_fetch"]
     env = {
       PYTHONIOENCODING = "utf-8"
@@ -395,7 +660,7 @@ litellm_mcp_servers = {
   umapskills = {
     alias       = "umapskills"
     transport   = "stdio"
-    command     = "/usr/bin/skillz"
+    command     = "/app/.venv/bin/skillz"
     args        = ["/app/.skillz"]
     env         = {}
     description = "Skillz MCP server"
@@ -489,6 +754,14 @@ litellm_mcp_servers = {
       "allow_all_keys" = true
     }
     description = "Pinkfish Sidekick MCP server"
+  },
+  parallel_ai_search = {
+    alias          = "parallel_ai_search"
+    transport      = "http"
+    url            = "https://search.parallel.ai/mcp"
+    auth_type      = "bearer_token"
+    auth_value     = "os.environ/PARALLEL_AI_SEARCH_KEY"
+    description = "Parallel.ai Search MCP server"
   }
 }
 

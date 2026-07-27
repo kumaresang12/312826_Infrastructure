@@ -8,7 +8,7 @@ variable "aws_region" {
 }
 
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
+  description = "Environment name used for SSM parameter paths (e.g., devops18, prod01)"
   type        = string
 }
 
@@ -45,7 +45,7 @@ variable "temporal_release_name" {
 variable "temporal_chart_version" {
   description = "Version of the Temporal Helm chart to deploy"
   type        = string
-  default     = "0.74.0"
+  default     = "1.2.0"
 }
 
 variable "temporal_frontend_port" {
@@ -70,59 +70,9 @@ variable "temporal_server_replicas" {
   default     = 1
 }
 
-variable "elasticsearch_enabled" {
-  description = "Enable Elasticsearch for Temporal visibility"
-  type        = bool
-  default     = true
-}
-
-variable "elasticsearch_replicas" {
-  description = "Number of Elasticsearch replicas"
-  type        = number
-  default     = 1
-}
-
-variable "prometheus_enabled" {
-  description = "Enable Prometheus monitoring"
-  type        = bool
-  default     = false
-}
-
-variable "grafana_enabled" {
-  description = "Enable Grafana dashboards"
-  type        = bool
-  default     = false
-}
-
 # =============================================================================
 # Temporal Resource Configuration
 # =============================================================================
-
-# --- Elasticsearch ---
-
-variable "elasticsearch_cpu_request" {
-  description = "CPU request for Elasticsearch pods"
-  type        = string
-  default     = "50m"
-}
-
-variable "elasticsearch_cpu_limit" {
-  description = "CPU limit for Elasticsearch pods"
-  type        = string
-  default     = "250m"
-}
-
-variable "elasticsearch_memory_request" {
-  description = "Memory request for Elasticsearch pods"
-  type        = string
-  default     = "2304Mi"
-}
-
-variable "elasticsearch_memory_limit" {
-  description = "Memory limit for Elasticsearch pods"
-  type        = string
-  default     = "2368Mi"
-}
 
 # --- Temporal History ---
 
@@ -467,7 +417,7 @@ variable "alb_listener_rule_priority" {
 # =============================================================================
 
 variable "client_id" {
-  description = "Client identifier (e.g., devops03, pesb01)"
+  description = "Client identifier (e.g., devops18, pesb01)"
   type        = string
 }
 

@@ -26,6 +26,13 @@ on:
           - ENGINEERING
           - STAGING
           - PRODUCTION
+          - ADGP
+          - ADOBE
+          - MYISP
+          - ORACLE
+          - PEGA
+          - SAP
+          - BANKING
         default: 'SANDBOX'
       aws_region:
         description: 'AWS Region'
@@ -33,10 +40,10 @@ on:
         type: string
         default: 'us-east-1'
       litellm_version:
-        description: 'Base LiteLLM version tag (default: v1.83.7-stable)'
+        description: 'Base LiteLLM version tag (default: v1.90.0)'
         required: false
         type: string
-        default: 'v1.83.7-stable'
+        default: 'v1.90.0'
       image_tag:
         description: 'Custom image tag (default: auto-generated from date/sha)'
         required: false
@@ -83,7 +90,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Derive AWS Variables
         id: aws-vars
@@ -168,7 +175,7 @@ jobs:
         id: meta
         run: |
           # Determine base LiteLLM version
-          LITELLM_VERSION="${{ inputs.litellm_version || 'v1.83.7-stable' }}"
+          LITELLM_VERSION="${{ inputs.litellm_version || 'v1.90.0' }}"
           
           # Generate image tag
           if [ -n "${{ inputs.image_tag }}" ]; then
