@@ -155,6 +155,8 @@ spec:
               value: "${aurora_endpoint}"
             - name: KC_HEALTH_ENABLED
               value: 'true'
+            - name: KC_METRICS_ENABLED
+              value: 'true'
             - name: KC_HTTP_MANAGEMENT_HEALTH_ENABLED
               value: 'false'
             - name: KC_HTTP_RELATIVE_PATH
