@@ -279,6 +279,131 @@ def check_db_connection(db_name: str = AURORA_DB_NAME, test_case: str = "TC-PRIV
             logger.debug("%s database connection closed.", COMPONENT_NAME_FRIENDLY)
 
 
+def check_select_privileges(db_name: str = AURORA_DB_NAME, test_case: str = "TC-PRIVATE-AURORA-005") -> None:
+    """Run read-only privilege introspection queries and report detailed results.
+
+    This block does not modify schema or data. It executes four SELECT statements
+    that reveal whether the current user can create database/schema objects.
+    Each sub-query is reported as an individual sub-test, plus one overall result.
+
+    Args:
+        db_name: Database to connect to for privilege introspection.
+        test_case: Parent test-case identifier for the overall privilege block.
+
+    Returns:
+        None.
+    """
+    function_name: Final[str] = f"Select Privilege Check '{db_name}'"
+    request_started_at: float = perf_counter()
+
+    if not AURORA_USER or AURORA_PASSWORD == PASSWORD_NOT_PROVIDED_PLACEHOLDER:
+        logger.info("===> Skipping Select Privilege checks (AURORA_USER / AURORA_PASSWORD not set) <===")
+        results.add_skipped(
+            function_name,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; AURORA_USER / AURORA_PASSWORD not set",
+            None,
+            test_case=test_case,
+        )
+        return
+
+    logger.info("===> Running read-only Select Privilege checks at %s:%d/%s <===", AURORA_HOST, AURORA_PORT, db_name)
+
+    connection = None
+    any_failed = False
+
+    try:
+        connection = psycopg2.connect(
+            host=AURORA_HOST,
+            port=AURORA_PORT,
+            dbname=db_name,
+            user=AURORA_USER,
+            password=AURORA_PASSWORD,
+            connect_timeout=AURORA_CONNECTION_TIMEOUT,
+            sslmode="require",
+        )
+
+        with connection.cursor() as cursor:
+            subtests = [
+                (
+                    "TC-PRIVATE-AURORA-005A",
+                    "Select Privilege 5A Current Identity",
+                    "SELECT current_user, current_database();",
+                ),
+                (
+                    "TC-PRIVATE-AURORA-005B",
+                    "Select Privilege 5B Database CREATE",
+                    "SELECT has_database_privilege(current_user, current_database(), 'CREATE');",
+                ),
+                (
+                    "TC-PRIVATE-AURORA-005C",
+                    "Select Privilege 5C Public Schema USAGE,CREATE",
+                    "SELECT has_schema_privilege(current_user, 'public', 'USAGE,CREATE');",
+                ),
+                (
+                    "TC-PRIVATE-AURORA-005D",
+                    "Select Privilege 5D Public Schema USAGE",
+                    "SELECT has_schema_privilege(current_user, 'public', 'USAGE');",
+                ),
+            ]
+
+            for sub_test_case, sub_name, query in subtests:
+                sub_started_at: float = perf_counter()
+                try:
+                    cursor.execute(query)
+                    row = cursor.fetchone()
+                    if row is None:
+                        raise ValueError("Query returned no rows")
+
+                    response_time_ms: int = int((perf_counter() - sub_started_at) * 1000)
+                    details = f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; query_result={row}"
+                    logger.info("--> [%s] %s result: %s", sub_test_case, sub_name, row)
+                    results.add_passed(sub_name, details, response_time_ms, test_case=sub_test_case)
+                except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as sub_err:
+                    any_failed = True
+                    error_msg = mask_sensitive_data(str(sub_err))
+                    response_time_ms = int((perf_counter() - sub_started_at) * 1000)
+                    logger.error("--> [%s] %s failed: %s", sub_test_case, sub_name, error_msg)
+                    logger.debug("Traceback details:", exc_info=True)
+                    results.add_failed(
+                        sub_name,
+                        f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; {type(sub_err).__name__}: {error_msg}",
+                        response_time_ms,
+                        test_case=sub_test_case,
+                    )
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        if any_failed:
+            results.add_failed(
+                function_name,
+                "One or more select privilege sub-tests failed (see TC-PRIVATE-AURORA-005A..005D)",
+                response_time_ms,
+                test_case=test_case,
+            )
+        else:
+            results.add_passed(
+                function_name,
+                f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; subtests_completed={len(subtests)}",
+                response_time_ms,
+                test_case=test_case,
+            )
+
+    except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as e:
+        error_msg = mask_sensitive_data(str(e))
+        logger.error("--> %s failed with %s: %s", function_name, type(e).__name__, error_msg)
+        logger.debug("Traceback details:", exc_info=True)
+        response_time_ms = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            function_name,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; {type(e).__name__}: {error_msg}",
+            response_time_ms,
+            test_case=test_case,
+        )
+
+    finally:
+        if connection is not None:
+            connection.close()
+
+
 def aurora_sanity_main() -> None:
     """Main function for the Aurora PostgreSQL sanity script.
 
@@ -287,6 +412,7 @@ def aurora_sanity_main() -> None:
         2. PostgreSQL SSL protocol probe (no credentials required)
         3. Full DB connection and query check for AURORA_DB_NAME (requires credentials)
         4. Full DB connection and query check for AURORA_DB_NAME_LITELLM (requires credentials, only when AURORA_CHECK_LITELLM_DB=true)
+        5. Read-only privilege introspection block (4 sub-tests + overall summary)
 
     Returns:
         TestResult object containing the results of all sanity checks.
@@ -318,6 +444,9 @@ def aurora_sanity_main() -> None:
             None,
             test_case="TC-PRIVATE-AURORA-004",
         )
+
+    # Step 5: Read-only privilege introspection checks for default Aurora DB
+    check_select_privileges(db_name=AURORA_DB_NAME, test_case="TC-PRIVATE-AURORA-005")
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
