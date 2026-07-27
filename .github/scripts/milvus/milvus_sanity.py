@@ -16,7 +16,7 @@ import math                                        # noqa: E402  # pylint: disab
 import os                                          # noqa: E402  # pylint: disable=wrong-import-position
 import time                                        # noqa: E402  # pylint: disable=wrong-import-position
 import uuid                                        # noqa: E402  # pylint: disable=wrong-import-position
-from typing import Final                           # noqa: E402  # pylint: disable=wrong-import-position
+from typing import Any, Final                      # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.request import urlopen, Request        # noqa: E402  # pylint: disable=wrong-import-position
 from urllib.error import HTTPError, URLError       # noqa: E402  # pylint: disable=wrong-import-position
 from pymilvus import DataType, MilvusClient, MilvusException  # noqa: E402  # pylint: disable=wrong-import-position
@@ -265,56 +265,139 @@ def _generate_local_embedding_vector(text: str, dim: int = MILVUS_LOCAL_EMBEDDIN
     return vector
 
 
-def check_vector_semantic_search(test_case: str = "TC-PRIVATE-MILVUS-011") -> None:
-    """Run a reversible Milvus semantic search check using real sentence embeddings.
+def _add_substep_passed(function_name: str, details: str, started_at: float, test_case: str) -> None:
+    """Add a passed result for a semantic-search sub-step."""
+    response_time_ms: int = int((time.perf_counter() - started_at) * 1000)
+    results.add_passed(function_name, details, response_time_ms, test_case=test_case)
 
-    Flow:
-      1. Resolve an embedding model and generate vectors for two sentences + query
-      2. Create a temporary Milvus collection with vector schema
-      3. Insert Star Wars and Moby Dick records with vectors
-      4. Execute top-1 similarity search for the query
-      5. Verify top-1 is the Star Wars sentence
-      6. Drop the temporary collection (cleanup)
-    """
-    function_name: Final[str] = "Milvus Semantic Vector Search"
-    request_started_at: float = time.perf_counter()
 
-    test_case_token = test_case.lower().replace("-", "_")
-    collection_name = (
-        f"riai_sanity_milvus_{test_case_token}_{int(time.time())}_{uuid.uuid4().hex[:8]}"
-    )
-    star_wars_id = 1
-    moby_dick_id = 2
-    star_wars_sentence: Final[str] = "Obiwan told Luke: May the Force be with you."
-    moby_dick_sentence: Final[str] = "Call me Ishmael."
-    semantic_query_sentence: Final[str] = "What was told to Luke?"
+def _add_substep_failed(function_name: str, details: str, started_at: float, test_case: str) -> None:
+    """Add a failed result for a semantic-search sub-step."""
+    response_time_ms: int = int((time.perf_counter() - started_at) * 1000)
+    results.add_failed(function_name, details, response_time_ms, test_case=test_case)
 
-    client: MilvusClient | None = None
 
-    logger.info(
-        "===> [%s] Running Milvus semantic vector search at %s (collection=%s) <===",
-        test_case,
-        MILVUS_ENDPOINT,
-        collection_name,
-    )
+def _query_records_by_ids(client: MilvusClient,
+                          collection_name: str,
+                          ids: list[int],
+                          output_fields: list[str]) -> list[dict[str, Any]]:
+    """Query records by primary-key ids with expression fallbacks."""
+    expressions = [
+        f"id in [{', '.join(str(item) for item in ids)}]",
+        f"id in ({', '.join(str(item) for item in ids)})",
+    ]
+
+    last_error: Exception | None = None
+    for expr in expressions:
+        try:
+            query_result = client.query(
+                collection_name=collection_name,
+                filter=expr,
+                output_fields=output_fields,
+            )
+            if isinstance(query_result, list):
+                return [item for item in query_result if isinstance(item, dict)]
+            if isinstance(query_result, dict):
+                data_items: Any = query_result.get("data")
+                if isinstance(data_items, list):
+                    return [item for item in data_items if isinstance(item, dict)]
+            raise ValueError(f"Unsupported query result shape: {type(query_result).__name__}")
+        except (MilvusException, TypeError, ValueError) as query_err:
+            last_error = query_err
+
+    raise ValueError(f"Failed to query records by ids with all expressions: {last_error}")
+
+
+def _extract_top_hit(search_result: Any) -> Any:
+    """Extract top hit from Milvus search response across known shapes."""
+    if not search_result:
+        return None
+
+    if isinstance(search_result, list):
+        first_item = search_result[0]
+        if isinstance(first_item, list):
+            return first_item[0] if first_item else None
+        if isinstance(first_item, dict):
+            return first_item
+        try:
+            first_item_list = list(first_item)
+        except TypeError:
+            return None
+        return first_item_list[0] if first_item_list else None
+
+    if isinstance(search_result, dict):
+        data_items = search_result.get("data")
+        if isinstance(data_items, list) and data_items:
+            return data_items[0]
+
+    return None
+
+
+def _milvus_semantic_step_12a_preflight(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012A") -> None:
+    """12.1 preflight mode and model resolution."""
+    function_name: Final[str] = "Milvus Semantic 12.1 Preflight"
+    started_at: float = time.perf_counter()
 
     try:
         if MILVUS_EMBEDDING_API_KEY:
             embedding_model = _resolve_embedding_model_for_semantic_check()
-            star_wars_vector = _generate_embedding_vector(star_wars_sentence, embedding_model)
-            moby_dick_vector = _generate_embedding_vector(moby_dick_sentence, embedding_model)
-            query_vector = _generate_embedding_vector(semantic_query_sentence, embedding_model)
+            star_wars_vector = _generate_embedding_vector(state["star_wars_sentence"], embedding_model)
+            moby_dick_vector = _generate_embedding_vector(state["moby_dick_sentence"], embedding_model)
+            query_vector = _generate_embedding_vector(state["semantic_query_sentence"], embedding_model)
             vector_source = f"remote:{embedding_model}"
         else:
             embedding_model = f"local-hash-{MILVUS_LOCAL_EMBEDDING_DIM}d"
-            star_wars_vector = _generate_local_embedding_vector(star_wars_sentence)
-            moby_dick_vector = _generate_local_embedding_vector(moby_dick_sentence)
-            query_vector = _generate_local_embedding_vector(semantic_query_sentence)
+            star_wars_vector = _generate_local_embedding_vector(state["star_wars_sentence"])
+            moby_dick_vector = _generate_local_embedding_vector(state["moby_dick_sentence"])
+            query_vector = _generate_local_embedding_vector(state["semantic_query_sentence"])
             vector_source = f"local:{embedding_model}"
             logger.warning(
                 "MILVUS_EMBEDDING_API_KEY/LITELLM_API_KEY not set; using deterministic local embeddings (%s)",
                 embedding_model,
             )
+
+        state["embedding_model"] = embedding_model
+        state["vector_source"] = vector_source
+        state["star_wars_vector"] = star_wars_vector
+        state["moby_dick_vector"] = moby_dick_vector
+        state["query_vector"] = query_vector
+
+        logger.debug("Semantic preflight resolved mode/model: %s / %s", vector_source, embedding_model)
+        _add_substep_passed(
+            function_name,
+            f"vector_source={vector_source}; model={embedding_model}",
+            started_at,
+            test_case,
+        )
+    except HTTPError as e:
+        response_body = e.read().decode("utf-8") if e.fp else "No response body"
+        masked_body = mask_sensitive_data(response_body)
+        logger.error("--> %s preflight failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
+        logger.debug("Response details: %s", masked_body)
+        logger.debug("Traceback details:", exc_info=True)
+        _add_substep_failed(function_name, f"embedding_endpoint={MILVUS_EMBEDDING_ENDPOINT}; HTTPError: {e}", started_at, test_case)
+        raise
+    except URLError as e:
+        logger.error("--> %s preflight failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
+        logger.debug("Traceback details:", exc_info=True)
+        _add_substep_failed(function_name, f"embedding_endpoint={MILVUS_EMBEDDING_ENDPOINT}; URLError: {e.reason}", started_at, test_case)
+        raise
+    except (MilvusException, ConnectionError, TimeoutError, ValueError, TypeError, OSError) as e:
+        logger.error("--> %s preflight failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
+        logger.debug("Traceback details:", exc_info=True)
+        _add_substep_failed(function_name, f"endpoint={MILVUS_ENDPOINT}; {type(e).__name__}: {e}", started_at, test_case)
+        raise
+
+
+def _milvus_semantic_step_12b_dimension_consistency(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012B") -> None:
+    """12.2 embedding dimension consistency check."""
+    function_name: Final[str] = "Milvus Semantic 12.2 Dimension Consistency"
+    started_at: float = time.perf_counter()
+
+    try:
+        star_wars_vector: list[float] = state["star_wars_vector"]
+        moby_dick_vector: list[float] = state["moby_dick_vector"]
+        query_vector: list[float] = state["query_vector"]
 
         vector_dim = len(star_wars_vector)
         if vector_dim <= 0:
@@ -322,107 +405,141 @@ def check_vector_semantic_search(test_case: str = "TC-PRIVATE-MILVUS-011") -> No
         if len(moby_dick_vector) != vector_dim or len(query_vector) != vector_dim:
             raise ValueError("Embedding dimension mismatch between inserted vectors and query vector")
 
-        logger.debug(
-            "Prepared semantic records: sentence=\"%s\" vector_len=%d vector_type=%s; sentence=\"%s\" vector_len=%d vector_type=%s",
-            star_wars_sentence,
-            len(star_wars_vector),
-            type(star_wars_vector).__name__,
-            moby_dick_sentence,
-            len(moby_dick_vector),
-            type(moby_dick_vector).__name__,
-        )
-        logger.debug(
-            "Prepared semantic query: query=\"%s\" vector_len=%d vector_type=%s",
-            semantic_query_sentence,
-            len(query_vector),
-            type(query_vector).__name__,
-        )
-        logger.debug("Semantic vector source: %s", vector_source)
+        state["vector_dim"] = vector_dim
+        logger.debug("Semantic dimension consistency validated: dim=%d", vector_dim)
+        _add_substep_passed(function_name, f"vector_dim={vector_dim}", started_at, test_case)
+    except (ValueError, TypeError, KeyError) as e:
+        logger.error("--> %s dimension consistency failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
+        logger.debug("Traceback details:", exc_info=True)
+        _add_substep_failed(function_name, f"endpoint={MILVUS_ENDPOINT}; {type(e).__name__}: {e}", started_at, test_case)
+        raise
 
+
+def _milvus_semantic_step_12c_collection_readiness(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012C") -> None:
+    """12.3 collection schema creation and readiness checks."""
+    function_name: Final[str] = "Milvus Semantic 12.3 Collection Readiness"
+    started_at: float = time.perf_counter()
+
+    try:
         client = MilvusClient(
             uri=MILVUS_ENDPOINT,
             timeout=MILVUS_CONNECTION_TIMEOUT,
             database=MILVUS_DB_NAME,
         )
+        state["client"] = client
 
         schema = client.create_schema(auto_id=False, enable_dynamic_field=True)
         schema.add_field(field_name="id", datatype=DataType.INT64, is_primary=True)
-        schema.add_field(field_name="embedding", datatype=DataType.FLOAT_VECTOR, dim=vector_dim)
+        schema.add_field(field_name="embedding", datatype=DataType.FLOAT_VECTOR, dim=state["vector_dim"])
 
         index_params = client.prepare_index_params()
         index_params.add_index(field_name="embedding", index_type="AUTOINDEX", metric_type="COSINE")
 
         client.create_collection(
-            collection_name=collection_name,
+            collection_name=state["collection_name"],
             schema=schema,
             index_params=index_params,
         )
 
-        records = [
-            {"id": star_wars_id, "embedding": star_wars_vector, "sentence": star_wars_sentence},
-            {"id": moby_dick_id, "embedding": moby_dick_vector, "sentence": moby_dick_sentence},
-        ]
-        client.insert(collection_name=collection_name, data=records)
-        logger.debug(
-            "Inserted %d record(s) into collection '%s' for semantic search check",
-            len(records),
-            collection_name,
-        )
+        collections = client.list_collections()
+        if state["collection_name"] not in collections:
+            raise ValueError(f"Collection '{state['collection_name']}' not found after creation")
 
-        # Best-effort flush to reduce eventual-consistency timing gaps before search.
+        client.load_collection(collection_name=state["collection_name"])
+        logger.debug("Collection readiness checks passed for '%s'", state["collection_name"])
+        _add_substep_passed(function_name, f"collection={state['collection_name']}", started_at, test_case)
+    except (MilvusException, ConnectionError, TimeoutError, ValueError, TypeError, KeyError) as e:
+        logger.error("--> %s collection readiness failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
+        logger.debug("Traceback details:", exc_info=True)
+        _add_substep_failed(function_name, f"endpoint={MILVUS_ENDPOINT}; {type(e).__name__}: {e}", started_at, test_case)
+        raise
+
+
+def _milvus_semantic_step_12d_insert_durability(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012D") -> None:
+    """12.4 vector insert and durability verification."""
+    function_name: Final[str] = "Milvus Semantic 12.4 Insert Durability"
+    started_at: float = time.perf_counter()
+
+    try:
+        client: MilvusClient = state["client"]
+        records = [
+            {
+                "id": state["star_wars_id"],
+                "embedding": state["star_wars_vector"],
+                "sentence": state["star_wars_sentence"],
+            },
+            {
+                "id": state["moby_dick_id"],
+                "embedding": state["moby_dick_vector"],
+                "sentence": state["moby_dick_sentence"],
+            },
+        ]
+        client.insert(collection_name=state["collection_name"], data=records)
+
+        # Best-effort flush to reduce eventual-consistency timing gaps before query/search.
         if hasattr(client, "flush"):
             try:
-                client.flush(collection_name=collection_name)
+                client.flush(collection_name=state["collection_name"])
             except (MilvusException, TypeError, ValueError) as flush_err:
-                logger.debug("Flush not available/failed for '%s': %s", collection_name, flush_err)
+                logger.debug("Flush not available/failed for '%s': %s", state["collection_name"], flush_err)
 
-        # Ensure the collection is loaded before querying so search can return hits reliably.
-        client.load_collection(collection_name=collection_name)
+        expected_ids = [state["star_wars_id"], state["moby_dick_id"]]
+        query_rows: list[dict[str, Any]] = []
+        for attempt in range(1, 4):
+            query_rows = _query_records_by_ids(
+                client,
+                state["collection_name"],
+                expected_ids,
+                output_fields=["id", "sentence"],
+            )
+            found_ids = {row.get("id") for row in query_rows}
+            if all(expected_id in found_ids for expected_id in expected_ids):
+                break
+            logger.debug(
+                "Insert durability attempt %d found ids=%s, expected=%s",
+                attempt,
+                sorted(value for value in found_ids if isinstance(value, int)),
+                expected_ids,
+            )
+            if attempt < 3:
+                time.sleep(1)
 
+        found_ids = {row.get("id") for row in query_rows}
+        if not all(expected_id in found_ids for expected_id in expected_ids):
+            raise ValueError(f"Inserted rows not durable yet; found_ids={found_ids}, expected_ids={expected_ids}")
+
+        logger.debug("Insert durability validated for '%s': %s", state["collection_name"], expected_ids)
+        _add_substep_passed(function_name, f"collection={state['collection_name']}; ids={expected_ids}", started_at, test_case)
+    except (MilvusException, ConnectionError, TimeoutError, ValueError, TypeError, KeyError) as e:
+        logger.error("--> %s insert durability failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
+        logger.debug("Traceback details:", exc_info=True)
+        _add_substep_failed(function_name, f"endpoint={MILVUS_ENDPOINT}; {type(e).__name__}: {e}", started_at, test_case)
+        raise
+
+
+def _milvus_semantic_step_12e_semantic_top1(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012E") -> None:
+    """12.5 semantic top-1 validation."""
+    function_name: Final[str] = "Milvus Semantic 12.5 Top-1"
+    started_at: float = time.perf_counter()
+
+    try:
+        client: MilvusClient = state["client"]
         top_hit = None
         search_result = None
+
         for attempt in range(1, 4):
             search_result = client.search(
-                collection_name=collection_name,
-                data=[query_vector],
+                collection_name=state["collection_name"],
+                data=[state["query_vector"]],
                 anns_field="embedding",
                 search_params={"metric_type": "COSINE", "params": {}},
                 limit=1,
                 output_fields=["sentence"],
             )
-
-            if not search_result:
-                logger.debug("Milvus search attempt %d returned empty result set", attempt)
-                if attempt < 3:
-                    time.sleep(1)
-                    continue
-                raise ValueError("Milvus search returned no result sets")
-
-            if isinstance(search_result, list):
-                first_item = search_result[0]
-                if isinstance(first_item, list):
-                    if first_item:
-                        top_hit = first_item[0]
-                        break
-                    logger.debug("Milvus search attempt %d returned empty first hit list", attempt)
-                elif isinstance(first_item, dict):
-                    top_hit = first_item
-                    break
-                else:
-                    try:
-                        first_item_list = list(first_item)
-                    except TypeError as type_err:
-                        raise ValueError(f"Unsupported Milvus search result item type: {type(first_item).__name__}") from type_err
-                    if first_item_list:
-                        top_hit = first_item_list[0]
-                        break
-                    logger.debug("Milvus search attempt %d returned empty iterable hit container", attempt)
-            elif isinstance(search_result, dict):
-                data_items = search_result.get("data")
-                if isinstance(data_items, list) and data_items:
-                    top_hit = data_items[0]
-                    break
-
+            top_hit = _extract_top_hit(search_result)
+            if top_hit is not None:
+                break
+            logger.debug("Milvus semantic top-1 attempt %d returned no hit", attempt)
             if attempt < 3:
                 time.sleep(1)
 
@@ -456,70 +573,167 @@ def check_vector_semantic_search(test_case: str = "TC-PRIVATE-MILVUS-011") -> No
                 if isinstance(sentence_value, str):
                     top_sentence = sentence_value
 
-        if top_id != star_wars_id or top_sentence != star_wars_sentence:
+        if top_id != state["star_wars_id"] or top_sentence != state["star_wars_sentence"]:
             raise ValueError(
                 "Semantic search top-1 mismatch; "
-                f"expected_id={star_wars_id}, expected_sentence='{star_wars_sentence}', "
+                f"expected_id={state['star_wars_id']}, expected_sentence='{state['star_wars_sentence']}', "
                 f"got_id={top_id}, got_sentence='{top_sentence}', score={top_score}"
             )
 
+        state["top_score"] = top_score
         logger.debug(
             "Semantic query result: query=\"%s\" -> top1_id=%s, top1_sentence=\"%s\", top1_score=%s",
-            semantic_query_sentence,
+            state["semantic_query_sentence"],
             top_id,
             top_sentence,
             top_score,
         )
-        logger.debug(
-            "Semantic search success details: endpoint=%s, collection=%s, query=\"%s\", top1_id=%s, top1_sentence=\"%s\", score=%s, model=%s, vector_source=%s",
-            MILVUS_ENDPOINT,
-            collection_name,
-            semantic_query_sentence,
-            top_id,
-            top_sentence,
-            top_score,
-            embedding_model,
-            vector_source,
+        _add_substep_passed(
+            function_name,
+            f"expected_vector_found; score={top_score}; model={state['embedding_model']}",
+            started_at,
+            test_case,
+        )
+    except (MilvusException, ConnectionError, TimeoutError, ValueError, TypeError, KeyError) as e:
+        logger.error("--> %s semantic top-1 failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
+        logger.debug("Traceback details:", exc_info=True)
+        _add_substep_failed(function_name, f"endpoint={MILVUS_ENDPOINT}; {type(e).__name__}: {e}", started_at, test_case)
+        raise
+
+
+def _milvus_semantic_step_12f_scalar_query(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012F") -> None:
+    """12.6 scalar query validation (id/sentence retrieval)."""
+    function_name: Final[str] = "Milvus Semantic 12.6 Scalar Query"
+    started_at: float = time.perf_counter()
+
+    try:
+        client: MilvusClient = state["client"]
+        expected_map = {
+            state["star_wars_id"]: state["star_wars_sentence"],
+            state["moby_dick_id"]: state["moby_dick_sentence"],
+        }
+        query_rows = _query_records_by_ids(
+            client,
+            state["collection_name"],
+            [state["star_wars_id"], state["moby_dick_id"]],
+            output_fields=["id", "sentence"],
         )
 
-        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
-        results.add_passed(
+        seen_map: dict[int, str] = {}
+        for row in query_rows:
+            row_id = row.get("id")
+            sentence = row.get("sentence")
+            if isinstance(row_id, int) and isinstance(sentence, str):
+                seen_map[row_id] = sentence
+
+        for expected_id, expected_sentence in expected_map.items():
+            if seen_map.get(expected_id) != expected_sentence:
+                raise ValueError(
+                    "Scalar query mismatch; "
+                    f"id={expected_id}, expected_sentence='{expected_sentence}', "
+                    f"got_sentence='{seen_map.get(expected_id)}'"
+                )
+
+        _add_substep_passed(function_name, f"ids={sorted(expected_map.keys())}; rows={len(query_rows)}", started_at, test_case)
+    except (MilvusException, ConnectionError, TimeoutError, ValueError, TypeError, KeyError) as e:
+        logger.error("--> %s scalar query failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
+        logger.debug("Traceback details:", exc_info=True)
+        _add_substep_failed(function_name, f"endpoint={MILVUS_ENDPOINT}; {type(e).__name__}: {e}", started_at, test_case)
+        raise
+
+
+def _milvus_semantic_step_12g_cleanup(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-012G") -> None:
+    """12.7 cleanup and post-check (collection absence)."""
+    function_name: Final[str] = "Milvus Semantic 12.7 Cleanup"
+    started_at: float = time.perf_counter()
+    client: MilvusClient | None = state.get("client")
+
+    if client is None:
+        results.add_skipped(
             function_name,
-            f"expected_vector_found; score={top_score}; model={embedding_model}",
+            "Collection was not created; cleanup not required",
+            test_case=test_case,
+        )
+        return
+
+    try:
+        collection_name = state["collection_name"]
+        client.drop_collection(collection_name=collection_name)
+
+        # Retry a few times to account for metadata propagation delay.
+        for attempt in range(1, 4):
+            collections = client.list_collections()
+            if collection_name not in collections:
+                _add_substep_passed(function_name, f"dropped_collection={collection_name}", started_at, test_case)
+                return
+            if attempt < 3:
+                time.sleep(1)
+
+        raise ValueError(f"Collection '{collection_name}' still present after drop")
+    except (MilvusException, ConnectionError, TimeoutError, ValueError, TypeError, KeyError) as e:
+        logger.error("--> %s cleanup failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
+        logger.debug("Traceback details:", exc_info=True)
+        _add_substep_failed(function_name, f"endpoint={MILVUS_ENDPOINT}; {type(e).__name__}: {e}", started_at, test_case)
+        raise
+    finally:
+        client.close()
+        logger.debug("%s client connection closed after semantic vector search check.", COMPONENT_NAME_FRIENDLY)
+        state["client"] = None
+
+
+def check_vector_workflow(test_case: str = "TC-PRIVATE-MILVUS-011") -> None:
+    """Run Milvus semantic checks split into explicit sub-steps (012A-012G)."""
+    function_name: Final[str] = "Milvus Semantic Vector Search"
+    request_started_at: float = time.perf_counter()
+    state: dict[str, Any] = {}
+
+    test_case_token = test_case.lower().replace("-", "_")
+    state["collection_name"] = f"riai_sanity_milvus_{test_case_token}_{int(time.time())}_{uuid.uuid4().hex[:8]}"
+    state["star_wars_id"] = 1
+    state["moby_dick_id"] = 2
+    state["star_wars_sentence"] = "Obiwan told Luke: May the Force be with you."
+    state["moby_dick_sentence"] = "Call me Ishmael."
+    state["semantic_query_sentence"] = "What was told to Luke?"
+    state["client"] = None
+
+    logger.info(
+        "===> [%s] Running Milvus semantic vector search at %s (collection=%s) <===",
+        test_case,
+        MILVUS_ENDPOINT,
+        state["collection_name"],
+    )
+
+    semantic_failed = False
+    try:
+        _milvus_semantic_step_12a_preflight(state)
+        _milvus_semantic_step_12b_dimension_consistency(state)
+        _milvus_semantic_step_12c_collection_readiness(state)
+        _milvus_semantic_step_12d_insert_durability(state)
+        _milvus_semantic_step_12e_semantic_top1(state)
+        _milvus_semantic_step_12f_scalar_query(state)
+    except (HTTPError, URLError, MilvusException, ConnectionError, TimeoutError, ValueError, TypeError, OSError):
+        semantic_failed = True
+    finally:
+        try:
+            _milvus_semantic_step_12g_cleanup(state)
+        except (MilvusException, ConnectionError, TimeoutError, ValueError, TypeError, OSError):
+            semantic_failed = True
+
+    response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
+    if semantic_failed:
+        results.add_failed(
+            function_name,
+            "One or more semantic sub-steps failed (see TC-PRIVATE-MILVUS-012A..012G entries)",
             response_time_ms,
             test_case=test_case,
         )
-
-    except HTTPError as e:
-        response_body = e.read().decode("utf-8") if e.fp else "No response body"
-        masked_body = mask_sensitive_data(response_body)
-        logger.error("--> %s semantic vector search failed with HTTPError: %s", COMPONENT_NAME_FRIENDLY, e)
-        logger.debug("Response details: %s", masked_body)
-        logger.debug("Traceback details:", exc_info=True)
-        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
-        results.add_failed(function_name, f"embedding_endpoint={MILVUS_EMBEDDING_ENDPOINT}; HTTPError: {e}", response_time_ms, test_case=test_case)
-
-    except URLError as e:
-        logger.error("--> %s semantic vector search failed: %s", COMPONENT_NAME_FRIENDLY, e.reason)
-        logger.debug("Traceback details:", exc_info=True)
-        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
-        results.add_failed(function_name, f"embedding_endpoint={MILVUS_EMBEDDING_ENDPOINT}; URLError: {e.reason}", response_time_ms, test_case=test_case)
-
-    except (MilvusException, ConnectionError, TimeoutError, ValueError, TypeError, OSError) as e:
-        logger.error("--> %s semantic vector search failed with %s: %s", COMPONENT_NAME_FRIENDLY, type(e).__name__, e)
-        logger.debug("Traceback details:", exc_info=True)
-        response_time_ms: int = int((time.perf_counter() - request_started_at) * 1000)
-        results.add_failed(function_name, f"endpoint={MILVUS_ENDPOINT}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
-
-    finally:
-        if client is not None:
-            try:
-                client.drop_collection(collection_name=collection_name)
-                logger.debug("Cleanup succeeded: dropped collection '%s'", collection_name)
-            except (MilvusException, OSError, ValueError, TypeError) as cleanup_err:
-                logger.warning("Cleanup warning: failed to drop collection '%s': %s", collection_name, cleanup_err)
-            client.close()
-            logger.debug("%s client connection closed after semantic vector search check.", COMPONENT_NAME_FRIENDLY)
+    else:
+        results.add_passed(
+            function_name,
+            f"substeps_completed=7; model={state.get('embedding_model')}; top1_score={state.get('top_score')}",
+            response_time_ms,
+            test_case=test_case,
+        )
 
 
 def check_streamingnode(test_case: str = "TC-PRIVATE-MILVUS-002") -> None:
@@ -976,7 +1190,14 @@ def milvus_sanity_main() -> None:
         9. Check Pulsar Bookie health (/api/v1/bookie/state)
         10. Check Pulsar Broker health (/admin/v2/brokers/health)
         11. Check Pulsar Proxy health (/metrics)
-        12. Semantic vector search check (embed sentence pairs, top-1 similarity verification, cleanup)
+        12. Semantic vector search check with sub-steps:
+            12.1 Preflight mode/model resolution
+            12.2 Embedding dimension consistency
+            12.3 Collection schema creation and readiness
+            12.4 Vector insert durability
+            12.5 Semantic top-1 validation
+            12.6 Scalar query validation
+            12.7 Cleanup post-check
 
     Returns:
         TestResult object containing the results of all sanity checks.
@@ -1024,7 +1245,7 @@ def milvus_sanity_main() -> None:
             test_case="TC-PRIVATE-MILVUS-011",
         )
     else:
-        check_vector_semantic_search()
+        check_vector_workflow()
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
