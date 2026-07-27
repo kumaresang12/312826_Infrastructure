@@ -592,9 +592,9 @@ def check_schema_table_data_workflow(db_name: str = AURORA_DB_NAME, test_case: s
                         )
                     )
                     fetched_rows = cursor.fetchall()
-                    temp_db_connection.commit()
                     if fetched_rows != rows_to_insert:
                         raise ValueError(f"Row verification mismatch: expected={rows_to_insert}, got={fetched_rows}")
+                    temp_db_connection.commit()
                     _pass_subtest(
                         "Lifecycle 6D Insert and Verify Data",
                         f"endpoint={AURORA_HOST}:{AURORA_PORT}/{temp_db_name}; rows_verified={len(fetched_rows)}",
@@ -736,7 +736,7 @@ def aurora_sanity_main() -> None:
     # Step 6: Reversible schema/table/data lifecycle checks (mutating; non-production only)
     if IS_PRODUCTION:
         results.add_skipped(
-            f"Schema/Table/Data Lifecycle Check '{AURORA_DB_NAME}' - overall",
+            f"Schema/DB/Table/Data Lifecycle Check '{AURORA_DB_NAME}' - overall",
             "Skipped in production mode (read-only): schema/table/data mutation checks are disabled",
             None,
             test_case="TC-PRIVATE-AURORA-006",
