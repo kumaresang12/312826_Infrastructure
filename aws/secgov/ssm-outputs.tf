@@ -1414,11 +1414,11 @@ resource "aws_ssm_parameter" "opa_mgmt_postgres_table_opa_management_jobs" {
 
 resource "aws_ssm_parameter" "opa_mgmt_postgres_dsn" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
-  count = var.enable_opa_management && var.opa_mgmt_postgres_dsn != "" ? 1 : 0
+  count = var.enable_opa_management && (var.opa_mgmt_postgres_dsn != "" || local.opa_mgmt_postgres_dsn_constructed != "") ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/postgres_dsn"
   type        = "SecureString"
-  value       = var.opa_mgmt_postgres_dsn
+  value       = var.opa_mgmt_postgres_dsn != "" ? var.opa_mgmt_postgres_dsn : local.opa_mgmt_postgres_dsn_constructed
   description = "Full PostgreSQL DSN override (POSTGRES_DSN)"
   overwrite   = true
 
