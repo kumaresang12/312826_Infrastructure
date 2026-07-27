@@ -1211,7 +1211,7 @@ variable "opa_mgmt_postgres_dsn" {
   description = "Full PostgreSQL DSN override. When set, individual POSTGRES_HOST/PORT/DB/USER/PASSWORD are ignored. Pass via TF_VAR_opa_mgmt_postgres_dsn."
   type        = string
   sensitive   = true
-  default     = "sample"
+  default     = ""
 }
 
 # ── Pod Resources & Scaling ──────────────────────────────────────────────────
