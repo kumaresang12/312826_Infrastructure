@@ -1479,6 +1479,19 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key_b64" {
+  #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_app_private_key_b64"
+  type        = "SecureString"
+  value       = base64encode(var.opa_mgmt_github_app_private_key)
+  description = "Base64-encoded GitHub App private key PEM — single-line for envsubst-safe Kubernetes Secret data: field"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "opa_mgmt_github_auth_method" {
   count = var.enable_opa_management ? 1 : 0
 
