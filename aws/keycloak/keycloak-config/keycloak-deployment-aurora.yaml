@@ -157,12 +157,13 @@ spec:
               value: 'true'
             - name: KC_METRICS_ENABLED
               value: 'true'
-            # enable management endpoint for metrics. 
-            # KC_HTTP_MANAGEMENT_HEALTH_ENABLED must be 'true' for metrics, not just health
             - name: KC_HTTP_MANAGEMENT_HEALTH_ENABLED
-              value: 'true'
+              value: 'false'
             - name: KC_HTTP_RELATIVE_PATH
               value: '/keycloak'
+            #  so that metrics continues to be at /metrics, and health at /health
+            - name: KC_HTTP_MANAGEMENT_RELATIVE_PATH
+              value: '/'
             - name: KC_HOSTNAME
               value: "${keycloak_external_url}"
             - name: KC_CACHE
