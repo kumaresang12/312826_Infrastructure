@@ -1086,12 +1086,6 @@ variable "opa_management_log_level" {
   default     = "INFO"
 }
 
-variable "opa_management_github_target_branch" {
-  description = "Target branch the OPA Management consumer pushes policy changes to (GITHUB_TARGET_BRANCH)"
-  type        = string
-  default     = "main"
-}
-
 variable "opa_management_consumer_replicas" {
   description = "Number of OPA Management consumer pod replicas (REPLICAS)"
   type        = number
@@ -1185,25 +1179,9 @@ variable "opa_management_kafka_audit_topic" {
 
 # --- GitHub integration settings ---
 
-variable "opa_management_github_auth_method" {
-  description = "GitHub authentication method: 'github_app' or 'pat' (GITHUB_AUTH_METHOD)"
-  type        = string
-  default     = "github_app"
+# GitHub integration params are sourced from the canonical opa_mgmt_* variables
+# shared with 312826_OPA-Management (see opa_mgmt_github_* variables below).
 
-  validation {
-    condition     = contains(["github_app", "pat"], var.opa_management_github_auth_method)
-    error_message = "opa_management_github_auth_method must be 'github_app' or 'pat'."
-  }
-}
-
-variable "opa_management_github_api_url" {
-  description = "GitHub API base URL (GITHUB_API_URL)"
-  type        = string
-  default     = "https://api.github.com"
-}
-
-variable "opa_management_github_owner" {
-  description = "GitHub organisation/owner that holds the OPA Policies repository (GITHUB_OWNER)"
 # ── OPA ──────────────────────────────────────────────────────────────────────
 
 variable "opa_mgmt_opa_rules_root" {
@@ -1227,14 +1205,6 @@ variable "opa_mgmt_github_owner" {
   default     = "Accenture-NEU"
 }
 
-variable "opa_management_github_repo" {
-  description = "GitHub repository name that holds the OPA policies (GITHUB_REPO)"
-  type        = string
-  default     = "312826_OPA_Policies"
-}
-
-variable "opa_management_github_app_jwt_lifetime_seconds" {
-  description = "GitHub App JWT lifetime in seconds — must be <= 600 (GITHUB_APP_JWT_LIFETIME_SECONDS)"
 variable "opa_mgmt_github_repo" {
   description = "GitHub repository name for OPA policies (GITHUB_REPO)"
   type        = string
@@ -1265,18 +1235,10 @@ variable "opa_mgmt_github_app_jwt_lifetime_seconds" {
   default     = "540"
 }
 
-variable "opa_management_github_app_token_refresh_skew_minutes" {
-  description = "Minutes before GitHub-reported token expiry at which to renew the token (GITHUB_APP_TOKEN_REFRESH_SKEW_MINUTES)"
 variable "opa_mgmt_github_app_token_refresh_skew_minutes" {
   description = "Minutes before expiry to refresh GitHub App token (GITHUB_APP_TOKEN_REFRESH_SKEW_MINUTES)"
   type        = string
   default     = "5"
-}
-
-variable "opa_management_github_app_private_key_path" {
-  description = "Path to the GitHub App private key file inside the container — leave empty when using the GITHUB_APP_PRIVATE_KEY env var (GITHUB_APP_PRIVATE_KEY_PATH)"
-  type        = string
-  default     = ""
 }
 
 variable "opa_mgmt_github_app_private_key" {
@@ -1284,6 +1246,29 @@ variable "opa_mgmt_github_app_private_key" {
   type        = string
   sensitive   = true
   default     = "sample"
+}
+
+variable "opa_mgmt_github_auth_method" {
+  description = "GitHub authentication method for OPA Management: 'github_app' or 'pat' (GITHUB_AUTH_METHOD)"
+  type        = string
+  default     = "github_app"
+
+  validation {
+    condition     = contains(["github_app", "pat"], var.opa_mgmt_github_auth_method)
+    error_message = "opa_mgmt_github_auth_method must be 'github_app' or 'pat'."
+  }
+}
+
+variable "opa_mgmt_github_api_url" {
+  description = "GitHub API base URL for OPA Management (GITHUB_API_URL)"
+  type        = string
+  default     = "https://api.github.com"
+}
+
+variable "opa_mgmt_github_app_private_key_path" {
+  description = "Path to GitHub App private key file inside the container — leave empty when using GITHUB_APP_PRIVATE_KEY env var (GITHUB_APP_PRIVATE_KEY_PATH)"
+  type        = string
+  default     = ""
 }
 
 # ── Keycloak (OPA Management–specific) ───────────────────────────────────────

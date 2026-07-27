@@ -1186,13 +1186,6 @@ resource "aws_ssm_parameter" "opa_mgmt_opa_rules_root" {
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "opa_management_github_target_branch" {
-  count = var.enable_opa_management ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/opa_management/github_target_branch"
-  type        = "String"
-  value       = var.opa_management_github_target_branch
-  description = "Target branch the OPA Management consumer pushes OPA policy changes to (GITHUB_TARGET_BRANCH)"
 # ── GitHub ───────────────────────────────────────────────────────────────────
 
 resource "aws_ssm_parameter" "opa_mgmt_github_pat" {
@@ -1215,6 +1208,11 @@ resource "aws_ssm_parameter" "opa_management_consumer_replicas" {
   type        = "String"
   value       = tostring(var.opa_management_consumer_replicas)
   description = "Number of OPA Management consumer pod replicas (REPLICAS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "opa_mgmt_github_owner" {
   count = var.enable_opa_management ? 1 : 0
 
@@ -1234,6 +1232,11 @@ resource "aws_ssm_parameter" "opa_management_consumer_requests_cpu" {
   type        = "String"
   value       = var.opa_management_consumer_requests_cpu
   description = "CPU request for the OPA Management consumer pod (CPU_REQUEST)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "opa_mgmt_github_repo" {
   count = var.enable_opa_management ? 1 : 0
 
@@ -1253,6 +1256,11 @@ resource "aws_ssm_parameter" "opa_management_consumer_limits_cpu" {
   type        = "String"
   value       = var.opa_management_consumer_limits_cpu
   description = "CPU limit for the OPA Management consumer pod (CPU_LIMIT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "opa_mgmt_github_target_branch" {
   count = var.enable_opa_management ? 1 : 0
 
@@ -1272,6 +1280,11 @@ resource "aws_ssm_parameter" "opa_management_consumer_requests_memory" {
   type        = "String"
   value       = var.opa_management_consumer_requests_memory
   description = "Memory request for the OPA Management consumer pod (MEMORY_REQUEST)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "opa_mgmt_github_app_id" {
   count = var.enable_opa_management ? 1 : 0
 
@@ -1291,6 +1304,11 @@ resource "aws_ssm_parameter" "opa_management_consumer_limits_memory" {
   type        = "String"
   value       = var.opa_management_consumer_limits_memory
   description = "Memory limit for the OPA Management consumer pod (MEMORY_LIMIT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "opa_mgmt_github_app_installation_id" {
   count = var.enable_opa_management ? 1 : 0
 
@@ -1415,60 +1433,9 @@ resource "aws_ssm_parameter" "opa_management_kafka_audit_topic" {
 
 # --- GitHub integration settings ---
 
-resource "aws_ssm_parameter" "opa_management_github_auth_method" {
-  count = var.enable_opa_management ? 1 : 0
+# GitHub integration params are now sourced from the canonical /riai/opa-management/ SSM paths
+# shared with 312826_OPA-Management (see opa_mgmt_github_* resources above).
 
-  name        = "${local.ssm_prefix}/secgov/opa_management/github_auth_method"
-  type        = "String"
-  value       = var.opa_management_github_auth_method
-  description = "GitHub authentication method for the OPA Management consumer (GITHUB_AUTH_METHOD)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "opa_management_github_api_url" {
-  count = var.enable_opa_management ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/opa_management/github_api_url"
-  type        = "String"
-  value       = var.opa_management_github_api_url
-  description = "GitHub API base URL for the OPA Management consumer (GITHUB_API_URL)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "opa_management_github_owner" {
-  count = var.enable_opa_management ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/opa_management/github_owner"
-  type        = "String"
-  value       = var.opa_management_github_owner
-  description = "GitHub organisation that holds the OPA Policies repository (GITHUB_OWNER)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "opa_management_github_repo" {
-  count = var.enable_opa_management ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/opa_management/github_repo"
-  type        = "String"
-  value       = var.opa_management_github_repo
-  description = "GitHub repository name that holds the OPA policies (GITHUB_REPO)"
-  overwrite   = true
-
-  tags = local.common_tags
-}
-
-resource "aws_ssm_parameter" "opa_management_github_app_jwt_lifetime_seconds" {
-  count = var.enable_opa_management ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/opa_management/github_app_jwt_lifetime_seconds"
-  type        = "String"
-  value       = var.opa_management_github_app_jwt_lifetime_seconds
 resource "aws_ssm_parameter" "opa_mgmt_github_app_jwt_lifetime_seconds" {
   count = var.enable_opa_management ? 1 : 0
 
@@ -1481,13 +1448,6 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_jwt_lifetime_seconds" {
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "opa_management_github_app_token_refresh_skew_minutes" {
-  count = var.enable_opa_management ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/opa_management/github_app_token_refresh_skew_minutes"
-  type        = "String"
-  value       = var.opa_management_github_app_token_refresh_skew_minutes
-  description = "Minutes before token expiry at which to renew the GitHub App token (GITHUB_APP_TOKEN_REFRESH_SKEW_MINUTES)"
 resource "aws_ssm_parameter" "opa_mgmt_github_app_token_refresh_skew_minutes" {
   count = var.enable_opa_management ? 1 : 0
 
@@ -1500,13 +1460,6 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_token_refresh_skew_minutes" {
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "opa_management_github_app_private_key_path" {
-  count = var.enable_opa_management ? 1 : 0
-
-  name        = "${local.ssm_prefix}/secgov/opa_management/github_app_private_key_path"
-  type        = "String"
-  value       = var.opa_management_github_app_private_key_path
-  description = "Path to GitHub App private key file inside the container — empty when using GITHUB_APP_PRIVATE_KEY env var (GITHUB_APP_PRIVATE_KEY_PATH)"
 resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
   count = var.enable_opa_management ? 1 : 0
@@ -1515,6 +1468,42 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key" {
   type        = "SecureString"
   value       = var.opa_mgmt_github_app_private_key
   description = "GitHub App private key PEM (GITHUB_APP_PRIVATE_KEY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_github_auth_method" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_auth_method"
+  type        = "String"
+  value       = var.opa_mgmt_github_auth_method
+  description = "GitHub authentication method for OPA Management (GITHUB_AUTH_METHOD)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_github_api_url" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_api_url"
+  type        = "String"
+  value       = var.opa_mgmt_github_api_url
+  description = "GitHub API base URL for OPA Management (GITHUB_API_URL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key_path" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_app_private_key_path"
+  type        = "String"
+  value       = var.opa_mgmt_github_app_private_key_path
+  description = "Path to GitHub App private key file inside the container (GITHUB_APP_PRIVATE_KEY_PATH)"
   overwrite   = true
 
   tags = local.common_tags
