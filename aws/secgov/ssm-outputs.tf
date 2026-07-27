@@ -1161,6 +1161,26 @@ resource "aws_ssm_parameter" "opa_management_log_level" {
   type        = "String"
   value       = var.opa_management_log_level
   description = "Log level for the OPA Management consumer (LOG_LEVEL)"
+# SSM Parameter Store — OPA Management Backend
+# =============================================================================
+# Application-specific SSM parameters for the OPA Management Backend
+# (FastAPI service). Created when enable_opa_management = true.
+# Defaults are derived from backend/config/config.py in 312826_OPA-Management.
+#
+# Parameters that already exist in other modules (Kafka bootstrap servers,
+# audit DB credentials, Keycloak URL, etc.) are NOT duplicated here — the
+# pipeline reads them directly from their canonical SSM paths.
+# =============================================================================
+
+# ── OPA ──────────────────────────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "opa_mgmt_opa_rules_root" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/opa_rules_root"
+  type        = "String"
+  value       = var.opa_mgmt_opa_rules_root
+  description = "OPA rules root path (OPA_RULES_ROOT)"
   overwrite   = true
 
   tags = local.common_tags
@@ -1173,6 +1193,16 @@ resource "aws_ssm_parameter" "opa_management_github_target_branch" {
   type        = "String"
   value       = var.opa_management_github_target_branch
   description = "Target branch the OPA Management consumer pushes OPA policy changes to (GITHUB_TARGET_BRANCH)"
+# ── GitHub ───────────────────────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "opa_mgmt_github_pat" {
+  #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_pat"
+  type        = "SecureString"
+  value       = var.opa_mgmt_github_pat
+  description = "GitHub Personal Access Token for OPA Management (GITHUB_PAT)"
   overwrite   = true
 
   tags = local.common_tags
@@ -1185,6 +1215,13 @@ resource "aws_ssm_parameter" "opa_management_consumer_replicas" {
   type        = "String"
   value       = tostring(var.opa_management_consumer_replicas)
   description = "Number of OPA Management consumer pod replicas (REPLICAS)"
+resource "aws_ssm_parameter" "opa_mgmt_github_owner" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_owner"
+  type        = "String"
+  value       = var.opa_mgmt_github_owner
+  description = "GitHub organisation/owner for OPA policy repository (GITHUB_OWNER)"
   overwrite   = true
 
   tags = local.common_tags
@@ -1197,6 +1234,13 @@ resource "aws_ssm_parameter" "opa_management_consumer_requests_cpu" {
   type        = "String"
   value       = var.opa_management_consumer_requests_cpu
   description = "CPU request for the OPA Management consumer pod (CPU_REQUEST)"
+resource "aws_ssm_parameter" "opa_mgmt_github_repo" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_repo"
+  type        = "String"
+  value       = var.opa_mgmt_github_repo
+  description = "GitHub repository name for OPA policies (GITHUB_REPO)"
   overwrite   = true
 
   tags = local.common_tags
@@ -1209,6 +1253,13 @@ resource "aws_ssm_parameter" "opa_management_consumer_limits_cpu" {
   type        = "String"
   value       = var.opa_management_consumer_limits_cpu
   description = "CPU limit for the OPA Management consumer pod (CPU_LIMIT)"
+resource "aws_ssm_parameter" "opa_mgmt_github_target_branch" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_target_branch"
+  type        = "String"
+  value       = var.opa_mgmt_github_target_branch
+  description = "Target branch for OPA policy commits (GITHUB_TARGET_BRANCH)"
   overwrite   = true
 
   tags = local.common_tags
@@ -1221,6 +1272,13 @@ resource "aws_ssm_parameter" "opa_management_consumer_requests_memory" {
   type        = "String"
   value       = var.opa_management_consumer_requests_memory
   description = "Memory request for the OPA Management consumer pod (MEMORY_REQUEST)"
+resource "aws_ssm_parameter" "opa_mgmt_github_app_id" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_app_id"
+  type        = "String"
+  value       = var.opa_mgmt_github_app_id
+  description = "GitHub App ID for OPA Management (GITHUB_APP_ID)"
   overwrite   = true
 
   tags = local.common_tags
@@ -1233,6 +1291,13 @@ resource "aws_ssm_parameter" "opa_management_consumer_limits_memory" {
   type        = "String"
   value       = var.opa_management_consumer_limits_memory
   description = "Memory limit for the OPA Management consumer pod (MEMORY_LIMIT)"
+resource "aws_ssm_parameter" "opa_mgmt_github_app_installation_id" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_app_installation_id"
+  type        = "String"
+  value       = var.opa_mgmt_github_app_installation_id
+  description = "GitHub App installation ID (GITHUB_APP_INSTALLATION_ID)"
   overwrite   = true
 
   tags = local.common_tags
@@ -1404,6 +1469,12 @@ resource "aws_ssm_parameter" "opa_management_github_app_jwt_lifetime_seconds" {
   name        = "${local.ssm_prefix}/secgov/opa_management/github_app_jwt_lifetime_seconds"
   type        = "String"
   value       = var.opa_management_github_app_jwt_lifetime_seconds
+resource "aws_ssm_parameter" "opa_mgmt_github_app_jwt_lifetime_seconds" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_app_jwt_lifetime_seconds"
+  type        = "String"
+  value       = var.opa_mgmt_github_app_jwt_lifetime_seconds
   description = "GitHub App JWT lifetime in seconds (GITHUB_APP_JWT_LIFETIME_SECONDS)"
   overwrite   = true
 
@@ -1417,6 +1488,13 @@ resource "aws_ssm_parameter" "opa_management_github_app_token_refresh_skew_minut
   type        = "String"
   value       = var.opa_management_github_app_token_refresh_skew_minutes
   description = "Minutes before token expiry at which to renew the GitHub App token (GITHUB_APP_TOKEN_REFRESH_SKEW_MINUTES)"
+resource "aws_ssm_parameter" "opa_mgmt_github_app_token_refresh_skew_minutes" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_app_token_refresh_skew_minutes"
+  type        = "String"
+  value       = var.opa_mgmt_github_app_token_refresh_skew_minutes
+  description = "Minutes before expiry to refresh GitHub App token (GITHUB_APP_TOKEN_REFRESH_SKEW_MINUTES)"
   overwrite   = true
 
   tags = local.common_tags
@@ -1429,6 +1507,254 @@ resource "aws_ssm_parameter" "opa_management_github_app_private_key_path" {
   type        = "String"
   value       = var.opa_management_github_app_private_key_path
   description = "Path to GitHub App private key file inside the container — empty when using GITHUB_APP_PRIVATE_KEY env var (GITHUB_APP_PRIVATE_KEY_PATH)"
+resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key" {
+  #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_app_private_key"
+  type        = "SecureString"
+  value       = var.opa_mgmt_github_app_private_key
+  description = "GitHub App private key PEM (GITHUB_APP_PRIVATE_KEY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ── Keycloak (OPA Management–specific) ───────────────────────────────────────
+
+resource "aws_ssm_parameter" "opa_mgmt_keycloak_redirect_uri" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/keycloak_redirect_uri"
+  type        = "String"
+  value       = var.opa_mgmt_keycloak_redirect_uri
+  description = "OIDC redirect URI for OPA Management login (KEYCLOAK_REDIRECT_URI)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_keycloak_scopes" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/keycloak_scopes"
+  type        = "String"
+  value       = var.opa_mgmt_keycloak_scopes
+  description = "OIDC scopes requested during login (KEYCLOAK_SCOPES)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_keycloak_idp_hint" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/keycloak_idp_hint"
+  type        = "String"
+  value       = var.opa_mgmt_keycloak_idp_hint
+  description = "Keycloak IDP hint to skip login screen (KEYCLOAK_IDP_HINT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_keycloak_frontend_url" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/keycloak_frontend_url"
+  type        = "String"
+  value       = var.opa_mgmt_keycloak_frontend_url
+  description = "Frontend URL for post-login redirect (KEYCLOAK_FRONTEND_URL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_cookie_secure" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/cookie_secure"
+  type        = "String"
+  value       = var.opa_mgmt_cookie_secure
+  description = "Set Secure flag on auth cookies (COOKIE_SECURE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_auth_cookie_name" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/auth_cookie_name"
+  type        = "String"
+  value       = var.opa_mgmt_auth_cookie_name
+  description = "Name of the authentication cookie (AUTH_COOKIE_NAME)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_session_secret" {
+  #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/session_secret"
+  type        = "SecureString"
+  value       = var.opa_mgmt_session_secret
+  description = "Session middleware secret key (SESSION_SECRET)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ── Decision API ─────────────────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "opa_mgmt_decision_api_timeout_seconds" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/decision_api_timeout_seconds"
+  type        = "String"
+  value       = var.opa_mgmt_decision_api_timeout_seconds
+  description = "HTTP timeout in seconds for Decision API calls (DECISION_API_TIMEOUT_SECONDS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ── PostgreSQL (OPA Management–specific) ─────────────────────────────────────
+
+resource "aws_ssm_parameter" "opa_mgmt_postgres_schema" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/postgres_schema"
+  type        = "String"
+  value       = var.opa_mgmt_postgres_schema
+  description = "PostgreSQL schema for OPA Management jobs (POSTGRES_SCHEMA)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_postgres_table_opa_management_jobs" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/postgres_table_opa_management_jobs"
+  type        = "String"
+  value       = var.opa_mgmt_postgres_table_opa_management_jobs
+  description = "PostgreSQL table for OPA Management jobs (POSTGRES_TABLE_OPA_MANAGEMENT_JOBS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_postgres_dsn" {
+  #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
+  count = var.enable_opa_management && (var.opa_mgmt_postgres_dsn != "" || local.opa_mgmt_postgres_dsn_constructed != "") ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/postgres_dsn"
+  type        = "SecureString"
+  value       = var.opa_mgmt_postgres_dsn != "" ? var.opa_mgmt_postgres_dsn : local.opa_mgmt_postgres_dsn_constructed
+  description = "Full PostgreSQL DSN override (POSTGRES_DSN)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ── Kafka (OPA Management–specific overrides) ───────────────────────────────
+
+resource "aws_ssm_parameter" "opa_mgmt_kafka_security_protocol" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/kafka_security_protocol"
+  type        = "String"
+  value       = var.kafka_security_protocol
+  description = "Kafka security protocol for OPA Management (KAFKA_SECURITY_PROTOCOL)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_kafka_sasl_mechanism" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/kafka_sasl_mechanism"
+  type        = "String"
+  value       = var.kafka_sasl_mechanism
+  description = "Kafka SASL mechanism for OPA Management (KAFKA_SASL_MECHANISM)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_kafka_ssl_ca_location" {
+  count = var.enable_opa_management && var.enable_kafka_topics ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/kafka_ssl_ca_location"
+  type        = "String"
+  value       = data.aws_ssm_parameter.kafka_ssl_ca_location[0].value
+  description = "Kafka SSL CA certificate location for OPA Management (KAFKA_SSL_CA_LOCATION)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+# ── Pod Resources & Scaling ──────────────────────────────────────────────────
+
+resource "aws_ssm_parameter" "opa_mgmt_requests_cpu" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/requests_cpu"
+  type        = "String"
+  value       = var.opa_mgmt_resources.requests_cpu
+  description = "CPU request for OPA Management backend pods (CPU_REQUEST)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_requests_memory" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/requests_memory"
+  type        = "String"
+  value       = var.opa_mgmt_resources.requests_memory
+  description = "Memory request for OPA Management backend pods (MEMORY_REQUEST)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_limits_cpu" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/limits_cpu"
+  type        = "String"
+  value       = var.opa_mgmt_resources.limits_cpu
+  description = "CPU limit for OPA Management backend pods (CPU_LIMIT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_limits_memory" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/limits_memory"
+  type        = "String"
+  value       = var.opa_mgmt_resources.limits_memory
+  description = "Memory limit for OPA Management backend pods (MEMORY_LIMIT)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_replicas" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/replicas"
+  type        = "String"
+  value       = tostring(var.opa_mgmt_replicas)
+  description = "Number of OPA Management backend pod replicas (REPLICAS)"
   overwrite   = true
 
   tags = local.common_tags
