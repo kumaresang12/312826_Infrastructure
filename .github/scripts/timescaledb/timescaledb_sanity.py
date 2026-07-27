@@ -316,7 +316,17 @@ def check_db_write_read_cleanup(test_case: str = "TC-PRIVATE-TIMESCALEDB-004") -
     connection = None
     cursor = None
 
-    logger.info("===> Running %s write/read/cleanup check <===", COMPONENT_NAME_FRIENDLY)
+    logger.info(
+        "===> [%s] Running %s write/read/cleanup check at %s:%d/%s (schema=%s, table=%s, key=%s) <===",
+        test_case,
+        COMPONENT_NAME_FRIENDLY,
+        TIMESCALEDB_HOST,
+        TIMESCALEDB_PORT,
+        TIMESCALEDB_DB_NAME,
+        schema_name,
+        table_name,
+        key_value,
+    )
 
     try:
         connection = psycopg2.connect(

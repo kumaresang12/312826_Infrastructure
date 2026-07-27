@@ -150,6 +150,15 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "azure-openai-text-embedding-3-large-eastus"
+    litellm_params = {
+      model       = "azure/text-embedding-3-large"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
+  {
     model_name = "azure-claude-opus-4-7"
     litellm_params = {
       model       = "azure_ai/claude-opus-4-7"
