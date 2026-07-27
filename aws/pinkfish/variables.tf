@@ -610,3 +610,31 @@ variable "admin_app_key_name" {
   type        = string
   default     = ""
 }
+
+# =============================================================================
+# Transit Gateway Configuration
+# =============================================================================
+
+variable "enable_transit_gateway" {
+  description = "Enable Transit Gateway for VPN connectivity"
+  type        = bool
+  default     = false
+}
+
+variable "tgw_amazon_side_asn" {
+  description = "Amazon side ASN for the Transit Gateway"
+  type        = number
+  default     = 64512
+}
+
+variable "hub_transit_gateway_id" {
+  description = "Transit Gateway ID in the hub account (where VPN terminates)"
+  type        = string
+  default     = ""
+}
+
+variable "hub_account_id" {
+  description = "AWS account ID of the hub account (for TGW peering)"
+  type        = string
+  default     = ""
+}

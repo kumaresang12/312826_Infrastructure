@@ -44,3 +44,8 @@ mcpfarm = {
 
 # Admin EC2 key pair (imported to Engineering account)
 admin_app_key_name = "pinkfish-admin"
+
+# Transit Gateway for VPN connectivity
+enable_transit_gateway = true
+hub_transit_gateway_id = "tgw-0575030734f8bdfcc"  # Hub TGW that other Engineering VPCs peer with
+hub_account_id         = "262578989018"            # Hub account that owns the TGW

@@ -20,22 +20,22 @@ resource "random_password" "oauth_encryption_key" {
 }
 
 resource "random_password" "token_encryption_key" {
-  count   = local.is_full_mode ? 1 : 0
-  length  = 32
-  special = false
-  upper   = false
-  lower   = true
-  numeric = true
+  count            = local.is_full_mode ? 1 : 0
+  length           = 32
+  special          = false
+  upper            = false
+  lower            = true
+  numeric          = true
   override_special = ""
 }
 
 resource "random_password" "admin_token" {
-  count   = local.is_full_mode ? 1 : 0
-  length  = 32
-  special = false
-  upper   = false
-  lower   = true
-  numeric = true
+  count            = local.is_full_mode ? 1 : 0
+  length           = 32
+  special          = false
+  upper            = false
+  lower            = true
+  numeric          = true
   override_special = ""
 }
 

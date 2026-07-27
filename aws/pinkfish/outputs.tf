@@ -67,3 +67,13 @@ output "mcpfarm_cluster_name" {
 output "mcpfarm_service_name" {
   value = local.is_full_mode ? aws_ecs_service.this["mcpfarm"].name : ""
 }
+
+output "transit_gateway" {
+  description = "Transit Gateway details for VPN connectivity"
+  value = var.enable_transit_gateway ? {
+    id                    = aws_ec2_transit_gateway.this[0].id
+    arn                   = aws_ec2_transit_gateway.this[0].arn
+    vpc_attachment_id     = aws_ec2_transit_gateway_vpc_attachment.this[0].id
+    peering_attachment_id = var.hub_transit_gateway_id != "" ? aws_ec2_transit_gateway_peering_attachment.hub[0].id : null
+  } : null
+}
