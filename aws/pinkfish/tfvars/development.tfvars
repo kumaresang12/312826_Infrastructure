@@ -41,3 +41,6 @@ mcpfarm = {
   health_path    = "/"
   health_matcher = "200-499"
 }
+
+# Admin EC2 key pair (imported to Engineering account)
+admin_app_key_name = "pinkfish-admin"

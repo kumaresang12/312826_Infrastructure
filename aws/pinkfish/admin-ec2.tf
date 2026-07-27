@@ -188,7 +188,7 @@ resource "aws_instance" "admin_app" {
     delete_on_termination = true
   }
 
-  user_data = base64encode(templatefile("${path.module}/templates/admin-app-userdata.sh", {
+  user_data_base64 = base64encode(templatefile("${path.module}/templates/admin-app-userdata.sh", {
     aws_region      = var.aws_region
     ssm_prefix      = local.ssm_prefix
     pinkconnect_url = local.pinkconnect_url
