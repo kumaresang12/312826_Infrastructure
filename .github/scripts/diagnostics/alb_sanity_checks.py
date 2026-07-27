@@ -1779,16 +1779,27 @@ def _discover_litellm_internal_alb(
         except ClientError as e:
             return None, f"explicit name lookup failed for '{explicit_alb_name}': {e}"
 
-    env_albs = _environment_albs_by_cluster_tag(
-        env=env,
-        elb=elb,
-        cluster_tag_key=cluster_tag_key,
-        excluded_alb_names=excluded_alb_names,
-    )
-    litellm_candidates = [
-        lb for lb in env_albs
+    all_albs = _list_application_load_balancers(elb)
+    litellm_prefiltered = [
+        lb
+        for lb in all_albs
         if "litellm" in str(lb.get("LoadBalancerName", "")).lower()
         and str(lb.get("Scheme", "")).lower() == "internal"
+        and str(lb.get("LoadBalancerName", "")).strip().lower() not in excluded
+    ]
+
+    prefiltered_arns = [
+        str(lb.get("LoadBalancerArn", ""))
+        for lb in litellm_prefiltered
+        if lb.get("LoadBalancerArn")
+    ]
+    tags_by_arn = _alb_tags_by_arn(elb, prefiltered_arns)
+
+    litellm_candidates = [
+        lb
+        for lb in litellm_prefiltered
+        if tags_by_arn.get(str(lb.get("LoadBalancerArn", "")), {}).get(cluster_tag_key, "")
+        == expected_cluster
     ]
     if not litellm_candidates:
         return None, (
