@@ -170,6 +170,8 @@ spec:
               containerPort: 8080
             - name: https
               containerPort: 8443
+            - name: management
+              containerPort: 9000
           readinessProbe:
             httpGet:
               path: /keycloak/realms/master

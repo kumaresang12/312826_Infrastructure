@@ -10,6 +10,12 @@ spec:
     - name: http
       port: 8080
       targetPort: 8080
+    # Management port — exposes /metrics and /health for Prometheus scraping.
+    # Not routed via ALB so only reachable within the cluster. No authentication
+    # on this interface by default — any in-cluster pod can scrape it.
+    - name: management
+      port: 9000
+      targetPort: 9000
   selector:
     app: keycloak
   type: NodePort
