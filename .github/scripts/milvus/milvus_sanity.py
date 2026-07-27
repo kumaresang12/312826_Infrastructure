@@ -63,6 +63,7 @@ COMPONENT_NAME: Final[str] = "milvus"
 
 # Initialise shared base (logging, results, env context)
 _base: SanityBase = SanityBase(COMPONENT_NAME, MILVUS_ENDPOINT)
+IS_PRODUCTION: Final[bool] = _base.is_production()
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
@@ -1235,13 +1236,12 @@ def milvus_sanity_main() -> None:
     # Step 11: Check Pulsar Proxy health
     check_pulsar_proxy()
 
-    # Step 12: Semantic vector search check (Milvus collection lifecycle)
-    env_type = (_base.ENVIRONMENT_TYPE or "").strip().lower()
-    if env_type == "development":
-        logger.info("===> Skipping semantic vector search check (ENVIRONMENT_TYPE=development) <===")
+    # Step 12: Semantic vector workflow check (mutating; non-production only)
+    if IS_PRODUCTION:
+        logger.info("===> Skipping semantic vector workflow check (production/read-only mode) <===")
         results.add_skipped(
             "Milvus Semantic Vector Search",
-            f"ENVIRONMENT_TYPE={_base.ENVIRONMENT_TYPE}; semantic vector test runs only in non-development environments",
+            f"ENVIRONMENT_TYPE={_base.ENVIRONMENT_TYPE}; production/read-only mode - semantic vector workflow mutation checks are disabled",
             test_case="TC-PRIVATE-MILVUS-011",
         )
     else:
