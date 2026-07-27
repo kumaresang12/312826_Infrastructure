@@ -366,6 +366,15 @@ resource "aws_ssm_parameter" "canvas_client_id" {
   tags = local.module_tags
 }
 
+resource "aws_ssm_parameter" "canvas_client_secret" {
+  name        = "${local.ssm_prefix}/canvas/keycloak/client_secret"
+  type        = "String"
+  value       = keycloak_openid_client.canvas.client_secret
+  description = "Keycloak client Secret for canvas (public client)"
+
+  tags = local.module_tags
+}
+
 resource "aws_ssm_parameter" "canvas_backend_client_id" {
   name        = "${local.ssm_prefix}/canvas/keycloak/backend_client_id"
   type        = "String"
