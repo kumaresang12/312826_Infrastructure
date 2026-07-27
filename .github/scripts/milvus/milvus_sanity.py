@@ -75,22 +75,25 @@ def _urlopen_with_retry(req: Request,
                         timeout: int = MILVUS_CONNECTION_TIMEOUT,
                         max_retries: int = HTTP_MAX_RETRIES,
                         delay: float = HTTP_RETRY_DELAY_S) -> http.client.HTTPResponse:
-    """Call urlopen with automatic retries on transient connection errors.
+    """Execute an HTTP request with retry/backoff for transient transport failures.
 
-    Retries on RemoteDisconnected and ConnectionResetError which are common
-    when services (e.g. Pulsar Broker) are briefly unavailable.
+    This helper wraps ``urllib.request.urlopen`` and retries when connections are
+    dropped before a valid HTTP response is returned. Delay grows exponentially
+    across attempts: ``delay * 2^(attempt-1)``.
 
     Args:
-        req: The urllib Request object.
-        timeout: Socket timeout in seconds.
-        max_retries: Maximum number of attempts (default from HTTP_MAX_RETRIES).
-        delay: Seconds to wait between retries (doubles each retry).
+        req: Fully prepared urllib request (method, URL, headers, optional body).
+        timeout: Socket timeout in seconds for each individual attempt.
+        max_retries: Maximum number of total attempts including the first try.
+        delay: Base delay in seconds used for exponential backoff.
 
     Returns:
-        The HTTPResponse from a successful urlopen call.
+        Successful HTTP response object from ``urlopen``.
 
     Raises:
-        The last exception if all retries are exhausted.
+        http.client.RemoteDisconnected: When all attempts fail with remote disconnects.
+        ConnectionResetError: When all attempts fail with reset connections.
+        ConnectionAbortedError: When all attempts fail with aborted connections.
     """
     last_exc: Exception | None = None
     for attempt in range(1, max_retries + 1):
@@ -117,6 +120,12 @@ def check_db_connection(test_case: str = "TC-PRIVATE-MILVUS-001") -> None:
     and that we can successfully list databases and describe the target database.
 
     Security note: Only connects to the configured internal endpoint.
+
+    Args:
+        test_case: Test-case identifier emitted in the aggregated sanity report.
+
+    Returns:
+        None. Result status is recorded through the shared ``results`` collector.
     """
     FUNCTION_NAME: Final[str] = "Milvus DB"
     client: MilvusClient | None = None
@@ -162,7 +171,14 @@ def check_db_connection(test_case: str = "TC-PRIVATE-MILVUS-001") -> None:
 
 
 def _is_embedding_model_name(model_name: str) -> bool:
-    """Return True when a model name appears to be an embedding model."""
+    """Determine whether a model identifier likely represents an embedding model.
+
+    Args:
+        model_name: Candidate model identifier from model-discovery responses.
+
+    Returns:
+        True when known embedding markers are present, otherwise False.
+    """
     normalized = model_name.lower()
     markers = (
         "text-embedding",
@@ -179,6 +195,17 @@ def _resolve_embedding_model_for_semantic_check() -> str:
     Priority:
       1. MILVUS_SEMANTIC_SEARCH_EMBEDDING_MODEL when explicitly set
       2. First embedding model discovered from /v1/models
+
+    Args:
+        None.
+
+    Returns:
+        Resolved embedding model identifier used for vector generation.
+
+    Raises:
+        ValueError: If model discovery fails or no embedding model is found.
+        HTTPError: If the model endpoint returns an HTTP error.
+        URLError: If the model endpoint is unreachable.
     """
     if MILVUS_SEMANTIC_SEARCH_EMBEDDING_MODEL:
         logger.debug(
@@ -212,7 +239,19 @@ def _resolve_embedding_model_for_semantic_check() -> str:
 
 
 def _generate_embedding_vector(text: str, model_name: str) -> list[float]:
-    """Generate one embedding vector using /v1/embeddings."""
+    """Generate a single embedding vector via the configured embeddings endpoint.
+
+    Args:
+        text: Input text to embed.
+        model_name: Embedding model ID resolved for the semantic workflow.
+
+    Returns:
+        Dense embedding vector as a list of floats.
+
+    Raises:
+        ValueError: If the response status/shape is invalid or vector is empty.
+        TypeError: If vector values are not numeric.
+    """
     embeddings_url = f"{MILVUS_EMBEDDING_ENDPOINT.rstrip('/')}/v1/embeddings"
     payload = json.dumps({"model": model_name, "input": text}).encode("utf-8")
     headers: dict[str, str] = {
@@ -244,6 +283,13 @@ def _generate_local_embedding_vector(text: str, dim: int = MILVUS_LOCAL_EMBEDDIN
 
     This fallback avoids external embedding dependencies in environments where
     MILVUS_EMBEDDING_API_KEY / LITELLM_API_KEY is not available.
+
+    Args:
+        text: Input text to embed.
+        dim: Output vector dimensionality.
+
+    Returns:
+        Deterministic, L2-normalized vector representation of ``text``.
     """
     normalized_chars = [ch.lower() if ch.isalnum() else " " for ch in text]
     tokens = "".join(normalized_chars).split()
@@ -267,13 +313,33 @@ def _generate_local_embedding_vector(text: str, dim: int = MILVUS_LOCAL_EMBEDDIN
 
 
 def _add_substep_passed(function_name: str, details: str, started_at: float, test_case: str) -> None:
-    """Add a passed result for a semantic-search sub-step."""
+    """Record a passed semantic-workflow sub-step with computed response time.
+
+    Args:
+        function_name: Human-readable step name displayed in the report.
+        details: Diagnostic details attached to the test result.
+        started_at: ``time.perf_counter()`` timestamp captured at step start.
+        test_case: Test-case identifier for this sub-step.
+
+    Returns:
+        None.
+    """
     response_time_ms: int = int((time.perf_counter() - started_at) * 1000)
     results.add_passed(function_name, details, response_time_ms, test_case=test_case)
 
 
 def _add_substep_failed(function_name: str, details: str, started_at: float, test_case: str) -> None:
-    """Add a failed result for a semantic-search sub-step."""
+    """Record a failed semantic-workflow sub-step with computed response time.
+
+    Args:
+        function_name: Human-readable step name displayed in the report.
+        details: Failure details attached to the test result.
+        started_at: ``time.perf_counter()`` timestamp captured at step start.
+        test_case: Test-case identifier for this sub-step.
+
+    Returns:
+        None.
+    """
     response_time_ms: int = int((time.perf_counter() - started_at) * 1000)
     results.add_failed(function_name, details, response_time_ms, test_case=test_case)
 
@@ -282,7 +348,24 @@ def _query_records_by_ids(client: MilvusClient,
                           collection_name: str,
                           ids: list[int],
                           output_fields: list[str]) -> list[dict[str, Any]]:
-    """Query records by primary-key ids with expression fallbacks."""
+    """Query records by primary-key IDs using fallback filter syntax variants.
+
+    Some Milvus client/server combinations accept either ``id in [..]`` or
+    ``id in (..)`` filter syntax. This helper tries both and normalizes the
+    response to ``list[dict]``.
+
+    Args:
+        client: Active Milvus client instance.
+        collection_name: Collection to query.
+        ids: Primary-key values expected in the collection.
+        output_fields: Fields to request in query output.
+
+    Returns:
+        List of result rows as dictionaries.
+
+    Raises:
+        ValueError: If all filter variants fail or response shape is unsupported.
+    """
     expressions = [
         f"id in [{', '.join(str(item) for item in ids)}]",
         f"id in ({', '.join(str(item) for item in ids)})",
@@ -310,7 +393,14 @@ def _query_records_by_ids(client: MilvusClient,
 
 
 def _extract_top_hit(search_result: Any) -> Any:
-    """Extract top hit from Milvus search response across known shapes."""
+    """Extract the first search hit from multiple known Milvus response shapes.
+
+    Args:
+        search_result: Raw return value of ``MilvusClient.search``.
+
+    Returns:
+        First hit object/dict when available, otherwise ``None``.
+    """
     if not search_result:
         return None
 
@@ -334,9 +424,21 @@ def _extract_top_hit(search_result: Any) -> Any:
     return None
 
 
-def _milvus_semantic_step_12a_preflight(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011A") -> None:
-    """12.1 preflight mode and model resolution."""
-    function_name: Final[str] = "Milvus Semantic 12.1 Preflight"
+def _milvus_semantic_step_11a_preflight(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011A") -> None:
+    """11.1 Preflight: resolve embedding mode/model and generate all vectors.
+
+    This step chooses remote embeddings when an API key is available, otherwise
+    falls back to deterministic local embeddings. It stores generated vectors
+    and metadata in ``state`` for downstream sub-steps.
+
+    Args:
+        state: Shared mutable workflow state dictionary.
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
+    """
+    function_name: Final[str] = "Milvus Semantic 11.1 Preflight"
     started_at: float = time.perf_counter()
 
     try:
@@ -390,9 +492,17 @@ def _milvus_semantic_step_12a_preflight(state: dict[str, Any], test_case: str = 
         raise
 
 
-def _milvus_semantic_step_12b_dimension_consistency(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011B") -> None:
-    """12.2 embedding dimension consistency check."""
-    function_name: Final[str] = "Milvus Semantic 12.2 Dimension Consistency"
+def _milvus_semantic_step_11b_dimension_consistency(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011B") -> None:
+    """11.2 Validate that all generated vectors share the same dimension.
+
+    Args:
+        state: Shared mutable workflow state dictionary.
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
+    """
+    function_name: Final[str] = "Milvus Semantic 11.2 Dimension Consistency"
     started_at: float = time.perf_counter()
 
     try:
@@ -416,9 +526,17 @@ def _milvus_semantic_step_12b_dimension_consistency(state: dict[str, Any], test_
         raise
 
 
-def _milvus_semantic_step_12c_collection_readiness(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011C") -> None:
-    """12.3 collection schema creation and readiness checks."""
-    function_name: Final[str] = "Milvus Semantic 12.3 Collection Readiness"
+def _milvus_semantic_step_11c_collection_readiness(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011C") -> None:
+    """11.3 Create, index, and load a temporary collection for the workflow.
+
+    Args:
+        state: Shared mutable workflow state dictionary.
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
+    """
+    function_name: Final[str] = "Milvus Semantic 11.3 Collection Readiness"
     started_at: float = time.perf_counter()
 
     try:
@@ -456,9 +574,17 @@ def _milvus_semantic_step_12c_collection_readiness(state: dict[str, Any], test_c
         raise
 
 
-def _milvus_semantic_step_12d_insert_durability(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011D") -> None:
-    """12.4 vector insert and durability verification."""
-    function_name: Final[str] = "Milvus Semantic 12.4 Insert Durability"
+def _milvus_semantic_step_11d_insert_durability(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011D") -> None:
+    """11.4 Insert test rows and verify they become query-visible and durable.
+
+    Args:
+        state: Shared mutable workflow state dictionary.
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
+    """
+    function_name: Final[str] = "Milvus Semantic 11.4 Insert Durability"
     started_at: float = time.perf_counter()
 
     try:
@@ -518,9 +644,17 @@ def _milvus_semantic_step_12d_insert_durability(state: dict[str, Any], test_case
         raise
 
 
-def _milvus_semantic_step_12e_semantic_top1(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011E") -> None:
-    """12.5 semantic top-1 validation."""
-    function_name: Final[str] = "Milvus Semantic 12.5 Top-1"
+def _milvus_semantic_step_11e_semantic_top1(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011E") -> None:
+    """11.5 Run a semantic top-1 search and validate expected best match.
+
+    Args:
+        state: Shared mutable workflow state dictionary.
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
+    """
+    function_name: Final[str] = "Milvus Semantic 11.5 Top-1"
     started_at: float = time.perf_counter()
 
     try:
@@ -602,9 +736,17 @@ def _milvus_semantic_step_12e_semantic_top1(state: dict[str, Any], test_case: st
         raise
 
 
-def _milvus_semantic_step_12f_scalar_query(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011F") -> None:
-    """12.6 scalar query validation (id/sentence retrieval)."""
-    function_name: Final[str] = "Milvus Semantic 12.6 Scalar Query"
+def _milvus_semantic_step_11f_scalar_query(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011F") -> None:
+    """11.6 Validate scalar retrieval by querying inserted IDs and sentences.
+
+    Args:
+        state: Shared mutable workflow state dictionary.
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
+    """
+    function_name: Final[str] = "Milvus Semantic 11.6 Scalar Query"
     started_at: float = time.perf_counter()
 
     try:
@@ -643,9 +785,17 @@ def _milvus_semantic_step_12f_scalar_query(state: dict[str, Any], test_case: str
         raise
 
 
-def _milvus_semantic_step_12g_cleanup(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011G") -> None:
-    """12.7 cleanup and post-check (collection absence)."""
-    function_name: Final[str] = "Milvus Semantic 12.7 Cleanup"
+def _milvus_semantic_step_11g_cleanup(state: dict[str, Any], test_case: str = "TC-PRIVATE-MILVUS-011G") -> None:
+    """11.7 Drop temporary collection and verify cleanup completion.
+
+    Args:
+        state: Shared mutable workflow state dictionary.
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
+    """
+    function_name: Final[str] = "Milvus Semantic 11.7 Cleanup"
     started_at: float = time.perf_counter()
     client: MilvusClient | None = state.get("client")
 
@@ -683,7 +833,17 @@ def _milvus_semantic_step_12g_cleanup(state: dict[str, Any], test_case: str = "T
 
 
 def check_vector_workflow(test_case: str = "TC-PRIVATE-MILVUS-011") -> None:
-    """Run Milvus semantic checks split into explicit sub-steps (011A-011G)."""
+    """Execute the end-to-end Milvus vector workflow using sub-steps 011A-011G.
+
+    The workflow creates a temporary collection, inserts test vectors, validates
+    semantic and scalar retrieval behavior, and performs guaranteed cleanup.
+
+    Args:
+        test_case: Parent test-case identifier used for aggregate reporting.
+
+    Returns:
+        None.
+    """
     function_name: Final[str] = "Milvus Semantic Vector Search"
     request_started_at: float = time.perf_counter()
     state: dict[str, Any] = {}
@@ -706,17 +866,17 @@ def check_vector_workflow(test_case: str = "TC-PRIVATE-MILVUS-011") -> None:
 
     semantic_failed = False
     try:
-        _milvus_semantic_step_12a_preflight(state)
-        _milvus_semantic_step_12b_dimension_consistency(state)
-        _milvus_semantic_step_12c_collection_readiness(state)
-        _milvus_semantic_step_12d_insert_durability(state)
-        _milvus_semantic_step_12e_semantic_top1(state)
-        _milvus_semantic_step_12f_scalar_query(state)
+        _milvus_semantic_step_11a_preflight(state)
+        _milvus_semantic_step_11b_dimension_consistency(state)
+        _milvus_semantic_step_11c_collection_readiness(state)
+        _milvus_semantic_step_11d_insert_durability(state)
+        _milvus_semantic_step_11e_semantic_top1(state)
+        _milvus_semantic_step_11f_scalar_query(state)
     except (HTTPError, URLError, MilvusException, ConnectionError, TimeoutError, ValueError, TypeError, OSError):
         semantic_failed = True
     finally:
         try:
-            _milvus_semantic_step_12g_cleanup(state)
+            _milvus_semantic_step_11g_cleanup(state)
         except (MilvusException, ConnectionError, TimeoutError, ValueError, TypeError, OSError):
             semantic_failed = True
 
@@ -741,6 +901,12 @@ def check_streamingnode(test_case: str = "TC-PRIVATE-MILVUS-002") -> None:
     """Check the health of the Milvus streaming node via its HTTP health endpoint.
 
     Security note: Only connects to the configured internal endpoint.
+
+    Args:
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None. Pass/fail is recorded in the shared results collector.
     """
     health_url: str = f"{MILVUS_STREAMINGNODE_ENDPOINT}/healthz"
     metrics_url: str = f"{MILVUS_STREAMINGNODE_ENDPOINT}/metrics"
@@ -814,8 +980,12 @@ def _check_healthz_metrics(service_name: str, endpoint: str, test_case: str) -> 
     Args:
         service_name: Human-readable name of the service for logging.
         endpoint: Base URL of the service (e.g. http://127.0.0.1:9091).
+        test_case: Test-case identifier for reporting.
 
     Security note: Only connects to the configured internal endpoint.
+
+    Returns:
+        None. Pass/fail is recorded in the shared results collector.
     """
     health_url: str = f"{endpoint}/healthz"
     metrics_url: str = f"{endpoint}/metrics"
@@ -882,17 +1052,40 @@ def _check_healthz_metrics(service_name: str, endpoint: str, test_case: str) -> 
 
 
 def check_querynode(test_case: str = "TC-PRIVATE-MILVUS-003") -> None:
-    """Check the health of the Milvus query node (handles search/query execution)."""
+    """Check health/metrics endpoints for QueryNode.
+
+    Args:
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
+    """
     _check_healthz_metrics("QueryNode", MILVUS_QUERYNODE_ENDPOINT, test_case)
 
 
 def check_mixcoord(test_case: str = "TC-PRIVATE-MILVUS-004") -> None:
-    """Check the health of the MixCoord (unified coordinator: RootCoord + DataCoord + QueryCoord + IndexCoord)."""
+    """Check health/metrics endpoints for MixCoord.
+
+    MixCoord is the unified coordinator role in newer Milvus deployments.
+
+    Args:
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
+    """
     _check_healthz_metrics("MixCoord", MILVUS_MIXCOORD_ENDPOINT, test_case)
 
 
 def check_datanode(test_case: str = "TC-PRIVATE-MILVUS-005") -> None:
-    """Check the health of the Milvus data node (handles data insertion and segment storage)."""
+    """Check health/metrics endpoints for DataNode.
+
+    Args:
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
+    """
     _check_healthz_metrics("DataNode", MILVUS_DATANODE_ENDPOINT, test_case)
 
 
@@ -900,6 +1093,12 @@ def check_etcd(test_case: str = "TC-PRIVATE-MILVUS-006") -> None:
     """Check the health of the etcd metadata store via its /health endpoint.
 
     Security note: Only connects to the configured internal endpoint.
+
+    Args:
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
     """
     health_url: str = f"{MILVUS_ETCD_ENDPOINT}/health"
     FUNCTION_NAME: Final[str] = "etcd"
@@ -957,6 +1156,12 @@ def check_pulsar_zookeeper(test_case: str = "TC-PRIVATE-MILVUS-007") -> None:
     Tries /commands/ruok first (admin server), then falls back to /metrics.
 
     Security note: Only connects to the configured internal endpoint.
+
+    Args:
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
     """
     FUNCTION_NAME: Final[str] = "Pulsar ZooKeeper"
     # Try endpoints in order of preference
@@ -1014,6 +1219,12 @@ def check_pulsar_bookie(test_case: str = "TC-PRIVATE-MILVUS-008") -> None:
     """Check Pulsar BookKeeper bookie health via /api/v1/bookie/state (port 8000).
 
     Security note: Only connects to the configured internal endpoint.
+
+    Args:
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
     """
     health_url: str = f"{MILVUS_PULSAR_BOOKIE_ENDPOINT}/api/v1/bookie/state"
     FUNCTION_NAME: Final[str] = "Pulsar Bookie"
@@ -1069,6 +1280,12 @@ def check_pulsar_broker(test_case: str = "TC-PRIVATE-MILVUS-009") -> None:
     """Check Pulsar Broker health via /admin/v2/brokers/health (port 8080).
 
     Security note: Only connects to the configured internal endpoint.
+
+    Args:
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
     """
     health_url: str = f"{MILVUS_PULSAR_BROKER_ENDPOINT}/admin/v2/brokers/health"
     FUNCTION_NAME: Final[str] = "Pulsar Broker"
@@ -1124,6 +1341,12 @@ def check_pulsar_proxy(test_case: str = "TC-PRIVATE-MILVUS-010") -> None:
     """Check Pulsar Proxy health via /metrics (port 8080).
 
     Security note: Only connects to the configured internal endpoint.
+
+    Args:
+        test_case: Test-case identifier for reporting.
+
+    Returns:
+        None.
     """
     metrics_url: str = f"{MILVUS_PULSAR_PROXY_ENDPOINT}/metrics"
     FUNCTION_NAME: Final[str] = "Pulsar Proxy"
@@ -1192,16 +1415,19 @@ def milvus_sanity_main() -> None:
         10. Check Pulsar Broker health (/admin/v2/brokers/health)
         11. Check Pulsar Proxy health (/metrics)
         12. Semantic vector search check with sub-steps:
-            12.1 Preflight mode/model resolution
-            12.2 Embedding dimension consistency
-            12.3 Collection schema creation and readiness
-            12.4 Vector insert durability
-            12.5 Semantic top-1 validation
-            12.6 Scalar query validation
-            12.7 Cleanup post-check
+            Preflight mode/model resolution
+            Embedding dimension consistency
+            Collection schema creation and readiness
+            Vector insert durability
+            Semantic top-1 validation
+            Scalar query validation
+            Cleanup post-check
+
+    Args:
+        None.
 
     Returns:
-        TestResult object containing the results of all sanity checks.
+        None. Results are printed and exit status is handled by ``_base.execute``.
     """
     # Context information for summary logs
     _base.context_info()
