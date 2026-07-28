@@ -285,8 +285,12 @@ opa_mgmt_github_target_branch                  = "dev"
 opa_mgmt_github_app_jwt_lifetime_seconds       = "540"
 opa_mgmt_github_app_token_refresh_skew_minutes = "5"
 opa_mgmt_github_app_private_key_path           = ""
-# Sensitive — set via TF_VAR_* in CI/CD (not stored in tfvars):
-# opa_mgmt_github_pat
-# opa_mgmt_github_app_id
-# opa_mgmt_github_app_installation_id
-# opa_mgmt_github_app_private_key
+# Sensitive / credential values — set via TF_VAR_* in CI/CD (GitHub Settings → Environments).
+# SSM parameters for these are skipped entirely when the variable is empty,
+# preventing AWS validation errors and avoiding stale placeholder values.
+# opa_mgmt_github_pat                   → secrets.OPA_MGMT_GITHUB_PAT           (only needed for PAT auth)
+# opa_mgmt_github_app_id                → vars.OPA_MGMT_GITHUB_APP_ID
+# opa_mgmt_github_app_installation_id   → vars.OPA_MGMT_GITHUB_APP_INSTALLATION_ID
+# opa_mgmt_github_app_private_key       → secrets.OPA_MGMT_GITHUB_APP_PRIVATE_KEY
+# opa_mgmt_session_secret               → secrets.OPA_MGMT_SESSION_SECRET
+# opa_mgmt_postgres_dsn                 → secrets.OPA_MGMT_POSTGRES_DSN         (optional)

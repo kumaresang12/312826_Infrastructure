@@ -1196,7 +1196,8 @@ resource "aws_ssm_parameter" "opa_mgmt_opa_rules_root" {
 
 resource "aws_ssm_parameter" "opa_mgmt_github_pat" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
-  count = var.enable_opa_management ? 1 : 0
+  # Only created when a PAT is supplied — not needed when using GitHub App auth.
+  count = var.enable_opa_management && var.opa_mgmt_github_pat != "" ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_pat"
   type        = "SecureString"
@@ -1292,7 +1293,8 @@ resource "aws_ssm_parameter" "opa_management_consumer_requests_memory" {
 }
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_id" {
-  count = var.enable_opa_management ? 1 : 0
+  # Only created when the App ID is supplied via TF_VAR_opa_mgmt_github_app_id.
+  count = var.enable_opa_management && var.opa_mgmt_github_app_id != "" ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_app_id"
   type        = "String"
@@ -1316,7 +1318,8 @@ resource "aws_ssm_parameter" "opa_management_consumer_limits_memory" {
 }
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_installation_id" {
-  count = var.enable_opa_management ? 1 : 0
+  # Only created when the installation ID is supplied via TF_VAR_opa_mgmt_github_app_installation_id.
+  count = var.enable_opa_management && var.opa_mgmt_github_app_installation_id != "" ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_app_installation_id"
   type        = "String"
@@ -1468,7 +1471,8 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_token_refresh_skew_minutes" {
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
-  count = var.enable_opa_management ? 1 : 0
+  # Only created when the private key PEM is supplied via TF_VAR_opa_mgmt_github_app_private_key.
+  count = var.enable_opa_management && var.opa_mgmt_github_app_private_key != "" ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_app_private_key"
   type        = "SecureString"
@@ -1481,7 +1485,8 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key" {
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key_b64" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
-  count = var.enable_opa_management ? 1 : 0
+  # Only created when the private key PEM is supplied (guards against base64encode("") = "" rejection).
+  count = var.enable_opa_management && var.opa_mgmt_github_app_private_key != "" ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_app_private_key_b64"
   type        = "SecureString"
@@ -1605,7 +1610,8 @@ resource "aws_ssm_parameter" "opa_mgmt_auth_cookie_name" {
 
 resource "aws_ssm_parameter" "opa_mgmt_session_secret" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
-  count = var.enable_opa_management ? 1 : 0
+  # Only created when a session secret is supplied via TF_VAR_opa_mgmt_session_secret.
+  count = var.enable_opa_management && var.opa_mgmt_session_secret != "" ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/session_secret"
   type        = "SecureString"
