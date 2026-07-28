@@ -10,6 +10,8 @@ This document tracks all ALB listener rule priorities to avoid conflicts.
 | 110 | Temporal Web | `/temporal`, `/temporal/*` | `aws/temporal` |
 | 120 | Milvus | `/milvus`, `/milvus/*` | `aws/milvus` |
 | 130 | LiteLLM | `/litellm`, `/litellm/*` | `aws/litellm` |
+| 140 | OPA Management API | `/opa-management/api`, `/opa-management/api/*` | `aws/opa` |
+| 141 | OPA Management Web | `/opa-management`, `/opa-management/*` | `aws/opa` |
 | 200 | nginx-ingress | `/api`, `/api/*` | `aws/foundation` |
 | 210 | Dynatrace RUM (marketplace) | `/ruxitagentjs_*`, `/rb_*` + Referer: `*marketplace-ui*` | `aws/foundation` |
 | 211 | Dynatrace RUM (canvas) | `/ruxitagentjs_*`, `/rb_*` + Referer: `*canvas-web*` | `aws/foundation` |
