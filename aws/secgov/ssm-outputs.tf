@@ -1328,7 +1328,7 @@ resource "aws_ssm_parameter" "opa_mgmt_keycloak_frontend_url" {
 
   name        = "${local.ssm_prefix}/opa-management/keycloak_frontend_url"
   type        = "String"
-  value       = var.opa_mgmt_keycloak_frontend_url
+  value       = "${trimsuffix(local.environment_base_url, "/")}/opa-management/"
   description = "Frontend URL for post-login redirect (KEYCLOAK_FRONTEND_URL)"
   overwrite   = true
 

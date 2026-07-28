@@ -167,7 +167,7 @@ variable "opa_limits_memory" {
 variable "enable_opa_management" {
   description = "Whether to create ALB listener rules for OPA Management app"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "opa_management_api_priority" {

@@ -31,8 +31,8 @@ locals {
     var.keycloak_url_override != "" ? var.keycloak_url_override : data.aws_ssm_parameter.keycloak_external_url[0].value
   ) : ""
 
-  # Base URL used by Keycloak redirect URI configuration for secgov realm clients.
-  environment_base_url = var.enable_secgov_realm ? data.aws_ssm_parameter.environment_base_url[0].value : ""
+  # Base URL used by Keycloak/OPA redirect URL configuration.
+  environment_base_url = (var.enable_secgov_realm || var.enable_opa_management) ? data.aws_ssm_parameter.environment_base_url[0].value : ""
 
   # Common tags for all resources
   common_tags = merge(var.tags, {

@@ -37,7 +37,7 @@ data "aws_ssm_parameter" "keycloak_admin_user" {
 }
 
 data "aws_ssm_parameter" "environment_base_url" {
-  count = var.enable_secgov_realm ? 1 : 0
+  count = (var.enable_secgov_realm || var.enable_opa_management) ? 1 : 0
   name  = "${local.ssm_prefix}/environment/base_url"
 }
 # -----------------------------------------------------------------------------
