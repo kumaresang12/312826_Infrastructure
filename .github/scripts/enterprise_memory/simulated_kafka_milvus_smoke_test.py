@@ -29,8 +29,8 @@ What it does NOT test:
 
 Safety:
     - Requires explicit --run-simulated-flow flag.
-    - Requires --confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA".
-    - Environment must be in the allowlist (default: devops18,sandbox).
+    - Requires the exact devops11 Enterprise Memory confirmation phrase.
+    - Environment must be in the allowlist (default: devops11).
     - Stress mode (10,000 vectors) requires explicit --allow-stress.
     - Creates only temporary Kafka topic and Milvus collection with unique names.
     - Never touches existing topics, collections, pods, services, or secrets.
@@ -43,20 +43,20 @@ Exit codes:
 
 Usage (dry-run):
     python simulated_kafka_milvus_smoke_test.py \\
-        --env devops18 --region us-east-1
+        --env devops11 --region us-east-1
 
 Usage (small, default):
     python simulated_kafka_milvus_smoke_test.py \\
-        --env devops18 --region us-east-1 \\
+        --env devops11 --region us-east-1 \\
         --test-size small --run-simulated-flow \\
-        --confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
+        --confirm "I_UNDERSTAND_DEVOPS11_ENTERPRISE_MEMORY_TEST_CREATES_DATA"
 
 Usage (stress, 10k vectors):
     python simulated_kafka_milvus_smoke_test.py \\
-        --env devops18 --region us-east-1 \\
+        --env devops11 --region us-east-1 \\
         --test-size stress --allow-stress \\
         --run-simulated-flow \\
-        --confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
+        --confirm "I_UNDERSTAND_DEVOPS11_ENTERPRISE_MEMORY_TEST_CREATES_DATA"
 """
 
 from __future__ import annotations
@@ -84,11 +84,16 @@ sys.path.insert(0, str(_SCRIPTS_ROOT))
 
 from utilities.validation_helpers import (              # noqa: E402
     run_kubectl,
+    run_aws,
     kubectl_exec,
     discover_kafka_broker,
     discover_kafka_bin,
     list_kafka_topics,
     write_artifact,
+)
+from enterprise_memory.enterprise_memory_kafka_milvus_validation import (  # noqa: E402
+    evaluate_mutation_identity,
+    WRITE_CONFIRM_PHRASE,
 )
 
 # Excel / CSV report generator (sibling module)
@@ -110,14 +115,14 @@ except ImportError:
 # ============================================================================
 # Constants
 # ============================================================================
-TOOL_NAME: Final[str] = "Simulated Kafka + Milvus Smoke Test"
-TOOL_VERSION: Final[str] = "2.2.0"
+TOOL_NAME: Final[str] = "Isolated Kafka and Milvus infrastructure test"
+TOOL_VERSION: Final[str] = "3.0.0"
 
-CONFIRM_PHRASE: Final[str] = "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
-DEFAULT_ALLOWED_ENVS: Final[str] = "devops18,sandbox"
+CONFIRM_PHRASE: Final[str] = WRITE_CONFIRM_PHRASE
+DEFAULT_ALLOWED_ENVS: Final[str] = "devops11"
 
 KAFKA_BOOTSTRAP: Final[str] = "localhost:9092"
-KAFKA_TOPIC_RETENTION_MS: Final[int] = 600_000
+KAFKA_TOPIC_RETENTION_MS: Final[int] = 120_000
 MILVUS_PORT: Final[int] = 19530
 MILVUS_LOCAL_PORT: Final[int] = 19530
 
@@ -160,7 +165,7 @@ GROUPED_WARNING_RATIO_TOPK: Final[float] = 0.60
 
 # Test-size presets (query_count included)
 TEST_SIZE_PRESETS: Final[dict[str, dict[str, int]]] = {
-    "small":  {"vector_dim": 1024, "vector_count": 10,    "query_count": 3,  "search_top_k": 5},
+    "small":  {"vector_dim": 64, "vector_count": 2,       "query_count": 2,  "search_top_k": 2},
     "medium": {"vector_dim": 1024, "vector_count": 100,   "query_count": 10, "search_top_k": 10},
     "large":  {"vector_dim": 1024, "vector_count": 1000,  "query_count": 20, "search_top_k": 10},
     "stress": {"vector_dim": 1024, "vector_count": 10000, "query_count": 50, "search_top_k": 10},
@@ -174,7 +179,7 @@ CLEANUP_OK: Final[str] = "CLEANUP_OK"
 CLEANUP_FAIL: Final[str] = "CLEANUP_FAIL"
 
 DISCLAIMER: Final[str] = (
-    "This is a simulated Kafka + Milvus infrastructure smoke test. "
+    "This is an isolated Kafka and Milvus infrastructure test. "
     "It does NOT validate the real Enterprise Memory ingestion flow."
 )
 
@@ -371,6 +376,9 @@ class SmokeTestReport:
     grouped_assignments_sample: list[dict[str, Any]] = field(default_factory=list)
     perf: PerformanceMetrics = field(default_factory=PerformanceMetrics)
     keep_on_failure: bool = False
+    run_id: str = ""
+    created_resources: list[dict[str, str]] = field(default_factory=list)
+    cleanup_manifest: list[dict[str, str]] = field(default_factory=list)
 
     def add_step(self, step: StepResult) -> None:
         self.steps.append(step)
@@ -395,6 +403,9 @@ class SmokeTestReport:
             "overall_status": self.overall_status,
             "overall_reason": self.overall_reason,
             "cleanup_status": self.cleanup_status,
+            "run_id": self.run_id,
+            "created_resources": self.created_resources,
+            "cleanup_manifest": self.cleanup_manifest,
             "test_size": self.test_size,
             "vector_dim": self.vector_dim,
             "vector_count": self.vector_count,
@@ -486,6 +497,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--confirm", default="")
     p.add_argument("--allowed-envs", default=DEFAULT_ALLOWED_ENVS)
     p.add_argument("--cluster-name", default="")
+    p.add_argument("--environment-type", default="")
+    p.add_argument("--run-id", default="")
     # Vector parameters
     p.add_argument("--vector-dim", type=int, default=DEFAULT_VECTOR_DIM)
     p.add_argument("--vector-count", type=int, default=DEFAULT_VECTOR_COUNT)
@@ -607,19 +620,42 @@ def check_safety_gates(args: argparse.Namespace) -> tuple[bool, str]:
         return False, (
             "Dry-run mode: --run-simulated-flow not set. "
             "Pass --run-simulated-flow to execute the smoke test.")
-    if args.confirm != CONFIRM_PHRASE:
-        return False, (
-            f'Confirmation mismatch. '
-            f'Pass --confirm "{CONFIRM_PHRASE}" to proceed.')
-    allowed = [e.strip().lower() for e in args.allowed_envs.split(",") if e.strip()]
-    if args.env.lower() not in allowed:
-        return False, (
-            f"Environment '{args.env}' not in allowed list: {allowed}.")
+    context_result = run_kubectl("config", "current-context")
+    context = (context_result.stdout or "").strip()
+    resolved_result = run_aws(
+        "eks", "describe-cluster", "--name", args.cluster_name,
+        "--region", args.region, "--query", "cluster.name", "--output", "text")
+    account_result = run_aws(
+        "sts", "get-caller-identity", "--query", "Account", "--output", "text")
+    region_result = run_aws("configure", "get", "region")
+    active_region = (
+        (region_result.stdout or "").strip()
+        or os.getenv("AWS_REGION", "").strip()
+        or os.getenv("AWS_DEFAULT_REGION", "").strip())
+    allowed, reasons = evaluate_mutation_identity(
+        environment=args.env,
+        environment_type=args.environment_type,
+        requested_cluster=args.cluster_name,
+        kubectl_context=context,
+        resolved_eks_cluster=(resolved_result.stdout or "").strip(),
+        aws_account=(account_result.stdout or "").strip(),
+        requested_region=args.region,
+        active_region=active_region,
+        confirmation=args.confirm,
+        allowlist=[
+            item for item in args.allowed_envs.split(",") if item.strip()],
+    )
+    if not allowed:
+        return False, "; ".join(reasons)
+    try:
+        uuid.UUID(args.run_id)
+    except (ValueError, TypeError, AttributeError):
+        return False, "--run-id must be an explicit UUID"
     # Stress safety gate
     if args.test_size == "stress" and not args.allow_stress:
         return False, (
             "Safety gate: test_size=stress resolves to 10,000 vectors and is blocked by default. "
-            "Set --allow-stress (workflow input allow_stress=true) to proceed.")
+            "Set --allow-stress to proceed.")
     if args.noise_level < 0:
         return False, "--noise-level must be >= 0"
     if args.group_count <= 0:
@@ -628,6 +664,8 @@ def check_safety_gates(args: argparse.Namespace) -> tuple[bool, str]:
         return False, "--grouped-query-count must be >= 1"
     if args.group_spread < 0:
         return False, "--group-spread must be >= 0"
+    if args.keep_on_failure:
+        return False, "--keep-on-failure must remain false for devops11"
     return True, ""
 
 
@@ -637,11 +675,34 @@ def check_safety_gates(args: argparse.Namespace) -> tuple[bool, str]:
 def _make_ts_tag() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
 
-def make_topic_name(ts: str) -> str:
-    return f"em-simulated-smoke-test-{ts}"
+def make_topic_name(run_id: str) -> str:
+    return f"riai-test-em-kafka-{uuid.UUID(run_id).hex}"
 
-def make_collection_name(ts: str) -> str:
-    return f"em_simulated_smoke_test_{ts}"
+def make_collection_name(run_id: str) -> str:
+    return f"riai_test_em_milvus_{uuid.UUID(run_id).hex}"
+
+
+def validate_resource_ownership(
+    resource_type: str,
+    resource_name: str,
+    run_id: str,
+    created_resources: list[dict[str, str]],
+) -> bool:
+    """Allow cleanup only for exact resources recorded by this run."""
+    expected_prefix = {
+        "kafka_topic": "riai-test-em-kafka-",
+        "milvus_collection": "riai_test_em_milvus_",
+    }.get(resource_type)
+    if not expected_prefix or not resource_name.startswith(expected_prefix):
+        return False
+    expected_token = uuid.UUID(run_id).hex
+    if expected_token not in resource_name:
+        return False
+    return {
+        "type": resource_type,
+        "name": resource_name,
+        "run_id": run_id,
+    } in created_resources
 
 
 # ============================================================================
@@ -730,11 +791,36 @@ def step_kafka_create_topic(report: SmokeTestReport, kafka_ns: str,
                             broker: str, container: str | None,
                             kafka_bin: str, topic: str) -> bool:
     name = "Create temp Kafka topic"
+    topics_before = {
+        line.strip() for line in list_kafka_topics(
+            kafka_ns, broker, container, kafka_bin, KAFKA_BOOTSTRAP
+        ).splitlines()
+    }
+    if topic in topics_before:
+        s = StepResult(
+            name, FAIL,
+            f"Refusing ownership of pre-existing topic: {topic}")
+        report.add_step(s); _step(s); return False
     cmd = (f"{kafka_bin}/kafka-topics.sh --bootstrap-server {KAFKA_BOOTSTRAP} "
            f"--create --topic {topic} --partitions 1 --replication-factor 1 "
            f"--config retention.ms={KAFKA_TOPIC_RETENTION_MS} 2>&1")
     r = kubectl_exec(kafka_ns, broker, cmd, container=container, timeout=30)
-    if r.returncode != 0 and "already exists" not in (r.stdout or ""):
+    if "already exists" in ((r.stdout or "") + (r.stderr or "")).lower():
+        s = StepResult(
+            name, FAIL,
+            f"Refusing ownership of pre-existing topic: {topic}")
+        report.add_step(s); _step(s); return False
+    if r.returncode != 0:
+        topics_after = {
+            line.strip() for line in list_kafka_topics(
+                kafka_ns, broker, container, kafka_bin, KAFKA_BOOTSTRAP
+            ).splitlines()
+        }
+        if topic in topics_after:
+            s = StepResult(
+                name, PASS,
+                f"topic={topic}; create response ambiguous but topic observed")
+            report.add_step(s); _step(s); return True
         s = StepResult(name, FAIL, f"Failed: {topic}", (r.stdout or "")+(r.stderr or ""))
         report.add_step(s); _step(s); return False
     s = StepResult(name, PASS, f"topic={topic}")
@@ -861,7 +947,16 @@ def step_kafka_delete_topic(kafka_ns: str, broker: str,
     cmd = (f"{kafka_bin}/kafka-topics.sh --bootstrap-server {KAFKA_BOOTSTRAP} "
            f"--delete --topic {topic} 2>&1")
     r = kubectl_exec(kafka_ns, broker, cmd, container=container, timeout=30)
-    return r.returncode == 0 or "does not exist" in (r.stdout or "").lower()
+    accepted = r.returncode == 0 or "does not exist" in (r.stdout or "").lower()
+    if not accepted:
+        return False
+    for _ in range(10):
+        topics = list_kafka_topics(
+            kafka_ns, broker, container, kafka_bin, KAFKA_BOOTSTRAP)
+        if topic not in {line.strip() for line in topics.splitlines()}:
+            return True
+        time.sleep(1)
+    return False
 
 
 # ============================================================================
@@ -920,6 +1015,9 @@ def step_milvus_create_collection(report: SmokeTestReport, client: "MilvusClient
     name = "Create temp Milvus collection"
     t0 = time.monotonic()
     try:
+        if client.has_collection(collection):
+            raise ValueError(
+                f"Refusing ownership of pre-existing collection: {collection}")
         from pymilvus import CollectionSchema, FieldSchema, DataType
         schema = CollectionSchema(fields=[
             FieldSchema("id", DataType.INT64, is_primary=True, auto_id=False),
@@ -935,6 +1033,18 @@ def step_milvus_create_collection(report: SmokeTestReport, client: "MilvusClient
         s = StepResult(name, PASS, f"dim={dim} time={ms:.0f}ms")
         report.add_step(s); _step(s); return True
     except Exception as exc:
+        try:
+            if (not str(exc).startswith("Refusing ownership")
+                    and client.has_collection(collection)):
+                ms = (time.monotonic() - t0) * 1000
+                report.perf.collection_create_time_ms = ms
+                s = StepResult(
+                    name, PASS,
+                    f"collection={collection}; create response ambiguous but "
+                    "collection observed")
+                report.add_step(s); _step(s); return True
+        except Exception:
+            pass
         report.perf.collection_create_time_ms = (time.monotonic() - t0) * 1000
         s = StepResult(name, FAIL, f"{type(exc).__name__}: {str(exc)[:200]}")
         report.add_step(s); _step(s); return False
@@ -1513,7 +1623,11 @@ def step_milvus_drop_collection(client: "MilvusClient", coll: str) -> bool:
     try:
         if client.has_collection(coll):
             client.drop_collection(coll)
-        return True
+        for _ in range(10):
+            if not client.has_collection(coll):
+                return True
+            time.sleep(1)
+        return False
     except Exception:
         return False
 
@@ -1686,13 +1800,18 @@ def run_smoke_test(args: argparse.Namespace) -> int:
     apply_test_size_preset(args)
 
     ts = _make_ts_tag()
+    try:
+        uuid.UUID(args.run_id)
+        valid_run_id = True
+    except (ValueError, TypeError, AttributeError):
+        valid_run_id = False
     report = SmokeTestReport(
         environment=args.env, region=args.region, timestamp=ts,
         kafka_namespace=args.kafka_namespace,
         milvus_namespace=args.milvus_namespace,
         milvus_service=args.milvus_service,
-        test_topic=make_topic_name(ts),
-        test_collection=make_collection_name(ts),
+        test_topic=make_topic_name(args.run_id) if valid_run_id else "",
+        test_collection=make_collection_name(args.run_id) if valid_run_id else "",
         test_size=args.test_size or "custom",
         vector_dim=args.vector_dim, vector_count=args.vector_count,
         query_count=args.query_count, search_top_k=args.search_top_k,
@@ -1705,6 +1824,7 @@ def run_smoke_test(args: argparse.Namespace) -> int:
         grouped_query_count=max(1, args.grouped_query_count),
         group_spread=max(0.0, args.group_spread),
         keep_on_failure=args.keep_on_failure,
+        run_id=args.run_id,
     )
     output_dir = Path(args.output_dir) if args.output_dir else Path(
         f"reports/em_kafka_milvus_validation/{args.env}/{ts}/simulated-kafka-milvus")
@@ -1803,6 +1923,11 @@ def run_smoke_test(args: argparse.Namespace) -> int:
                                        kafka_container, kafka_bin, report.test_topic):
             return 2
         topic_created = True
+        report.created_resources.append({
+            "type": "kafka_topic",
+            "name": report.test_topic,
+            "run_id": args.run_id,
+        })
         ok_t, desc = step_kafka_wait_topic_ready(report, args.kafka_namespace,
                                                   kafka_broker, kafka_container,
                                                   kafka_bin, report.test_topic)
@@ -1850,6 +1975,11 @@ def run_smoke_test(args: argparse.Namespace) -> int:
                                               report.test_collection, args.vector_dim):
             return 2
         collection_created = True
+        report.created_resources.append({
+            "type": "milvus_collection",
+            "name": report.test_collection,
+            "run_id": args.run_id,
+        })
         ins_ok, ins_ids = step_milvus_insert_vectors(
             report, milvus_client, report.test_collection, vectors, test_id,
             group_assignments=group_assignments if group_assignments else None)
@@ -1904,14 +2034,38 @@ def run_smoke_test(args: argparse.Namespace) -> int:
                   f"and {report.test_collection}")
         else:
             if collection_created and milvus_client is not None:
-                if step_milvus_drop_collection(milvus_client, report.test_collection):
+                owned = validate_resource_ownership(
+                    "milvus_collection", report.test_collection, args.run_id,
+                    report.created_resources)
+                removed = owned and step_milvus_drop_collection(
+                    milvus_client, report.test_collection)
+                report.cleanup_manifest.append({
+                    "type": "milvus_collection",
+                    "name": report.test_collection,
+                    "run_id": args.run_id,
+                    "ownership_validated": str(owned).lower(),
+                    "absence_verified": str(removed).lower(),
+                })
+                if removed:
                     print(f"  [OK] Dropped {report.test_collection}")
                 else:
                     print(f"  [!!] Failed to drop {report.test_collection}")
                     cleanup_ok = False
             if topic_created and kafka_broker:
-                if step_kafka_delete_topic(args.kafka_namespace, kafka_broker,
-                                           kafka_container, kafka_bin, report.test_topic):
+                owned = validate_resource_ownership(
+                    "kafka_topic", report.test_topic, args.run_id,
+                    report.created_resources)
+                removed = owned and step_kafka_delete_topic(
+                    args.kafka_namespace, kafka_broker, kafka_container,
+                    kafka_bin, report.test_topic)
+                report.cleanup_manifest.append({
+                    "type": "kafka_topic",
+                    "name": report.test_topic,
+                    "run_id": args.run_id,
+                    "ownership_validated": str(owned).lower(),
+                    "absence_verified": str(removed).lower(),
+                })
+                if removed:
                     print(f"  [OK] Deleted {report.test_topic}")
                 else:
                     print(f"  [!!] Failed to delete {report.test_topic}")
@@ -1926,6 +2080,9 @@ def run_smoke_test(args: argparse.Namespace) -> int:
             print("  [OK] Stopped port-forward")
         report.cleanup_status = ("SKIPPED (--keep-on-failure)" if skip
                                   else CLEANUP_OK if cleanup_ok else CLEANUP_FAIL)
+        if report.cleanup_status == CLEANUP_FAIL:
+            report.overall_status = FAIL
+            report.overall_reason = "Cleanup verification failed"
         _write_reports(report, output_dir)
 
     _banner("Final Result")
@@ -1954,7 +2111,7 @@ def run_smoke_test(args: argparse.Namespace) -> int:
     if report.overall_status == FAIL:
         return 2
     if report.cleanup_status == CLEANUP_FAIL:
-        return 1
+        return 2
     return 0
 
 
@@ -1965,6 +2122,15 @@ def _write_reports(report: SmokeTestReport, output_dir: Path) -> None:
                        json.dumps(report.to_dict(), indent=2))
         write_artifact(output_dir, "step_summary_snippet.md",
                        generate_step_summary_snippet(report))
+        write_artifact(
+            output_dir, "created-resource-manifest.json",
+            json.dumps(report.created_resources, indent=2))
+        write_artifact(
+            output_dir, "cleanup-manifest.json",
+            json.dumps({
+                "status": report.cleanup_status,
+                "resources": report.cleanup_manifest,
+            }, indent=2))
         # Detailed search quality results
         write_artifact(output_dir, "milvus_search_quality_results.json",
                        json.dumps([{

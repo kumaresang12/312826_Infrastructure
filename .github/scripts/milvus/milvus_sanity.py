@@ -14,6 +14,7 @@ import http.client                                 # noqa: E402  # pylint: disab
 import json                                        # noqa: E402  # pylint: disable=wrong-import-position
 import math                                        # noqa: E402  # pylint: disable=wrong-import-position
 import os                                          # noqa: E402  # pylint: disable=wrong-import-position
+import re                                          # noqa: E402  # pylint: disable=wrong-import-position
 import time                                        # noqa: E402  # pylint: disable=wrong-import-position
 import uuid                                        # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Any, Final                      # noqa: E402  # pylint: disable=wrong-import-position
@@ -442,7 +443,7 @@ def _milvus_semantic_step_11a_preflight(state: dict[str, Any], test_case: str = 
     started_at: float = time.perf_counter()
 
     try:
-        if MILVUS_EMBEDDING_API_KEY:
+        if MILVUS_EMBEDDING_API_KEY and not state.get("force_local_embedding"):
             embedding_model = _resolve_embedding_model_for_semantic_check()
             star_wars_vector = _generate_embedding_vector(state["star_wars_sentence"], embedding_model)
             moby_dick_vector = _generate_embedding_vector(state["moby_dick_sentence"], embedding_model)
@@ -815,6 +816,7 @@ def _milvus_semantic_step_11g_cleanup(state: dict[str, Any], test_case: str = "T
         for attempt in range(1, 4):
             collections = client.list_collections()
             if collection_name not in collections:
+                state["cleanup_verified"] = True
                 _add_substep_passed(function_name, f"dropped_collection={collection_name}", started_at, test_case)
                 return
             if attempt < 3:
@@ -832,7 +834,13 @@ def _milvus_semantic_step_11g_cleanup(state: dict[str, Any], test_case: str = "T
         state["client"] = None
 
 
-def check_vector_workflow(test_case: str = "TC-PRIVATE-MILVUS-011") -> None:
+def check_vector_workflow(
+    test_case: str = "TC-PRIVATE-MILVUS-011",
+    *,
+    run_id: str | None = None,
+    collection_prefix: str = "riai_sanity_milvus",
+    force_local_embedding: bool = False,
+) -> dict[str, Any]:
     """Execute the end-to-end Milvus vector workflow using sub-steps 011A-011G.
 
     The workflow creates a temporary collection, inserts test vectors, validates
@@ -848,14 +856,22 @@ def check_vector_workflow(test_case: str = "TC-PRIVATE-MILVUS-011") -> None:
     request_started_at: float = time.perf_counter()
     state: dict[str, Any] = {}
 
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{2,63}", collection_prefix):
+        raise ValueError("collection_prefix must be a strict test-only Milvus prefix")
+    normalized_run_id = re.sub(
+        r"[^A-Za-z0-9_]", "_", run_id or uuid.uuid4().hex)
     test_case_token = test_case.lower().replace("-", "_")
-    state["collection_name"] = f"riai_sanity_milvus_{test_case_token}_{int(time.time())}_{uuid.uuid4().hex[:8]}"
+    state["collection_name"] = (
+        f"{collection_prefix}_{test_case_token}_{normalized_run_id}_"
+        f"{uuid.uuid4().hex[:8]}")
     state["star_wars_id"] = 1
     state["moby_dick_id"] = 2
     state["star_wars_sentence"] = "Obiwan told Luke: May the Force be with you."
     state["moby_dick_sentence"] = "Call me Ishmael."
     state["semantic_query_sentence"] = "What was told to Luke?"
     state["client"] = None
+    state["force_local_embedding"] = force_local_embedding
+    state["cleanup_verified"] = False
 
     logger.info(
         "===> [%s] Running Milvus semantic vector search at %s (collection=%s) <===",
@@ -895,6 +911,15 @@ def check_vector_workflow(test_case: str = "TC-PRIVATE-MILVUS-011") -> None:
             response_time_ms,
             test_case=test_case,
         )
+    return {
+        "run_id": run_id,
+        "collection": state["collection_name"],
+        "vector_count": 2,
+        "vector_source": state.get("vector_source"),
+        "embedding_model": state.get("embedding_model"),
+        "cleanup_verified": state.get("cleanup_verified", False),
+        "result": results.to_dict(),
+    }
 
 
 def check_streamingnode(test_case: str = "TC-PRIVATE-MILVUS-002") -> None:

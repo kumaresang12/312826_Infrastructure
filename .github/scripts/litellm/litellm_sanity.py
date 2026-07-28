@@ -1639,6 +1639,29 @@ def _check_embedding_completion(
             return
 
 
+def check_real_embedding(
+    model_name: str,
+    *,
+    litellm_endpoint: str = LITELLM_ENDPOINT,
+    litellm_api_key: str = LITELLM_API_KEY,
+    timeout_seconds: int = LITELLM_CONNECTION_TIMEOUT,
+    run_results: TestResult = results,
+    test_case: str = "TC-PRIVATE-LITELLM-EMBEDDING",
+) -> dict[str, object]:
+    """Focused public adapter over the existing real embeddings request."""
+    _check_embedding_completion(
+        model_name=model_name,
+        litellm_endpoint=litellm_endpoint,
+        litellm_api_key=litellm_api_key,
+        timeout_seconds=timeout_seconds,
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
+        run_logger=logger,
+        run_results=run_results,
+        test_case=test_case,
+    )
+    return run_results.to_dict()
+
+
 def _check_imaging_completion(
     model_name: str,
     litellm_endpoint: str,

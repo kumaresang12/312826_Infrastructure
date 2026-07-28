@@ -29,7 +29,32 @@ def mask_sensitive_data(text: str) -> str:
     masked = text
     
     # Pattern 1: token=value, password=value, Authorization: Bearer value, etc.
+    def _mask_generic_key(match: re.Match[str]) -> str:
+        value = match.group()
+        lowered = value.lower()
+        if re.fullmatch(
+                r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-"
+                r"[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}", value):
+            return value
+        if (
+            re.fullmatch(r"riai-test-em-kafka-[0-9a-f]{32}", lowered)
+            or re.fullmatch(r"riai_test_em_milvus_[0-9a-f]{32}", lowered)
+            or re.fullmatch(
+                r"riai_test_devops11_em_[a-z0-9_]+", lowered)
+        ):
+            return value
+        if any(x in lowered for x in (
+                "http", "https", "endpoint", "localhost", "127.0.0.1")):
+            return value
+        return "***KEY_MASKED***"
+
     patterns = [
+        # Bearer credentials must be matched before the generic
+        # ``authorization: value`` pattern, otherwise only the word "Bearer"
+        # is masked and the credential remains visible.
+        (r'(?i)(authorization\s*:\s*bearer|bearer)\s+["\']?([^\s"\']+)',
+         r'\1 ***MASKED***'),
+
         # Tokens, passwords, secrets in key=value or key: value format
         (r'(?i)(token|password|secret|key|auth|bearer|authorization|api[_-]?key)[=:\s]+["\']?([A-Za-z0-9\-_\.]+)',
          r'\1=***MASKED***'),
@@ -45,7 +70,7 @@ def mask_sensitive_data(text: str) -> str:
         # Pattern 4: Generic long alphanumeric strings that might be keys (20+ chars)
         # But preserve common non-sensitive patterns
         (r'\b([A-Za-z0-9\-_]{25,})\b',
-         lambda m: '***KEY_MASKED***' if not any(x in m.group().lower() for x in ['http', 'https', 'endpoint', 'localhost', '127.0.0.1']) else m.group()),
+         _mask_generic_key),
     ]
     
     for pattern, replacement in patterns:

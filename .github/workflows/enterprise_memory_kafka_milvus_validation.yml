@@ -1,133 +1,40 @@
 name: Enterprise Memory / Kafka / Milvus Validation
-run-name: "EM/Kafka/Milvus Validation —> [${{ inputs.environment }}] ${{ inputs.validation_mode == 'simulated-kafka-milvus-smoke-test' && '(SIMULATED)' || inputs.run_write_flow && '(WRITE)' || '(READ-ONLY)' }}"
+run-name: "Enterprise Memory [${{ inputs.environment }}] / ${{ inputs.script }} / ${{ inputs.load_size }}"
 
 on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment (e.g., devops18, devops01, devops15)'
+        description: 'Where to run'
         required: true
-        type: string
-        default: 'devops18'
-      validation_mode:
-        description: 'Validation mode'
-        required: true
-        default: 'em-read-only-validation'
         type: choice
         options:
-          - em-read-only-validation
-          - simulated-kafka-milvus-smoke-test
-
-      # --- Namespace overrides ---
-      enterprise_memory_namespace:
-        description: 'EM namespace'
-        required: false
-        type: string
-        default: 'enterprise-memory'
-      milvus_namespace:
-        description: 'Milvus namespace'
-        required: false
-        type: string
-        default: 'milvus'
-      kafka_namespace:
-        description: 'Kafka namespace'
-        required: false
-        type: string
-        default: 'kafka'
-
-      # --- Kafka overrides ---
-      kafka_topic:
-        description: 'Kafka ingestion topic'
-        required: false
-        type: string
-        default: 'document.ingestion.events'
-      kafka_dlq_topic:
-        description: 'Kafka DLQ topic'
-        required: false
-        type: string
-        default: 'document.ingestion.dlq'
-      kafka_consumer_group:
-        description: 'Kafka consumer group'
-        required: false
-        type: string
-        default: 'enterprise-memory-ingestion-group'
-
-      # --- Optional read-only checks ---
-      skip_aws:
-        description: 'Skip AWS checks (S3, EBS, Backup)'
-        required: false
-        type: boolean
-        default: false
-      skip_pulsar:
-        description: 'Skip Milvus Pulsar checks'
-        required: false
-        type: boolean
-        default: false
-      log_tail_lines:
-        description: 'Number of log tail lines to collect'
-        required: false
-        type: number
-        default: 200
-
-      fail_on_critical:
-        description: 'Fail workflow if validation returns CRITICAL'
-        required: false
-        type: boolean
-        default: false
-
-      # --- Simulated smoke test parameters ---
-      test_size:
-        description: 'Preset: small(10), medium(100), large(1000), stress(10000 — needs allow_stress)'
-        required: false
+          - devops11
+        default: devops11
+      script:
+        description: 'What to run'
+        required: true
         type: choice
         options:
-          - small
-          - medium
-          - large
-          - stress
-        default: 'small'
-      allow_stress:
-        description: 'Required for stress preset (10,000 vectors)'
-        required: false
-        type: boolean
-        default: false
-      enable_noisy_search:
-        description: 'Run noisy-vector search quality checks'
-        required: false
-        type: boolean
-        default: false
-      enable_grouped_search:
-        description: 'Run grouped synthetic vector consistency checks'
-        required: false
-        type: boolean
-        default: false
-
-      # --- Enterprise Memory write/E2E flow (disabled by default) ---
-      run_write_flow:
-        description: 'Enable write/E2E flow (sandbox allowlist and confirmation required)'
-        required: false
-        type: boolean
-        default: false
-      write_confirm:
-        description: 'Confirmation phrase for write flow'
+          - 'Readiness check (Enterprise Memory, Kafka, Milvus)'
+          - 'Enterprise Memory integration test (API to Kafka to Milvus)'
+          - 'Kafka and Milvus load test (isolated)'
+        default: 'Readiness check (Enterprise Memory, Kafka, Milvus)'
+      load_size:
+        description: 'Load (used only by the isolated Kafka and Milvus test)'
+        required: true
+        type: choice
+        options:
+          - 'small - 2 vectors'
+          - 'medium - 100 vectors'
+          - 'large - 1,000 vectors'
+          - 'stress - 10,000 vectors'
+        default: 'small - 2 vectors'
+      confirm_data_creation:
+        description: 'For a test that creates data: type I_UNDERSTAND_DEVOPS11_ENTERPRISE_MEMORY_TEST_CREATES_DATA'
         required: false
         type: string
         default: ''
-      test_tenant:
-        description: 'Tenant ID for write flow'
-        required: false
-        type: string
-        default: ''
-      test_context:
-        description: 'Classification context for write flow'
-        required: false
-        type: string
-        default: ''
-      test_language:
-        description: 'Language for write flow'
-        required: false
-        type: string
-        default: 'en'
 
 permissions:
   id-token: write
@@ -157,21 +64,11 @@ jobs:
             /${{ inputs.environment }}/riai/eks/cluster_endpoint
             /${{ inputs.environment }}/riai/vpc/id
 
-      - name: Validate mode combination
-        env:
-          VALIDATION_MODE: ${{ inputs.validation_mode }}
-          RUN_WRITE_FLOW: ${{ inputs.run_write_flow }}
-        run: |
-          if [ "${VALIDATION_MODE}" == "simulated-kafka-milvus-smoke-test" ] && [ "${RUN_WRITE_FLOW}" == "true" ]; then
-            echo "::error::run_write_flow cannot be combined with simulated-kafka-milvus-smoke-test."
-            exit 1
-          fi
-
   # ============================================
   # JOB: EM / Kafka / Milvus Validation
   # ============================================
   validation:
-    name: EM/Kafka/Milvus Validation
+    name: Enterprise Memory Validation
     runs-on: ubuntu-latest
     needs: [validate-environment]
     if: github.event_name == 'workflow_dispatch' && needs.validate-environment.result == 'success'
@@ -180,9 +77,9 @@ jobs:
       id-token: write
       contents: read
     outputs:
-      validation_status: ${{ steps.run-validation.outputs.validation_status || steps.run-simulated.outputs.validation_status }}
-      validation_duration: ${{ steps.run-validation.outputs.duration || steps.run-simulated.outputs.duration }}
-      exit_code: ${{ steps.run-validation.outputs.exit_code || steps.run-simulated.outputs.exit_code }}
+      validation_status: ${{ inputs.script == 'Kafka and Milvus load test (isolated)' && steps.run-simulated.outputs.validation_status || steps.run-validation.outputs.validation_status }}
+      validation_duration: ${{ inputs.script == 'Kafka and Milvus load test (isolated)' && steps.run-simulated.outputs.duration || steps.run-validation.outputs.duration }}
+      exit_code: ${{ inputs.script == 'Kafka and Milvus load test (isolated)' && steps.run-simulated.outputs.exit_code || steps.run-validation.outputs.exit_code }}
 
     steps:
       # ------------------------------------------
@@ -239,10 +136,10 @@ jobs:
           kubectl get ns | head -20
 
       # ------------------------------------------
-      # INSTALL PYMILVUS (for simulated mode)
+      # INSTALL PYMILVUS (for isolated load mode)
       # ------------------------------------------
-      - name: Install pymilvus (simulated mode only)
-        if: inputs.validation_mode == 'simulated-kafka-milvus-smoke-test'
+      - name: Install pymilvus (vector tests only)
+        if: inputs.script == 'Kafka and Milvus load test (isolated)'
         run: |
           python -m pip install --upgrade pip
           python -m pip install "setuptools>=69,<81" "marshmallow<4" "pymilvus==2.4.9" "openpyxl>=3.1"
@@ -252,77 +149,102 @@ jobs:
           python -c "import openpyxl; print('openpyxl OK')"
 
       # ------------------------------------------
-      # RUN VALIDATION — EM read-only / write mode
+      # RUN READ-ONLY PREFLIGHT, THEN THE SELECTED COMPONENT TEST
       # ------------------------------------------
-      - name: Run EM/Kafka/Milvus Validation
+      - name: Run Preflight and Selected Component Test
         id: run-validation
-        if: inputs.validation_mode == 'em-read-only-validation'
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENTERPRISE_MEMORY_NAMESPACE: ${{ inputs.enterprise_memory_namespace }}
-          MILVUS_NAMESPACE: ${{ inputs.milvus_namespace }}
-          KAFKA_NAMESPACE: ${{ inputs.kafka_namespace }}
-          KAFKA_TOPIC: ${{ inputs.kafka_topic }}
-          KAFKA_DLQ_TOPIC: ${{ inputs.kafka_dlq_topic }}
-          KAFKA_CONSUMER_GROUP: ${{ inputs.kafka_consumer_group }}
-          LOG_TAIL_LINES: ${{ inputs.log_tail_lines }}
-          SKIP_AWS: ${{ inputs.skip_aws }}
-          SKIP_PULSAR: ${{ inputs.skip_pulsar }}
-          RUN_WRITE_FLOW: ${{ inputs.run_write_flow }}
-          WRITE_CONFIRM: ${{ inputs.write_confirm }}
-          TEST_TENANT: ${{ inputs.test_tenant }}
-          TEST_CONTEXT: ${{ inputs.test_context }}
-          TEST_LANGUAGE: ${{ inputs.test_language }}
+          SCRIPT: ${{ inputs.script }}
+          SAFETY_CONFIRMATION: ${{ inputs.confirm_data_creation }}
+          ENTERPRISE_MEMORY_E2E_AUTH_TOKEN: ${{ secrets.ENTERPRISE_MEMORY_E2E_AUTH_TOKEN }}
+          ENTERPRISE_MEMORY_E2E_SUBJECT_TOKEN: ${{ secrets.ENTERPRISE_MEMORY_E2E_SUBJECT_TOKEN }}
         run: |
           START_TIME=$(date +%s)
+          RUN_ID=$(python -c "import uuid; print(uuid.uuid4())")
+          REPORT_ROOT="reports/em_kafka_milvus_validation/${ENVIRONMENT}/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
-          # Build command (bash array — no eval, safe from injection)
+          # Technical configuration is intentionally internal. A user only selects
+          # environment, script, and load size in the workflow UI.
           CMD=(python .github/scripts/enterprise_memory/enterprise_memory_kafka_milvus_validation.py)
           CMD+=(--env "${ENVIRONMENT}")
           CMD+=(--region "${AWS_REGION}")
           CMD+=(--cluster-name "${{ steps.eks-access.outputs.eks-cluster-name }}")
-          CMD+=(--enterprise-memory-namespace "${ENTERPRISE_MEMORY_NAMESPACE}")
-          CMD+=(--milvus-namespace "${MILVUS_NAMESPACE}")
-          CMD+=(--kafka-namespace "${KAFKA_NAMESPACE}")
-          CMD+=(--kafka-topic "${KAFKA_TOPIC}")
-          CMD+=(--kafka-dlq-topic "${KAFKA_DLQ_TOPIC}")
-          CMD+=(--kafka-consumer-group "${KAFKA_CONSUMER_GROUP}")
-          CMD+=(--tail "${LOG_TAIL_LINES}")
+          CMD+=(--enterprise-memory-namespace "enterprise-memory")
+          CMD+=(--milvus-namespace "milvus")
+          CMD+=(--kafka-namespace "kafka")
+          CMD+=(--kafka-topic "document.ingestion.events")
+          CMD+=(--kafka-dlq-topic "document.ingestion.dlq")
+          CMD+=(--kafka-consumer-group "enterprise-memory-ingestion-group")
+          CMD+=(--tail "200")
+          CMD+=(--since "30m")
+          CMD+=(--output-dir "${REPORT_ROOT}/00-preflight")
 
-          if [ "${SKIP_AWS}" == "true" ]; then
-            CMD+=(--skip-aws)
-          fi
-          if [ "${SKIP_PULSAR}" == "true" ]; then
-            CMD+=(--skip-pulsar)
-          fi
-
-          if [ "${RUN_WRITE_FLOW}" == "true" ]; then
-            CMD+=(--run-write-flow)
-            CMD+=(--allowed-write-envs "devops18,sandbox")
-
-            if [ -n "${WRITE_CONFIRM}" ]; then
-              CMD+=(--confirm "${WRITE_CONFIRM}")
-            fi
-
-            if [ -n "${TEST_TENANT}" ]; then
-              CMD+=(--test-tenant "${TEST_TENANT}")
-            fi
-
-            if [ -n "${TEST_CONTEXT}" ]; then
-              CMD+=(--test-context "${TEST_CONTEXT}")
-            fi
-
-            CMD+=(--test-language "${TEST_LANGUAGE}")
-          fi
-
-          echo "Running: ${CMD[*]}"
+          echo "Running read-only preflight: ${CMD[*]}"
           set +e
           "${CMD[@]}"
-          EXIT_CODE=$?
+          PREFLIGHT_EXIT_CODE=$?
           set -e
+          echo "preflight_exit_code=${PREFLIGHT_EXIT_CODE}" >> $GITHUB_OUTPUT
+
+          EXIT_CODE=${PREFLIGHT_EXIT_CODE}
+          if [ "${SCRIPT}" == "Enterprise Memory integration test (API to Kafka to Milvus)" ] && [ "${PREFLIGHT_EXIT_CODE}" != "2" ]; then
+            # Prefer an already exchanged EM-scoped token. For the temporary
+            # manual diagnostic, an incoming user token can instead be
+            # exchanged inside the Integration Hub pod without exposing the
+            # Hub client secret or printing either token.
+            if [ -z "${ENTERPRISE_MEMORY_E2E_AUTH_TOKEN}" ] && [ -n "${ENTERPRISE_MEMORY_E2E_SUBJECT_TOKEN}" ]; then
+              IH_POD=$(kubectl get pods -n integration-hub \
+                -l app.kubernetes.io/name=integration-hub \
+                -o jsonpath='{.items[0].metadata.name}')
+              if [ -z "${IH_POD}" ]; then
+                echo "::error::No Integration Hub pod found for OBO token exchange."
+              else
+                set +e
+                ENTERPRISE_MEMORY_E2E_AUTH_TOKEN=$(
+                  printf '%s' "${ENTERPRISE_MEMORY_E2E_SUBJECT_TOKEN}" |
+                    kubectl exec -i -n integration-hub "${IH_POD}" -c api -- \
+                      python -c "import sys; from src.reinvention_ai_integration_hub.auth.keycloak import exchange_token; subject=sys.stdin.read().strip(); subject=subject[7:].strip() if subject.lower().startswith('bearer ') else subject; print(exchange_token(subject, 'enterprise-memory-backend-core'))"
+                )
+                OBO_EXIT_CODE=$?
+                set -e
+                if [ "${OBO_EXIT_CODE}" == "0" ] && [ -n "${ENTERPRISE_MEMORY_E2E_AUTH_TOKEN}" ]; then
+                  echo "::add-mask::${ENTERPRISE_MEMORY_E2E_AUTH_TOKEN}"
+                  export ENTERPRISE_MEMORY_E2E_AUTH_TOKEN
+                  echo "OBO token exchange completed for Enterprise Memory."
+                else
+                  ENTERPRISE_MEMORY_E2E_AUTH_TOKEN=""
+                  export ENTERPRISE_MEMORY_E2E_AUTH_TOKEN
+                  echo "::error::OBO token exchange failed or returned no token."
+                fi
+              fi
+            fi
+
+            E2E_CMD=("${CMD[@]}")
+            E2E_CMD+=(--run-write-flow)
+            E2E_CMD+=(--allow-cleanup-pending)
+            E2E_CMD+=(--environment-type "sandbox")
+            E2E_CMD+=(--allowed-write-envs "devops11")
+            E2E_CMD+=(--run-id "${RUN_ID}")
+            E2E_CMD+=(--test-tenant "emtenant1")
+            E2E_CMD+=(--test-context "sop")
+            E2E_CMD+=(--test-language "en")
+            E2E_CMD+=(--output-dir "${REPORT_ROOT}/10-enterprise-memory")
+            if [ -n "${SAFETY_CONFIRMATION}" ]; then
+              E2E_CMD+=(--confirm "${SAFETY_CONFIRMATION}")
+            fi
+
+            echo "Running Enterprise Memory integration test after successful preflight"
+            set +e
+            "${E2E_CMD[@]}"
+            EXIT_CODE=$?
+            set -e
+          elif [ "${SCRIPT}" != "Readiness check (Enterprise Memory, Kafka, Milvus)" ] && [ "${PREFLIGHT_EXIT_CODE}" == "2" ]; then
+            echo "::error::Selected test was not started because preflight returned CRITICAL."
+          fi
 
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
@@ -342,18 +264,30 @@ jobs:
           exit 0
 
       # ------------------------------------------
-      # RUN VALIDATION — Simulated Kafka + Milvus smoke test
+      # RUN VECTOR LOAD TEST
       # ------------------------------------------
-      - name: Run Simulated Kafka + Milvus Smoke Test
+      - name: Run Vector Load Test
         id: run-simulated
-        if: inputs.validation_mode == 'simulated-kafka-milvus-smoke-test'
+        if: inputs.script == 'Kafka and Milvus load test (isolated)' && steps.run-validation.outputs.preflight_exit_code != '2'
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           AWS_REGION: ${{ vars.AWS_REGION }}
-          KAFKA_NAMESPACE: ${{ inputs.kafka_namespace }}
-          MILVUS_NAMESPACE: ${{ inputs.milvus_namespace }}
+          LOAD_SELECTION: ${{ inputs.load_size }}
+          SAFETY_CONFIRMATION: ${{ inputs.confirm_data_creation }}
         run: |
           START_TIME=$(date +%s)
+          RUN_ID=$(python -c "import uuid; print(uuid.uuid4())")
+          REPORT_ROOT="reports/em_kafka_milvus_validation/${ENVIRONMENT}/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          case "${LOAD_SELECTION}" in
+            "small - 2 vectors") LOAD_SIZE="small" ;;
+            "medium - 100 vectors") LOAD_SIZE="medium" ;;
+            "large - 1,000 vectors") LOAD_SIZE="large" ;;
+            "stress - 10,000 vectors") LOAD_SIZE="stress" ;;
+            *)
+              echo "::error::Unknown vector load: ${LOAD_SELECTION}"
+              exit 2
+              ;;
+          esac
 
           # Defensive re-check in the same interpreter used by the test script
           python -c "import pymilvus" || {
@@ -363,25 +297,25 @@ jobs:
             python -c "import pymilvus"
           }
 
-          # Build command (bash array — no eval, safe from injection)
+          # Namespace and safety configuration are internal implementation details.
           CMD=(python .github/scripts/enterprise_memory/simulated_kafka_milvus_smoke_test.py)
           CMD+=(--env "${ENVIRONMENT}")
           CMD+=(--region "${AWS_REGION}")
           CMD+=(--cluster-name "${{ steps.eks-access.outputs.eks-cluster-name }}")
-          CMD+=(--kafka-namespace "${KAFKA_NAMESPACE}")
-          CMD+=(--milvus-namespace "${MILVUS_NAMESPACE}")
-          CMD+=(--test-size "${{ inputs.test_size }}")
-          if [ "${{ inputs.allow_stress }}" == "true" ]; then
+          CMD+=(--kafka-namespace "kafka")
+          CMD+=(--milvus-namespace "milvus")
+          CMD+=(--environment-type "sandbox")
+          CMD+=(--run-id "${RUN_ID}")
+          CMD+=(--allowed-envs "devops11")
+          CMD+=(--output-dir "${REPORT_ROOT}/10-vector")
+          CMD+=(--test-size "${LOAD_SIZE}")
+          if [ "${LOAD_SIZE}" == "stress" ]; then
             CMD+=(--allow-stress)
           fi
-          if [ "${{ inputs.enable_noisy_search }}" == "true" ]; then
-            CMD+=(--enable-noisy-search)
-          fi
-          if [ "${{ inputs.enable_grouped_search }}" == "true" ]; then
-            CMD+=(--enable-grouped-search)
-          fi
           CMD+=(--run-simulated-flow)
-          CMD+=(--confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA")
+          if [ -n "${SAFETY_CONFIRMATION}" ]; then
+            CMD+=(--confirm "${SAFETY_CONFIRMATION}")
+          fi
 
           echo "Running: ${CMD[*]}"
           set +e
@@ -412,11 +346,11 @@ jobs:
         if: always()
         env:
           ENVIRONMENT: ${{ inputs.environment }}
-          VALIDATION_MODE: ${{ inputs.validation_mode }}
-          RUN_WRITE_FLOW: ${{ inputs.run_write_flow }}
+          SCRIPT: ${{ inputs.script }}
+          REPORT_ROOT: reports/em_kafka_milvus_validation/${{ inputs.environment }}/${{ github.run_id }}-${{ github.run_attempt }}
         run: |
-          if [ "${VALIDATION_MODE}" == "simulated-kafka-milvus-smoke-test" ]; then
-            echo "## Simulated Kafka + Milvus Smoke Test" >> $GITHUB_STEP_SUMMARY
+          if [ "${SCRIPT}" == "Kafka and Milvus load test (isolated)" ]; then
+            echo "## Kafka and Milvus load test" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
             echo "> **This is a simulated infrastructure smoke test. It does NOT validate the real Enterprise Memory flow.**" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
@@ -424,23 +358,23 @@ jobs:
             EXIT_CODE="${{ steps.run-simulated.outputs.exit_code }}"
             DURATION="${{ steps.run-simulated.outputs.duration }}"
             STATUS="${{ steps.run-simulated.outputs.validation_status }}"
-            MODE="SIMULATED"
+            MODE="ISOLATED"
           else
-            echo "## EM / Kafka / Milvus Validation" >> $GITHUB_STEP_SUMMARY
+            echo "## Enterprise Memory Validation" >> $GITHUB_STEP_SUMMARY
             echo "" >> $GITHUB_STEP_SUMMARY
 
             EXIT_CODE="${{ steps.run-validation.outputs.exit_code }}"
             DURATION="${{ steps.run-validation.outputs.duration }}"
             STATUS="${{ steps.run-validation.outputs.validation_status }}"
-            if [ "${RUN_WRITE_FLOW}" == "true" ]; then
-              MODE="WRITE"
+            if [ "${SCRIPT}" == "Enterprise Memory integration test (API to Kafka to Milvus)" ]; then
+              MODE="ENTERPRISE MEMORY INTEGRATION"
             else
-              MODE="READ-ONLY"
+              MODE="READINESS / READ-ONLY"
             fi
           fi
 
           if [ -z "${STATUS}" ] || [ -z "${EXIT_CODE}" ] || [ -z "${DURATION}" ]; then
-            latest_json=$(find reports/em_kafka_milvus_validation/${ENVIRONMENT} -name summary.json -type f 2>/dev/null | sort | tail -n 1)
+            latest_json=$(find "${REPORT_ROOT}" -name summary.json -type f 2>/dev/null | sort | tail -n 1)
             if [ -n "${latest_json}" ] && [ -f "${latest_json}" ]; then
               FALLBACK_STATUS=$(python -c "import json,sys; print(str(json.load(open(sys.argv[1], encoding='utf-8')).get('overall_status','')).upper())" "${latest_json}" 2>/dev/null || true)
               if [ -z "${STATUS}" ] && [ -n "${FALLBACK_STATUS}" ]; then
@@ -471,7 +405,7 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
 
           # Embed the generated markdown report
-          latest_summary=$(find reports/em_kafka_milvus_validation/${ENVIRONMENT} -name summary.md -type f 2>/dev/null | sort | tail -n 1)
+          latest_summary=$(find "${REPORT_ROOT}" -name summary.md -type f 2>/dev/null | sort | tail -n 1)
 
           if [ -n "${latest_summary}" ] && [ -f "${latest_summary}" ]; then
             echo "<details>" >> $GITHUB_STEP_SUMMARY
@@ -497,14 +431,20 @@ jobs:
           retention-days: 30
 
       # ------------------------------------------
-      # FAIL ON CRITICAL (optional)
+      # FAIL ON CRITICAL
       # ------------------------------------------
       - name: Evaluate Validation Result
         if: always()
         env:
-          VALIDATION_MODE: ${{ inputs.validation_mode }}
+          SCRIPT: ${{ inputs.script }}
         run: |
-          if [ "${VALIDATION_MODE}" == "simulated-kafka-milvus-smoke-test" ]; then
+          PREFLIGHT_EXIT_CODE="${{ steps.run-validation.outputs.preflight_exit_code }}"
+          if [ "${PREFLIGHT_EXIT_CODE}" == "2" ]; then
+            echo "::error::Read-only preflight returned CRITICAL; selected mutation test was not started."
+            exit 2
+          fi
+
+          if [ "${SCRIPT}" == "Kafka and Milvus load test (isolated)" ]; then
             EXIT_CODE="${{ steps.run-simulated.outputs.exit_code }}"
             STATUS="${{ steps.run-simulated.outputs.validation_status }}"
           else
@@ -513,15 +453,12 @@ jobs:
           fi
           echo "Validation status: ${STATUS} (exit code: ${EXIT_CODE})"
 
-          if [ "${{ inputs.fail_on_critical }}" == "true" ] && [ "${EXIT_CODE}" == "2" ]; then
-            echo "::error::EM/Kafka/Milvus validation returned CRITICAL (exit code 2) and fail_on_critical is enabled."
+          if [ "${EXIT_CODE}" == "2" ]; then
+            echo "::error::EM/Kafka/Milvus validation returned CRITICAL (exit code 2)."
             exit 2
           fi
 
-          # Report as annotations without failing workflow
-          if [ "${EXIT_CODE}" == "2" ]; then
-            echo "::warning::EM/Kafka/Milvus validation returned CRITICAL. Review the uploaded artifact."
-          elif [ "${EXIT_CODE}" == "1" ]; then
+          if [ "${EXIT_CODE}" == "1" ]; then
             echo "::warning::EM/Kafka/Milvus validation returned WARNING."
           fi
 

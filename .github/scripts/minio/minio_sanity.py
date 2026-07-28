@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Standard-library imports
+import argparse                                 # noqa: E402  # pylint: disable=wrong-import-position
 import hashlib                                  # noqa: E402  # pylint: disable=wrong-import-position
 import hmac                                     # noqa: E402  # pylint: disable=wrong-import-position
 import json                                     # noqa: E402  # pylint: disable=wrong-import-position
@@ -632,6 +633,31 @@ def _resolve_target_bucket(
     return first_bucket, "first bucket from ListBuckets"
 
 
+def _verify_s3_object_absent(
+    object_url: str,
+    timeout_seconds: int,
+    access_key: str,
+    secret_key: str,
+    region_name: str,
+) -> bool:
+    """Return True only when a signed post-delete GET proves absence."""
+    request = Request(object_url, method="GET")
+    for header_name, header_value in _sign_s3_request(
+            "GET", object_url, access_key, secret_key, region_name).items():
+        request.add_header(header_name, header_value)
+    try:
+        with urlopen(request, timeout=timeout_seconds) as response:
+            response.read()
+        return False
+    except HTTPError as exc:
+        try:
+            if exc.code in (404, 410):
+                return True
+            raise
+        finally:
+            exc.close()
+
+
 def check_s3_object_lifecycle(
     minio_endpoint: str = MINIO_ENDPOINT,
     timeout_seconds: int = MINIO_CONNECTION_TIMEOUT,
@@ -642,7 +668,11 @@ def check_s3_object_lifecycle(
     minio_root_password: str = MINIO_ROOT_PASSWORD,
     region_name: str = REGION_NAME,
     test_case: str = "TC-PRIVATE-MINIO-006",
-) -> None:
+    bucket_name: str | None = None,
+    run_id: str | None = None,
+    key_prefix: str = "riai/sanity/minio",
+    require_explicit_bucket: bool = False,
+) -> dict[str, object]:
     """Reversible object lifecycle check: PUT -> GET -> DELETE.
 
     This helper is intentionally separated so it can be reused by future
@@ -650,6 +680,18 @@ def check_s3_object_lifecycle(
     """
     function_name: Final[str] = f"{component_name_friendly} [S3 Object Lifecycle Check]"
     request_started_at: float = perf_counter()
+    lifecycle_result: dict[str, object] = {
+        "component": COMPONENT_NAME,
+        "test_case": test_case,
+        "bucket": bucket_name,
+        "run_id": run_id,
+        "key": None,
+        "put_attempted": False,
+        "checksum_verified": False,
+        "cleanup_attempted": False,
+        "cleanup_verified": False,
+        "status": "FAILED",
+    }
 
     run_logger.info(
         "===> [%s] Running %s S3 object lifecycle check (PUT/GET/DELETE) at %s <===",
@@ -669,25 +711,39 @@ def check_s3_object_lifecycle(
             None,
             test_case=test_case,
         )
-        return
+        lifecycle_result["status"] = "SKIPPED"
+        lifecycle_result["reason"] = "credentials unavailable"
+        return lifecycle_result
 
-    try:
-        bucket_name, bucket_source = _resolve_target_bucket(
-            minio_endpoint=minio_endpoint,
-            timeout_seconds=timeout_seconds,
-            minio_root_user=minio_root_user,
-            minio_root_password=minio_root_password,
-            region_name=region_name,
-        )
-    except (HTTPError, URLError, OSError, ValueError) as e:
-        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
-        run_results.add_failed(
-            function_name,
-            f"Failed resolving target bucket for object lifecycle: {type(e).__name__}: {e}",
-            response_time_ms,
-            test_case=test_case,
-        )
-        return
+    bucket_source = "explicit argument"
+    if not bucket_name:
+        if require_explicit_bucket:
+            run_results.add_failed(
+                function_name,
+                "An explicit bucket is required for Enterprise Memory integration",
+                None,
+                test_case=test_case,
+            )
+            lifecycle_result["reason"] = "explicit bucket required"
+            return lifecycle_result
+        try:
+            bucket_name, bucket_source = _resolve_target_bucket(
+                minio_endpoint=minio_endpoint,
+                timeout_seconds=timeout_seconds,
+                minio_root_user=minio_root_user,
+                minio_root_password=minio_root_password,
+                region_name=region_name,
+            )
+        except (HTTPError, URLError, OSError, ValueError) as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_failed(
+                function_name,
+                f"Failed resolving target bucket for object lifecycle: {type(e).__name__}: {e}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            lifecycle_result["reason"] = f"{type(e).__name__}: {e}"
+            return lifecycle_result
 
     if not bucket_name:
         run_results.add_skipped(
@@ -696,7 +752,9 @@ def check_s3_object_lifecycle(
             None,
             test_case=test_case,
         )
-        return
+        lifecycle_result["status"] = "SKIPPED"
+        lifecycle_result["reason"] = "no target bucket"
+        return lifecycle_result
 
     run_logger.debug(
         "Target bucket resolved: bucket='%s', source='%s'",
@@ -709,8 +767,20 @@ def check_s3_object_lifecycle(
         bucket_source,
     )
 
-    run_id = uuid.uuid4().hex
-    object_key = f"riai/sanity/{COMPONENT_NAME}/{test_case}/{run_id}.json"
+    run_id = (run_id or uuid.uuid4().hex).strip()
+    normalized_prefix = key_prefix.strip().strip("/")
+    if not run_id or not normalized_prefix or ".." in normalized_prefix.split("/"):
+        run_results.add_failed(
+            function_name,
+            "run_id and strict test key prefix are required",
+            None,
+            test_case=test_case,
+        )
+        lifecycle_result["reason"] = "invalid run_id or key prefix"
+        return lifecycle_result
+    object_key = f"{normalized_prefix}/{test_case}/{run_id}.json"
+    lifecycle_result.update(
+        bucket=bucket_name, run_id=run_id, key=object_key)
     payload = {
         "component": COMPONENT_NAME,
         "test_case": test_case,
@@ -728,8 +798,14 @@ def check_s3_object_lifecycle(
     run_logger.debug("Prepared payload bytes: %d", len(payload_bytes))
     run_logger.debug("Expected payload sha256: %s", expected_sha256)
 
-    put_succeeded = False
+    put_attempted = False
     try:
+        if not _verify_s3_object_absent(
+                object_url, timeout_seconds, minio_root_user,
+                minio_root_password, region_name):
+            raise ValueError(
+                "Refusing to overwrite a pre-existing object for this run ID")
+
         # PUT object
         put_request = Request(object_url, data=payload_bytes, method="PUT")
         put_headers = _sign_s3_request(
@@ -744,12 +820,14 @@ def check_s3_object_lifecycle(
             put_request.add_header(header_name, header_value)
         put_request.add_header("Content-Type", "application/json")
 
+        # Mark before I/O: a timeout or broken response can still mean MinIO
+        # persisted the object, so cleanup must run after ambiguous PUTs.
+        put_attempted = True
+        lifecycle_result["put_attempted"] = True
         with urlopen(put_request, timeout=timeout_seconds) as put_response:
             if not 200 <= put_response.status < 300:
                 raise ValueError(f"PUT returned HTTP {put_response.status}")
             run_logger.debug("PUT succeeded for key '%s' with HTTP %d", object_key, put_response.status)
-        put_succeeded = True
-
         # GET object and verify checksum
         get_request = Request(object_url, method="GET")
         get_headers = _sign_s3_request(
@@ -781,6 +859,7 @@ def check_s3_object_lifecycle(
                 f"(expected={expected_sha256}, actual={actual_sha256})"
             )
         run_logger.debug("Content verification passed for key '%s'", object_key)
+        lifecycle_result["checksum_verified"] = True
 
         # DELETE object
         delete_request = Request(object_url, method="DELETE")
@@ -798,6 +877,15 @@ def check_s3_object_lifecycle(
             if not 200 <= delete_response.status < 300:
                 raise ValueError(f"DELETE returned HTTP {delete_response.status}")
             run_logger.debug("DELETE succeeded for key '%s' with HTTP %d", object_key, delete_response.status)
+
+        if not _verify_s3_object_absent(
+                object_url, timeout_seconds, minio_root_user,
+                minio_root_password, region_name):
+            raise ValueError(
+                "Object still present after DELETE (post-delete GET succeeded)")
+        lifecycle_result["cleanup_attempted"] = True
+        lifecycle_result["cleanup_verified"] = True
+        lifecycle_result["status"] = "PASSED"
 
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
         run_logger.debug(
@@ -823,10 +911,13 @@ def check_s3_object_lifecycle(
             response_time_ms,
             test_case=test_case,
         )
+        lifecycle_result["reason"] = f"{type(e).__name__}: {e}"
 
     finally:
-        # Best-effort cleanup if PUT might have persisted an object.
-        if put_succeeded:
+        # Cleanup is mandatory after every attempted PUT, including ambiguous
+        # timeout/connection failures where persistence is unknown.
+        if put_attempted:
+            lifecycle_result["cleanup_attempted"] = True
             try:
                 cleanup_request = Request(object_url, method="DELETE")
                 cleanup_headers = _sign_s3_request(
@@ -840,6 +931,12 @@ def check_s3_object_lifecycle(
                     cleanup_request.add_header(header_name, header_value)
                 with urlopen(cleanup_request, timeout=timeout_seconds):
                     run_logger.debug("Final cleanup DELETE attempted for key '%s'", object_key)
+                if not _verify_s3_object_absent(
+                        object_url, timeout_seconds, minio_root_user,
+                        minio_root_password, region_name):
+                    raise ValueError(
+                        "object still present after final cleanup DELETE")
+                lifecycle_result["cleanup_verified"] = True
             except (HTTPError, URLError, OSError, ValueError) as cleanup_error:
                 run_logger.warning(
                     "Cleanup warning for MinIO object '%s' in bucket '%s': %s",
@@ -847,6 +944,21 @@ def check_s3_object_lifecycle(
                     bucket_name,
                     cleanup_error,
                 )
+                lifecycle_result["cleanup_verified"] = False
+                lifecycle_result["status"] = "FAILED"
+                lifecycle_result["cleanup_error"] = (
+                    f"{type(cleanup_error).__name__}: {cleanup_error}")
+                response_time_ms = int(
+                    (perf_counter() - request_started_at) * 1000)
+                run_results.add_failed(
+                    function_name,
+                    f"bucket={bucket_name}; key={object_key}; cleanup "
+                    f"verification failed: {type(cleanup_error).__name__}: "
+                    f"{cleanup_error}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+    return lifecycle_result
 
 
 def check_s3_api(
@@ -1013,5 +1125,28 @@ def minio_sanity_main() -> None:
     results.print_results()
 
 
+def minio_lifecycle_main(argv: list[str] | None = None) -> int:
+    """Focused CLI mode that reuses the authoritative lifecycle function."""
+    parser = argparse.ArgumentParser(
+        description="Run only the reversible MinIO object lifecycle check")
+    parser.add_argument("--bucket", required=True)
+    parser.add_argument("--run-id", required=True)
+    parser.add_argument("--key-prefix", required=True)
+    args = parser.parse_args(argv)
+    lifecycle = check_s3_object_lifecycle(
+        bucket_name=args.bucket,
+        run_id=args.run_id,
+        key_prefix=args.key_prefix,
+        require_explicit_bucket=True,
+    )
+    print(json.dumps(lifecycle, indent=2, default=str))
+    results.print_results()
+    return results.get_return_code()
+
+
 if __name__ == "__main__":
+    if "--lifecycle-only" in sys.argv:
+        focused_args = [
+            arg for arg in sys.argv[1:] if arg != "--lifecycle-only"]
+        sys.exit(minio_lifecycle_main(focused_args))
     sys.exit(_base.execute(minio_sanity_main))

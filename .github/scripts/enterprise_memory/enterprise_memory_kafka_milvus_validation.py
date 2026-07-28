@@ -15,8 +15,11 @@ Read-only flow (default):
   I. Kubernetes backup — VolumeSnapshot CRDs, Velero
 
 Write / E2E flow (disabled by default):
-  Requires --run-write-flow plus explicit confirmation and environment allowlist.
-  Validates: Kafka produce → EM consumer → Milvus insert → query verification.
+  Requires --run-write-flow, --allow-cleanup-pending, explicit confirmation,
+  and the exact devops11 sandbox identity gate.
+  Validates the supported EM API through Kafka, Milvus, and retrieval.
+  Records run-owned resources for deferred cleanup and returns WARNING when
+  the functional flow passes because immediate cleanup is unavailable.
 
 STRICTLY READ-ONLY unless --run-write-flow is passed.
 
@@ -37,10 +40,10 @@ Usage (read-only):
 
 Usage (write flow — sandbox only):
     python enterprise_memory_kafka_milvus_validation.py \\
-        --env devops18 --region us-east-1 \\
-        --run-write-flow \\
-        --confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA" \\
-        --test-tenant test_t1 --test-context sop --test-language en
+        --env devops11 --region us-east-1 \\
+        --run-write-flow --allow-cleanup-pending \\
+        --confirm "I_UNDERSTAND_DEVOPS11_ENTERPRISE_MEMORY_TEST_CREATES_DATA" \\
+        --test-tenant emtenant1 --test-context sop --test-language en
 
 Safety:
     - No kubectl apply/delete/patch/edit/scale/rollout restart
@@ -52,6 +55,7 @@ Safety:
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import os
 import re
@@ -63,6 +67,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Final
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 # ---------------------------------------------------------------------------
 # sys.path — allow imports from sibling packages (utilities/)
@@ -86,9 +92,12 @@ from utilities.validation_helpers import (              # noqa: E402  # pylint: 
     discover_kafka_bin,
     list_kafka_topics,
     describe_kafka_topic,
+    parse_kafka_topic_description,
+    get_kafka_topic_offsets,
     list_kafka_consumer_groups,
     describe_kafka_consumer_group,
     parse_consumer_lag,
+    parse_consumer_group_description,
     run_milvus_inspect_in_pod,
     milvus_count_in_pod,
     milvus_search_in_pod,
@@ -101,7 +110,7 @@ from utilities.validation_helpers import (              # noqa: E402  # pylint: 
 # Constants
 # ============================================================================
 TOOL_NAME: Final[str] = "EM/Kafka/Milvus Validation"
-TOOL_VERSION: Final[str] = "4.0.0"
+TOOL_VERSION: Final[str] = "4.0.1"
 
 # --- Status codes ---
 OK:             Final[str] = "OK"
@@ -141,10 +150,37 @@ EM_CONFIG_KEYS: Final[list[str]] = [
 ]
 
 # --- Write-flow constants ---
-WRITE_TEST_PREFIX: Final[str] = "codex_em_milvus_e2e"
-WRITE_CONFIRM_PHRASE: Final[str] = "I_UNDERSTAND_THIS_CREATES_TEST_DATA"
-WRITE_MAX_WAIT: Final[int] = 120
+WRITE_TEST_PREFIX: Final[str] = "riai-test/devops11/enterprise-memory"
+WRITE_CONFIRM_PHRASE: Final[str] = (
+    "I_UNDERSTAND_DEVOPS11_ENTERPRISE_MEMORY_TEST_CREATES_DATA"
+)
+WRITE_MAX_WAIT: Final[int] = 300
 WRITE_POLL_INTERVAL: Final[int] = 5
+MUTATION_ENVIRONMENT: Final[str] = "devops11"
+MUTATION_ENVIRONMENT_TYPE: Final[str] = "sandbox"
+MUTATION_CLUSTER: Final[str] = "devops11-riai-eks"
+MUTATION_AWS_ACCOUNT: Final[str] = "787673060237"
+MUTATION_AWS_REGION: Final[str] = "us-east-1"
+
+# --- Discovered Enterprise Memory API contract -----------------------------
+# Confirmed from the Enterprise Memory RIAI-698 tests, the Canvas client and
+# the Integration Hub devops11 configuration.  These values are intentionally
+# internal implementation details rather than workflow inputs.
+E2E_API_BASE_URL: Final[str] = (
+    "https://devops11.riai-le.accenture.com/riai/enterprise-memory"
+)
+E2E_PROJECT_INIT_PATH: Final[str] = "/v1/projects/init"
+E2E_INGESTION_PATH: Final[str] = "/v1/ingestions"
+E2E_STATUS_PATH: Final[str] = "/v1/ingestions/{ingestion_id}"
+E2E_RETRIEVAL_PATH: Final[str] = "/v1/retrieval"
+E2E_TEST_TENANT: Final[str] = "emtenant1"
+E2E_TEST_CONTEXT: Final[str] = "sop"
+E2E_TEST_LANGUAGE: Final[str] = "en"
+E2E_TEST_EMBEDDING_MODEL: Final[str] = (
+    "azure-openai-text-embedding-3-large"
+)
+E2E_AUTH_TOKEN_ENV: Final[str] = "ENTERPRISE_MEMORY_E2E_AUTH_TOKEN"
+E2E_REQUIRED_AUDIENCE: Final[str] = "enterprise-memory-backend-core"
 
 # ============================================================================
 # Data classes
@@ -171,6 +207,8 @@ class ValidationReport:
     raw_files: dict[str, str] = field(default_factory=dict)
     metrics: dict[str, object] = field(default_factory=dict)
     status_summary: dict[str, str] = field(default_factory=dict)
+    created_resources: list[dict[str, str]] = field(default_factory=list)
+    cleanup_manifest: list[dict[str, str]] = field(default_factory=list)
 
     def add(self, section: str, severity: str, message: str,
             details: str = "") -> None:
@@ -209,6 +247,8 @@ class ValidationReport:
                 for k, v in self.metrics.items()
             },
             "raw_files": sorted(self.raw_files.keys()),
+            "created_resources": self.created_resources,
+            "cleanup_manifest": self.cleanup_manifest,
         }
 
 
@@ -230,6 +270,107 @@ def _status(section: str, severity: str, msg: str) -> None:
 def _w(output_dir: Path, filename: str, content: str) -> None:
     """Write artifact — delegates to validation_helpers.write_artifact."""
     write_artifact(output_dir, filename, content)
+
+
+def evaluate_mutation_identity(
+    *,
+    environment: str,
+    environment_type: str,
+    requested_cluster: str,
+    kubectl_context: str,
+    resolved_eks_cluster: str,
+    aws_account: str,
+    requested_region: str,
+    active_region: str,
+    confirmation: str,
+    allowlist: list[str],
+) -> tuple[bool, list[str]]:
+    """Pure fail-closed gate for every devops11 mutation entry point."""
+    reasons: list[str] = []
+    exact = {
+        "environment": (environment, MUTATION_ENVIRONMENT),
+        "environment type": (environment_type, MUTATION_ENVIRONMENT_TYPE),
+        "requested cluster": (requested_cluster, MUTATION_CLUSTER),
+        "resolved EKS cluster": (resolved_eks_cluster, MUTATION_CLUSTER),
+        "AWS account": (aws_account, MUTATION_AWS_ACCOUNT),
+        "requested region": (requested_region, MUTATION_AWS_REGION),
+        "active AWS region": (active_region, MUTATION_AWS_REGION),
+        "confirmation phrase": (confirmation, WRITE_CONFIRM_PHRASE),
+    }
+    for label, (actual, expected) in exact.items():
+        if not actual or actual.strip() != expected:
+            reasons.append(f"{label} must be exactly '{expected}'")
+    context_matches = (
+        kubectl_context == MUTATION_CLUSTER
+        or kubectl_context.endswith(f":cluster/{MUTATION_CLUSTER}")
+    )
+    if not context_matches:
+        reasons.append(
+            f"active Kubernetes context must identify '{MUTATION_CLUSTER}'")
+    normalized_allowlist = [
+        item.strip() for item in allowlist if item and item.strip()]
+    if normalized_allowlist != [MUTATION_ENVIRONMENT]:
+        reasons.append(
+            "mutation allowlist must contain only 'devops11' for this invocation")
+    return not reasons, reasons
+
+
+def run_mutation_safety_gate(
+    rpt: ValidationReport, args: argparse.Namespace,
+) -> bool:
+    """Resolve live identity and apply the pure mutation gate."""
+    context_result = run_kubectl("config", "current-context")
+    context = (context_result.stdout or "").strip()
+    rpt.kubectl_context = context
+    eks_result = run_aws(
+        "eks", "describe-cluster", "--name", args.cluster_name,
+        "--region", args.region, "--query", "cluster.name", "--output", "text")
+    resolved_cluster = (eks_result.stdout or "").strip()
+    account_result = run_aws(
+        "sts", "get-caller-identity", "--query", "Account", "--output", "text")
+    account = (account_result.stdout or "").strip()
+    region_result = run_aws("configure", "get", "region")
+    active_region = (
+        (region_result.stdout or "").strip()
+        or os.getenv("AWS_REGION", "").strip()
+        or os.getenv("AWS_DEFAULT_REGION", "").strip()
+    )
+    allowlist = [item for item in args.allowed_write_envs.split(",")]
+    allowed, reasons = evaluate_mutation_identity(
+        environment=args.env,
+        environment_type=args.environment_type,
+        requested_cluster=args.cluster_name,
+        kubectl_context=context,
+        resolved_eks_cluster=resolved_cluster,
+        aws_account=account,
+        requested_region=args.region,
+        active_region=active_region,
+        confirmation=args.confirm,
+        allowlist=allowlist,
+    )
+    evidence = {
+        "environment": args.env,
+        "environment_type": args.environment_type,
+        "requested_cluster": args.cluster_name,
+        "kubectl_context": context,
+        "resolved_eks_cluster": resolved_cluster,
+        "aws_account": account,
+        "requested_region": args.region,
+        "active_region": active_region,
+        "allowlist": [item.strip() for item in allowlist if item.strip()],
+        "confirmation_supplied": bool(args.confirm),
+        "allowed": allowed,
+        "reasons": reasons,
+    }
+    rpt.metrics["mutation_identity"] = evidence
+    if allowed:
+        rpt.add("Safety and identity", OK, "devops11 mutation identity verified")
+    else:
+        rpt.add(
+            "Safety and identity", CRITICAL,
+            "Mutation blocked by fail-closed identity gate",
+            "; ".join(reasons))
+    return allowed
 
 
 # ============================================================================
@@ -283,7 +424,7 @@ def run_kubernetes_checks(rpt: ValidationReport, args: argparse.Namespace,
             _status(sec, CRITICAL, f"Namespace '{ns}' missing")
 
     all_ns = list(set(ns_map.values()))
-    pods_all, svcs_all, eps_all, pvcs_all, evts_all = [], [], [], [], []
+    pods_all, svcs_all, eps_all, slices_all, pvcs_all, evts_all = [], [], [], [], [], []
 
     for ns in all_ns:
         r = run_kubectl("get", "pods", "-n", ns, "-o", "wide")
@@ -317,9 +458,15 @@ def run_kubernetes_checks(rpt: ValidationReport, args: argparse.Namespace,
         r = run_kubectl("get", "endpoints", "-n", ns, "-o", "wide")
         eps_all.append(f"=== {ns} ===\n{_safe(r.stdout)}")
 
+        r = run_kubectl("get", "endpointslices.discovery.k8s.io",
+                        "-n", ns, "-o", "wide")
+        slices_all.append(f"=== {ns} ===\n{_safe(r.stdout)}")
+
         r = run_kubectl("get", "ingress", "-n", ns, "-o", "wide")
         if r.returncode == 0 and r.stdout and "No resources" not in (r.stderr or ""):
-            _w(out, f"k8s_ingress_{ns}.txt", _safe(r.stdout))
+            ingress_artifact = f"k8s_ingress_{ns}.txt"
+            _w(out, ingress_artifact, _safe(r.stdout))
+            rpt.raw_files[ingress_artifact] = "collected"
 
         r = run_kubectl("get", "pvc", "-n", ns, "-o", "wide")
         if r.returncode == 0 and r.stdout:
@@ -343,13 +490,15 @@ def run_kubernetes_checks(rpt: ValidationReport, args: argparse.Namespace,
     _w(out, "k8s_pods.txt", "\n\n".join(pods_all))
     _w(out, "k8s_services.txt", "\n\n".join(svcs_all))
     _w(out, "k8s_endpoints.txt", "\n\n".join(eps_all))
+    _w(out, "k8s_endpointslices.txt", "\n\n".join(slices_all))
     if pvcs_all:
         _w(out, "k8s_pvc.txt", "\n\n".join(pvcs_all))
     if evts_all:
         _w(out, "k8s_events.txt", "\n\n".join(evts_all))
         rpt.add(sec, WARNING,
                  f"Warning events in {len(evts_all)} namespace(s)")
-    for k in ("k8s_pods.txt", "k8s_services.txt", "k8s_endpoints.txt"):
+    for k in ("k8s_pods.txt", "k8s_services.txt", "k8s_endpoints.txt",
+              "k8s_endpointslices.txt"):
         rpt.raw_files[k] = "collected"
 
     # PV → EBS mapping
@@ -396,7 +545,7 @@ def run_kubernetes_checks(rpt: ValidationReport, args: argparse.Namespace,
         pods_in_ns = get_pods(ns)
         for tgt in targets:
             for pod in [p for p in pods_in_ns if tgt in p][:2]:
-                lg = get_logs(ns, pod, tail=args.tail)
+                lg = get_logs(ns, pod, tail=args.tail, since=args.since)
                 if lg:
                     _w(out, f"logs/{sanitize_filename(f'{ns}_{pod}')}.txt",
                        _safe(lg))
@@ -510,6 +659,103 @@ def run_kafka_checks(rpt: ValidationReport, args: argparse.Namespace,
     # --- Topic describe (reused) ---
     desc_raw = describe_kafka_topic(ns, broker, kc, kbin, topic, bs)
     _w(out, "kafka_topic_describe.txt", _safe(desc_raw))
+    topic_description = parse_kafka_topic_description(desc_raw)
+    rpt.metrics["kafka_topic_description"] = topic_description
+    desired_topic = None
+    kafka_topic_resources = run_kubectl(
+        "get", "kafkatopics.kafka.strimzi.io", "-n", ns, "-o", "json")
+    if kafka_topic_resources.returncode == 0:
+        try:
+            for item in json.loads(
+                    kafka_topic_resources.stdout or "{}").get("items", []):
+                spec = item.get("spec", {})
+                declared_name = (
+                    spec.get("topicName") or item.get("metadata", {}).get("name"))
+                if declared_name == topic:
+                    status = item.get("status", {})
+                    conditions = [
+                        {
+                            key: condition.get(key)
+                            for key in (
+                                "type",
+                                "status",
+                                "reason",
+                                "message",
+                                "lastTransitionTime",
+                            )
+                            if condition.get(key) is not None
+                        }
+                        for condition in status.get("conditions", [])
+                        if isinstance(condition, dict)
+                    ]
+                    desired_topic = {
+                        "resource_name": item.get("metadata", {}).get("name"),
+                        "topic_name": declared_name,
+                        "partitions": spec.get("partitions"),
+                        "replicas": spec.get("replicas"),
+                        "observed_generation": status.get(
+                            "observedGeneration"),
+                        "conditions": conditions,
+                    }
+                    break
+        except (json.JSONDecodeError, AttributeError):
+            desired_topic = None
+    drift: list[str] = []
+    if desired_topic:
+        if desired_topic["partitions"] != topic_description["partition_count"]:
+            drift.append(
+                "partition count differs: "
+                f"declared={desired_topic['partitions']} "
+                f"runtime={topic_description['partition_count']}")
+        if desired_topic["replicas"] != topic_description["replication_factor"]:
+            drift.append(
+                "replication factor differs: "
+                f"declared={desired_topic['replicas']} "
+                f"runtime={topic_description['replication_factor']}")
+        for condition in desired_topic.get("conditions", []):
+            if (
+                condition.get("type") == "Ready"
+                and str(condition.get("status")).lower() != "true"
+            ):
+                detail = ": ".join(
+                    value for value in (
+                        condition.get("reason"),
+                        condition.get("message"),
+                    ) if value
+                )
+                drift.append(
+                    "KafkaTopic declaration Ready="
+                    f"{condition.get('status')}"
+                    + (f" ({detail})" if detail else "")
+                )
+        rpt.add(
+            "Kafka declarative drift", WARNING if drift else OK,
+            "; ".join(drift) if drift else "KafkaTopic matches runtime topic")
+    else:
+        rpt.add(
+            "Kafka declarative drift", NOT_CHECKED,
+            "No matching KafkaTopic declaration was discovered")
+    rpt.metrics["kafka_declarative_drift"] = {
+        "desired": desired_topic,
+        "runtime": topic_description,
+        "differences": drift,
+    }
+    topic_offsets = get_kafka_topic_offsets(
+        ns, broker, kc, kbin, topic, bs)
+    rpt.metrics["kafka_topic_offsets"] = {
+        "available": topic_offsets["available"],
+        "partitions": topic_offsets["partitions"],
+        "total_log_end_offset": (
+            sum(
+                int(partition["log_end_offset"])
+                for partition in topic_offsets["partitions"]
+            )
+            if topic_offsets["available"] else None
+        ),
+    }
+    _w(out, "kafka_topic_offsets.json",
+       json.dumps(rpt.metrics["kafka_topic_offsets"], indent=2))
+    rpt.raw_files["kafka_topic_offsets.json"] = "collected"
 
     # --- DLQ check (reused) ---
     dlq_raw = describe_kafka_topic(ns, broker, kc, kbin, dlq, bs)
@@ -519,6 +765,33 @@ def run_kafka_checks(rpt: ValidationReport, args: argparse.Namespace,
     else:
         rpt.add(sec, OK, f"DLQ topic '{dlq}' exists")
         _status(sec, OK, "DLQ present")
+    dlq_offsets = get_kafka_topic_offsets(ns, broker, kc, kbin, dlq, bs)
+    rpt.metrics["kafka_dlq_offsets"] = {
+        "available": dlq_offsets["available"],
+        "partitions": dlq_offsets["partitions"],
+        "total_log_end_offset": (
+            sum(
+                int(partition["log_end_offset"])
+                for partition in dlq_offsets["partitions"]
+            )
+            if dlq_offsets["available"] else None
+        ),
+    }
+    _w(out, "kafka_dlq_offsets.json",
+       json.dumps(rpt.metrics["kafka_dlq_offsets"], indent=2))
+    rpt.raw_files["kafka_dlq_offsets.json"] = "collected"
+    if dlq_offsets["available"]:
+        dlq_total = rpt.metrics["kafka_dlq_offsets"][
+            "total_log_end_offset"]
+        if dlq_total == 0:
+            rpt.add(sec, OK, "DLQ is empty at the read-only baseline")
+        else:
+            rpt.add(
+                sec, WARNING,
+                f"DLQ contains {dlq_total} record(s) at the baseline",
+                "Existing records are not attributed to this validation run")
+    else:
+        rpt.add(sec, NOT_CHECKED, "Could not read DLQ end offsets")
 
     # --- Consumer groups (reused) ---
     cg_list_raw = list_kafka_consumer_groups(ns, broker, kc, kbin, bs)
@@ -531,6 +804,11 @@ def run_kafka_checks(rpt: ValidationReport, args: argparse.Namespace,
     _w(out, "kafka_lag.txt", cg_out)
     rpt.raw_files["kafka_lag.txt"] = "collected"
 
+    consumer_evidence = parse_consumer_group_description(cg_out)
+    _w(out, "kafka_consumer_group.json",
+       json.dumps(consumer_evidence, indent=2, default=str))
+    rpt.raw_files["kafka_consumer_group.json"] = "collected"
+    rpt.metrics["kafka_consumer_group"] = consumer_evidence
     total_lag, parsed = parse_consumer_lag(cg_out)
     rpt.metrics["kafka_lag_total"] = total_lag
     if not parsed:
@@ -550,6 +828,14 @@ def run_kafka_checks(rpt: ValidationReport, args: argparse.Namespace,
     else:
         rpt.add(sec, CRITICAL, f"Consumer lag = {total_lag}")
         _status(sec, CRITICAL, f"Lag = {total_lag}")
+    unavailable_offsets = int(
+        consumer_evidence.get("unavailable_committed_offsets", 0))
+    if unavailable_offsets:
+        rpt.add(
+            sec, NOT_CHECKED,
+            f"{unavailable_offsets} committed offset(s) unavailable",
+            "Kafka rendered CURRENT-OFFSET as '-'; preserved as an evidence "
+            "limitation and not treated as an automatic functional failure.")
 
     # --- EM consumer pods ---
     em_ps = get_pods(args.enterprise_memory_namespace)
@@ -564,11 +850,46 @@ def run_kafka_checks(rpt: ValidationReport, args: argparse.Namespace,
         rpt.add(sec, OK, f"{len(cpods)} EM consumer pod(s)")
 
     for pod in cpods[:3]:
-        lg = get_logs(args.enterprise_memory_namespace, pod, tail=args.tail)
+        lg = get_logs(
+            args.enterprise_memory_namespace, pod, tail=args.tail,
+            since=args.since)
         errs = search_log_lines(lg, ["error", "exception", "failed",
                                       "timeout", "dlq", "max_poll"])
         if errs:
             _w(out, f"em_consumer_errors_{sanitize_filename(pod)}.txt", errs)
+        observability = search_log_lines(
+            lg,
+            ["otel", "opentelemetry", "dns", "name resolution",
+             "temporary failure in name resolution"],
+        )
+        if observability:
+            artifact = (
+                f"observability_warnings_{sanitize_filename(pod)}.txt")
+            _w(out, artifact, observability)
+            rpt.raw_files[artifact] = "collected"
+            rpt.add(
+                "Observability warnings", WARNING,
+                f"OTEL/DNS warning evidence found in {pod}",
+                "Non-functional warning; does not by itself fail integration")
+        protected_health_401 = "\n".join(
+            line for line in lg.splitlines()
+            if "/health/ready" in line
+            and (
+                "401" in line
+                or "unauthorized" in line.lower()
+            )
+        )
+        if protected_health_401:
+            artifact = (
+                f"protected_health_401_{sanitize_filename(pod)}.txt")
+            _w(out, artifact, protected_health_401)
+            rpt.raw_files[artifact] = "collected"
+            rpt.add(
+                "Observability warnings", WARNING,
+                f"Protected /health/ready requests returned 401 in {pod}",
+                "The deployed Kubernetes liveness/readiness probes use '/' "
+                "on port 8000, so this does not by itself indicate that the "
+                "pod is unready.")
 
 
 # ============================================================================
@@ -1096,135 +1417,1006 @@ def run_kubernetes_backup_checks(
     rpt.raw_files["backup_snapshot_findings.md"] = "collected"
 
 
+def capture_structured_read_only_baseline(
+    rpt: ValidationReport, args: argparse.Namespace, out: Path,
+) -> None:
+    """Organize existing read-only evidence into one before-state object."""
+    baseline = {
+        "enterprise_memory_readiness": {
+            "status": rpt.status_summary.get("Kubernetes", NOT_CHECKED),
+            "namespace": args.enterprise_memory_namespace,
+        },
+        "network": {
+            "services_artifact": "k8s_services.txt",
+            "endpointslices_artifact": "k8s_endpointslices.txt",
+            "ingress_artifacts": sorted(
+                name for name in rpt.raw_files
+                if name.startswith("k8s_ingress_")),
+        },
+        "kafka": {
+            "topic_offsets": rpt.metrics.get("kafka_topic_offsets"),
+            "consumer_group": rpt.metrics.get("kafka_consumer_group"),
+            "dlq_offsets": rpt.metrics.get("kafka_dlq_offsets"),
+        },
+        "milvus": {
+            "collection_count": rpt.metrics.get("milvus_collection_count"),
+            "collections_artifact": "milvus_collections.json",
+        },
+        "logs": {
+            "tail": args.tail,
+            "since": args.since,
+            "bounded": bool(args.since),
+        },
+        "minio_test_prefix": {
+            "available": False,
+            "limitation": (
+                "exact discovered bucket/credential reference and prefix-list "
+                "adapter are not configured in this repository"),
+        },
+        "tracking": {
+            "available": False,
+            "limitation": (
+                "discovered Enterprise Memory tracking schema/query contract "
+                "was not supplied as repository configuration"),
+        },
+        "litellm": {
+            "available": False,
+            "limitation": (
+                "exact discovered model and credential reference are required "
+                "for the reused real embeddings check"),
+        },
+    }
+    rpt.metrics["before_state"] = baseline
+    _w(out, "before-state.json", json.dumps(baseline, indent=2, default=str))
+    rpt.raw_files["before-state.json"] = "collected"
+    for source in ("MinIO test-prefix", "tracking", "LiteLLM"):
+        rpt.add(
+            "Component readiness", NOT_CHECKED,
+            f"{source} baseline unavailable; recorded as an evidence limitation")
+
+
+# ============================================================================
+# Reusable component behavioral tests
+# ============================================================================
+def _load_component_module(component: str):
+    """Load an existing component script without colliding with PyPI names."""
+    module_path = _SCRIPTS_ROOT / component / f"{component}_sanity.py"
+    module_name = f"riai_existing_{component}_sanity"
+    spec = importlib.util.spec_from_file_location(module_name, module_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load existing component script: {component}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def run_reusable_component_tests(
+    rpt: ValidationReport, args: argparse.Namespace, out: Path,
+) -> int:
+    """Orchestrate existing component implementations and consume results."""
+    section = "Reusable component behavioral tests"
+    component_results: dict[str, object] = {}
+    failed = False
+
+    if not args.run_id:
+        rpt.add(section, CRITICAL, "An explicit UUID --run-id is required")
+        return 2
+    try:
+        normalized_run_id = str(uuid.UUID(args.run_id))
+    except ValueError:
+        rpt.add(section, CRITICAL, "--run-id must be a UUID")
+        return 2
+    if not args.minio_bucket:
+        rpt.add(section, CRITICAL, "--minio-bucket must be explicit")
+        return 2
+
+    try:
+        minio = _load_component_module("minio")
+        minio_result = minio.check_s3_object_lifecycle(
+            bucket_name=args.minio_bucket,
+            run_id=normalized_run_id,
+            key_prefix=f"{WRITE_TEST_PREFIX}/{normalized_run_id}",
+            require_explicit_bucket=True,
+        )
+        component_results["minio"] = minio_result
+        if minio_result.get("key"):
+            resource = {
+                "type": "minio_object",
+                "name": f"{args.minio_bucket}/{minio_result['key']}",
+                "run_id": normalized_run_id,
+            }
+            rpt.created_resources.append(resource)
+            rpt.cleanup_manifest.append({
+                **resource,
+                "absence_verified": str(
+                    bool(minio_result.get("cleanup_verified"))).lower(),
+            })
+        failed = failed or minio_result.get("status") != "PASSED"
+    except (ImportError, RuntimeError, ValueError, OSError) as exc:
+        component_results["minio"] = {"error": _safe(str(exc))}
+        failed = True
+
+    try:
+        milvus = _load_component_module("milvus")
+        milvus_result = milvus.check_vector_workflow(
+            run_id=normalized_run_id,
+            collection_prefix="riai_test_devops11_em",
+            force_local_embedding=True,
+        )
+        component_results["milvus"] = milvus_result
+        collection = str(milvus_result.get("collection", ""))
+        if collection:
+            resource = {
+                "type": "milvus_collection",
+                "name": collection,
+                "run_id": normalized_run_id,
+            }
+            rpt.created_resources.append(resource)
+            rpt.cleanup_manifest.append({
+                **resource,
+                "absence_verified": str(
+                    bool(milvus_result.get("cleanup_verified"))).lower(),
+            })
+        milvus_status = (
+            milvus_result.get("result", {}).get("overall_status")
+            if isinstance(milvus_result.get("result"), dict) else None)
+        failed = (
+            failed
+            or not bool(milvus_result.get("cleanup_verified"))
+            or milvus_status != "PASSED"
+        )
+    except (ImportError, RuntimeError, ValueError, OSError) as exc:
+        component_results["milvus"] = {"error": _safe(str(exc))}
+        failed = True
+
+    if args.litellm_embedding_model:
+        try:
+            litellm = _load_component_module("litellm")
+            litellm_result = litellm.check_real_embedding(
+                args.litellm_embedding_model)
+            component_results["litellm"] = litellm_result
+            failed = (
+                failed
+                or litellm_result.get("overall_status") != "PASSED")
+        except (ImportError, RuntimeError, ValueError, OSError) as exc:
+            component_results["litellm"] = {"error": _safe(str(exc))}
+            failed = True
+    else:
+        component_results["litellm"] = {
+            "status": "BLOCKED",
+            "reason": "exact discovered embedding model was not supplied",
+        }
+        failed = True
+
+    redis_socket = None
+    try:
+        redis = _load_component_module("redis")
+        redis_socket = redis.check_connectivity(
+            test_case="TC-PRIVATE-REDIS-EM-001")
+        redis_ok = bool(
+            redis_socket and redis.check_write_read_delete(
+                redis_socket,
+                test_case="TC-PRIVATE-REDIS-EM-002",
+                run_id=normalized_run_id,
+                key_prefix="riai:test:devops11:enterprise-memory",
+                created_resources=rpt.created_resources,
+                cleanup_manifest=rpt.cleanup_manifest))
+        component_results["redis"] = redis.results.to_dict()
+        failed = failed or not redis_ok
+    except (ImportError, RuntimeError, ValueError, OSError) as exc:
+        component_results["redis"] = {"error": _safe(str(exc))}
+        failed = True
+    finally:
+        if redis_socket is not None:
+            redis_socket.close()
+
+    component_results["tracking"] = {
+        "status": "BLOCKED",
+        "reason": (
+            "tracking-specific mutation is disabled until the discovered "
+            "schema and supported run-owned cleanup contract are supplied"),
+    }
+    _w(out, "component-test-results.json",
+       json.dumps(component_results, indent=2, default=str))
+    _w(out, "created-resource-manifest.json",
+       json.dumps(rpt.created_resources, indent=2))
+    _w(out, "cleanup-manifest.json",
+       json.dumps({
+           "status": "FAILED" if failed else "PASSED",
+           "resources": rpt.cleanup_manifest,
+       }, indent=2))
+    for filename in (
+            "component-test-results.json", "created-resource-manifest.json",
+            "cleanup-manifest.json"):
+        rpt.raw_files[filename] = "collected"
+    rpt.add(
+        section, CRITICAL if failed else OK,
+        "One or more component tests or cleanup checks failed"
+        if failed else "Existing component behavioral tests passed")
+    rpt.add(
+        "Cleanup result", CRITICAL if failed else OK,
+        "Cleanup manifest contains a failure"
+        if failed else "All run-created component resources are absent")
+    return 2 if failed else 0
+
+
 # ============================================================================
 # Write / E2E Flow
 # ============================================================================
+def _normalize_bearer_token(raw_token: str) -> str:
+    """Return a raw JWT without logging or persisting it."""
+    token = raw_token.strip()
+    if token.lower().startswith("bearer "):
+        token = token[7:].strip()
+    return token
+
+
+def _decode_api_payload(raw_body: bytes) -> dict[str, object]:
+    """Decode an API response without failing on an empty/non-JSON body."""
+    text = raw_body.decode("utf-8", errors="replace")
+    if not text.strip():
+        return {}
+    try:
+        decoded = json.loads(text)
+        return decoded if isinstance(decoded, dict) else {"data": decoded}
+    except json.JSONDecodeError:
+        return {"raw": _safe(text[:1000])}
+
+
+def _api_json_request(
+    method: str,
+    path: str,
+    *,
+    token: str,
+    tenant: str,
+    context: str,
+    language: str,
+    body: dict[str, object] | None = None,
+    timeout: int = 60,
+) -> tuple[int, dict[str, object]]:
+    """Call the discovered Enterprise Memory API contract."""
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "tenant-id": tenant,
+        "classification-context": context,
+        "language": language,
+        "x-productCaller": "enterprise-memory-integration-test",
+        "x-transactionId": str(uuid.uuid4()),
+        "trace-id": str(uuid.uuid4()),
+        "Accept": "application/json",
+    }
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    request = Request(
+        f"{E2E_API_BASE_URL.rstrip('/')}/{path.lstrip('/')}",
+        data=data,
+        headers=headers,
+        method=method.upper(),
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            return int(response.status), _decode_api_payload(response.read())
+    except HTTPError as exc:
+        return int(exc.code), _decode_api_payload(exc.read())
+
+
+def _api_multipart_ingestion(
+    *,
+    token: str,
+    tenant: str,
+    context: str,
+    language: str,
+    source_id: str,
+    filename: str,
+    content: bytes,
+    timeout: int = 120,
+) -> tuple[int, dict[str, object]]:
+    """Upload one run-owned text document through the supported API."""
+    boundary = f"----riai-e2e-{uuid.uuid4().hex}"
+    chunks = [
+        f"--{boundary}\r\n".encode(),
+        (
+            'Content-Disposition: form-data; name="source_id"\r\n\r\n'
+            f"{source_id}\r\n"
+        ).encode(),
+        f"--{boundary}\r\n".encode(),
+        (
+            'Content-Disposition: form-data; name="files"; '
+            f'filename="{filename}"\r\n'
+        ).encode(),
+        b"Content-Type: text/plain; charset=utf-8\r\n\r\n",
+        content,
+        b"\r\n",
+        f"--{boundary}--\r\n".encode(),
+    ]
+    request_body = b"".join(chunks)
+    request = Request(
+        f"{E2E_API_BASE_URL.rstrip('/')}/{E2E_INGESTION_PATH.lstrip('/')}",
+        data=request_body,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "tenant-id": tenant,
+            "classification-context": context,
+            "language": language,
+            "x-productCaller": "enterprise-memory-integration-test",
+            "x-transactionId": str(uuid.uuid4()),
+            "trace-id": str(uuid.uuid4()),
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Accept": "application/json",
+        },
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            return int(response.status), _decode_api_payload(response.read())
+    except HTTPError as exc:
+        return int(exc.code), _decode_api_payload(exc.read())
+
+
+def _ingestion_state(payload: dict[str, object]) -> str:
+    """Normalize initial and status-response shapes to one state."""
+    direct = str(
+        payload.get("ingestion_status") or payload.get("status") or ""
+    ).upper()
+    if direct in {"COMPLETED", "FAILED", "PENDING"}:
+        return direct
+    failed = int(payload.get("failed_count") or 0)
+    pending = int(payload.get("pending_count") or 0)
+    completed = int(payload.get("completed_count") or 0)
+    total = int(payload.get("total_documents") or 0)
+    if failed:
+        return "FAILED"
+    if total and completed >= total and not pending:
+        return "COMPLETED"
+    documents = payload.get("documents")
+    if isinstance(documents, list):
+        states = {
+            str(document.get("status") or "").upper()
+            for document in documents
+            if isinstance(document, dict)
+        }
+        if "FAILED" in states:
+            return "FAILED"
+        if states and states == {"COMPLETED"}:
+            return "COMPLETED"
+    return "PENDING"
+
+
+def _document_evidence(
+    payload: dict[str, object],
+) -> list[dict[str, object]]:
+    """Keep useful document fields while excluding presigned URLs."""
+    documents = payload.get("documents")
+    if not isinstance(documents, list):
+        return []
+    allowed = (
+        "document_id",
+        "filename",
+        "status",
+        "source_id",
+        "collection_name",
+        "minio_path",
+        "kafka_published",
+        "chunks_count",
+        "error_message",
+    )
+    return [
+        {
+            key: document.get(key)
+            for key in allowed
+            if document.get(key) is not None
+        }
+        for document in documents
+        if isinstance(document, dict)
+    ]
+
+
+def _capture_e2e_topic_offsets(
+    args: argparse.Namespace,
+) -> dict[str, object]:
+    """Capture read-only per-partition offsets around the API POST."""
+    broker, container = discover_kafka_broker(args.kafka_namespace)
+    if not broker:
+        return {"available": False, "partitions": {}, "total": None}
+    kafka_bin = discover_kafka_bin(
+        args.kafka_namespace, broker, container)
+    result = get_kafka_topic_offsets(
+        args.kafka_namespace,
+        broker,
+        container,
+        kafka_bin,
+        args.kafka_topic,
+        "localhost:9092",
+    )
+    partitions = {
+        str(item["partition"]): int(item["log_end_offset"])
+        for item in result.get("partitions", [])
+        if isinstance(item, dict)
+    }
+    return {
+        "available": bool(result.get("available")),
+        "partitions": partitions,
+        "total": sum(partitions.values()) if partitions else None,
+    }
+
+
+def _append_run_resource(
+    rpt: ValidationReport,
+    resource_type: str,
+    name: str,
+    run_id: str,
+) -> None:
+    """Record a resource once for later manual/scheduled cleanup."""
+    if not name:
+        return
+    resource = {"type": resource_type, "name": name, "run_id": run_id}
+    if resource not in rpt.created_resources:
+        rpt.created_resources.append(resource)
+
+
+def _write_cleanup_pending_artifacts(
+    rpt: ValidationReport,
+    out: Path,
+    *,
+    reason: str,
+) -> None:
+    """Persist ownership immediately; cleanup is intentionally deferred."""
+    rpt.cleanup_manifest = [
+        {
+            **resource,
+            "cleanup_status": "PENDING",
+        }
+        for resource in rpt.created_resources
+    ]
+    _w(
+        out,
+        "created-resource-manifest.json",
+        json.dumps(rpt.created_resources, indent=2),
+    )
+    _w(
+        out,
+        "cleanup-manifest.json",
+        json.dumps(
+            {
+                "status": "PENDING",
+                "reason": reason,
+                "scheduled_project_ttl_days": 90,
+                "minio_cleanup_verified": False,
+                "resources": rpt.cleanup_manifest,
+            },
+            indent=2,
+        ),
+    )
+    rpt.raw_files["created-resource-manifest.json"] = "collected"
+    rpt.raw_files["cleanup-manifest.json"] = "collected"
+
+
+def _set_e2e_contract_metrics(
+    rpt: ValidationReport,
+    args: argparse.Namespace,
+    *,
+    token_available: bool,
+) -> None:
+    """Attach the locally and operationally discovered API contract."""
+    rpt.metrics["enterprise_memory_e2e_contract"] = {
+        "api_base_url": E2E_API_BASE_URL,
+        "project_init": f"POST {E2E_PROJECT_INIT_PATH}",
+        "ingestion": f"POST {E2E_INGESTION_PATH}",
+        "status": f"GET {E2E_STATUS_PATH}",
+        "retrieval": f"POST {E2E_RETRIEVAL_PATH}",
+        "tenant": args.test_tenant or E2E_TEST_TENANT,
+        "classification_context": args.test_context or E2E_TEST_CONTEXT,
+        "language": args.test_language or E2E_TEST_LANGUAGE,
+        "tenant_registration_verified": True,
+        "tenant_source": "deployed devops11 em_tenant_configs table",
+        "embedding_model_id": E2E_TEST_EMBEDDING_MODEL,
+        "authentication": (
+            "EM-scoped Bearer token; incoming user-token OBO exchange is "
+            "implemented in Integration Hub and Canvas"
+        ),
+        "deployed_keycloak_client_id": E2E_REQUIRED_AUDIENCE,
+        "required_token_audience": E2E_REQUIRED_AUDIENCE,
+        "client_credentials_token_issued": True,
+        "client_credentials_token_audiences": [
+            "realm-management",
+            "account",
+        ],
+        "client_credentials_api_authorized": False,
+        "client_credentials_rejection": (
+            "401 Invalid Bearer token: audience mismatch"
+        ),
+        "auth_token_configured": token_available,
+        "deployed_embedding_dimension": 1024,
+        "collection_routing": (
+            "project_id returned by project init is passed as multipart "
+            "source_id, routing ingestion to a dedicated project collection"
+        ),
+        "cleanup": (
+            "Cleanup is deliberately pending for this temporary diagnostic. "
+            "Project TTL purge is configured, but immediate ingestion and "
+            "verified MinIO cleanup are unsupported."
+        ),
+        "deployed_project_ttl_days": 90,
+    }
+
+
 def run_write_flow_if_enabled(
     rpt: ValidationReport, args: argparse.Namespace, out: Path,
 ) -> int:
-    """Controlled write-flow.  Returns 0 on success, 2 on failure."""
-    sec = "Write Flow"
-    print(f"\n{'='*60}\n  Section: {sec} (WRITE MODE)\n{'='*60}")
+    """Run one explicitly approved devops11 diagnostic with deferred cleanup."""
+    sec = "Real Enterprise Memory integration test"
+    raw_token = os.getenv(E2E_AUTH_TOKEN_ENV, "")
+    token = _normalize_bearer_token(raw_token)
+    token_available = bool(token)
+    _set_e2e_contract_metrics(
+        rpt, args, token_available=token_available)
 
-    ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-    test_id = f"{WRITE_TEST_PREFIX}_{ts}_{uuid.uuid4().hex[:8]}"
-    doc_id = (args.test_document_id
-              or f"{WRITE_TEST_PREFIX}_doc_{uuid.uuid4().hex[:8]}")
-    tenant_clean = args.test_tenant.replace("-", "")
-    collection = (f"_{tenant_clean}_{args.test_context}_"
-                  f"{args.test_language}_embeddings")
-
-    print(f"  test_id:    {test_id}")
-    print(f"  doc_id:     {doc_id}")
-    print(f"  collection: {collection}")
-
-    # --- baseline entity count (reused helper) ---
-    baseline = _milvus_count_multi_pod(args.milvus_namespace,
-                                       args.enterprise_memory_namespace,
-                                       collection)
-    rpt.metrics["write_baseline_count"] = baseline
-    print(f"  Baseline count: {baseline}")
-
-    # --- Kafka broker discovery (reused helper) ---
-    ns = args.kafka_namespace
-    broker, kc = discover_kafka_broker(ns)
-    if not broker:
-        rpt.add(sec, CRITICAL, "No Kafka broker pod")
+    blockers: list[str] = []
+    if not token_available:
+        blockers.append(
+            "an EM-scoped OBO/user token is not configured in GitHub "
+            f"Environment secret {E2E_AUTH_TOKEN_ENV}"
+        )
+    if not getattr(args, "allow_cleanup_pending", False):
+        blockers.append(
+            "--allow-cleanup-pending was not supplied; immediate complete "
+            "Enterprise Memory cleanup is unavailable"
+        )
+    if blockers:
+        reason = "BLOCKED before API POST: " + "; ".join(blockers)
+        rpt.add(sec, CRITICAL, reason)
+        rpt.add(
+            "Cleanup result", NOT_CHECKED,
+            "No mutation attempted; no run-created resources require cleanup")
+        _w(out, "created-resource-manifest.json", "[]\n")
+        _w(out, "cleanup-manifest.json", json.dumps({
+            "status": "NOT_APPLICABLE",
+            "reason": "mutation blocked before resource creation",
+            "resources": [],
+        }, indent=2))
+        rpt.raw_files["created-resource-manifest.json"] = "collected"
+        rpt.raw_files["cleanup-manifest.json"] = "collected"
         return 2
-    kbin = discover_kafka_bin(ns, broker, kc)
 
-    # --- produce ---
-    payload = json.dumps({
-        "ingestion_id": test_id, "document_id": doc_id,
-        "tenant_id": args.test_tenant,
-        "classification_context": args.test_context,
-        "language": args.test_language,
-        "content": f"E2E validation test. Created {ts}. Safe to delete.",
-        "metadata": {"source": "em_kafka_milvus_validation",
-                     "test_id": test_id, "is_test_data": True},
-    })
-    esc = payload.replace("'", "'\\''")
-    cmd = (f"echo '{esc}' | {kbin}/kafka-console-producer.sh "
-           f"--bootstrap-server localhost:9092 "
-           f"--topic {args.kafka_topic} 2>&1")
-    r = kubectl_exec(ns, broker, cmd, container=kc, timeout=30)
-    if r.returncode != 0:
-        rpt.add(sec, CRITICAL, "Failed to produce Kafka message")
-        return 2
-    rpt.add(sec, OK, "Message produced")
-    _status(sec, OK, f"Produced to {args.kafka_topic}")
-
-    # --- poll (reused milvus_search_in_pod / milvus_count_in_pod) ---
-    found = False
-    elapsed = 0
-    while elapsed < args.write_max_wait:
-        time.sleep(WRITE_POLL_INTERVAL)
-        elapsed += WRITE_POLL_INTERVAL
-        em_pods = get_pods(args.enterprise_memory_namespace)
-        for pod in em_pods[:3]:
-            found, _ = milvus_search_in_pod(
-                args.milvus_namespace,
-                args.enterprise_memory_namespace, pod,
-                collection, test_id)
-            if found:
-                break
-        if found:
-            break
-        if elapsed % 15 == 0:
-            print(f"  [{elapsed}s] Waiting...")
-
-    post = _milvus_count_multi_pod(args.milvus_namespace,
-                                   args.enterprise_memory_namespace,
-                                   collection)
-    rpt.metrics["write_post_count"] = post
-    rpt.metrics["write_vector_found"] = found
-    rpt.metrics["write_elapsed_seconds"] = elapsed
-
-    report_data = {
-        "test_id": test_id, "doc_id": doc_id, "collection": collection,
-        "baseline": baseline, "post": post, "found": found,
-        "elapsed": elapsed, "topic": args.kafka_topic,
+    tenant = args.test_tenant or E2E_TEST_TENANT
+    context = args.test_context or E2E_TEST_CONTEXT
+    language = args.test_language or E2E_TEST_LANGUAGE
+    run_id = (args.run_id or str(uuid.uuid4())).strip()
+    marker = f"enterprise-memory-diagnostic-{run_id}"
+    cleanup_reason = (
+        "Temporary devops11 diagnostic was explicitly allowed to leave "
+        "run-owned data for scheduled or manually approved cleanup."
+    )
+    evidence: dict[str, object] = {
+        "run_id": run_id,
+        "marker": marker,
+        "functional_flow": "NOT_RUN",
+        "cleanup": "PENDING",
     }
-    _w(out, "write_flow_report.json",
-       json.dumps(report_data, indent=2, default=str))
 
-    if found:
-        rpt.add(sec, OK, f"Vector found after {elapsed}s")
-        _status(sec, OK, "E2E PASSED")
-    else:
-        rpt.add(sec, WARNING,
-                 "Vector not found (expected with direct Kafka produce — "
-                 "consumer requires real MinIO file)")
-        _status(sec, WARNING, "Vector not found")
+    # Authentication is proven with a read-only request before the first POST.
+    try:
+        auth_status, auth_payload = _api_json_request(
+            "GET",
+            E2E_STATUS_PATH.format(
+                ingestion_id="00000000-0000-0000-0000-000000000000"),
+            token=token,
+            tenant=tenant,
+            context=context,
+            language=language,
+            timeout=30,
+        )
+    except (URLError, TimeoutError, OSError) as exc:
+        rpt.add(sec, CRITICAL, "Authentication preflight was unreachable",
+                _safe(str(exc)))
+        _write_cleanup_pending_artifacts(
+            rpt, out, reason="No mutation attempted; API preflight failed.")
+        return 2
+    evidence["authentication_preflight"] = {
+        "http_status": auth_status,
+        "accepted": auth_status not in {401, 403},
+        "detail": auth_payload.get("detail"),
+    }
+    if auth_status in {401, 403}:
+        rpt.add(
+            sec, CRITICAL,
+            f"EM-scoped token was rejected with HTTP {auth_status}",
+            _safe(str(auth_payload.get("detail", ""))),
+        )
+        _write_cleanup_pending_artifacts(
+            rpt, out, reason="No mutation attempted; token was rejected.")
+        _w(out, "enterprise-memory-e2e-evidence.json",
+           json.dumps(evidence, indent=2))
+        rpt.raw_files["enterprise-memory-e2e-evidence.json"] = "collected"
+        return 2
+    rpt.add(sec, OK, f"Authentication preflight accepted (HTTP {auth_status})")
 
-    # Leftover documentation
-    print(f"\n  Test data (not cleaned up):")
-    print(f"    collection: {collection}")
-    print(f"    test_id:    {test_id}")
-    print(f"    doc_id:     {doc_id}")
-    if found:
-        print(f"  To clean up: client.delete(collection_name=\"{collection}\","
-              f" filter='ingestion_id == \"{test_id}\"')")
-    else:
-        print("  Vector not in Milvus (likely failed at MinIO download).")
-        print("  Check Kafka DLQ for the test message.")
+    try:
+        project_status, project_payload = _api_json_request(
+            "POST",
+            E2E_PROJECT_INIT_PATH,
+            token=token,
+            tenant=tenant,
+            context=context,
+            language=language,
+            body={
+                "project_name": (
+                    f"RIAI Diagnostic {run_id.replace('-', '')[:12]}"),
+                "description": (
+                    f"Temporary devops11 integration test {run_id}"),
+                "embedding_dimension": 1024,
+            },
+            timeout=90,
+        )
+        evidence["project_init"] = {
+            "http_status": project_status,
+            "project_id": project_payload.get("project_id"),
+            "collection_name": project_payload.get(
+                "milvus_collection_name"),
+            "status": project_payload.get("status"),
+            "detail": project_payload.get("detail"),
+        }
+        if project_status not in {200, 201}:
+            raise RuntimeError(
+                f"project init returned HTTP {project_status}: "
+                f"{project_payload.get('detail')}")
+        project_id = str(project_payload.get("project_id") or "")
+        collection = str(
+            project_payload.get("milvus_collection_name") or "")
+        if not project_id or not collection:
+            raise RuntimeError(
+                "project init response omitted project_id or collection")
+        _append_run_resource(rpt, "enterprise_memory_project",
+                             project_id, run_id)
+        _append_run_resource(rpt, "milvus_collection",
+                             collection, run_id)
+        _write_cleanup_pending_artifacts(
+            rpt, out, reason=cleanup_reason)
 
-    return 0 if found else 2
+        offsets_before = _capture_e2e_topic_offsets(args)
+        evidence["kafka_offsets_before"] = offsets_before
+        filename = f"riai-diagnostic-{run_id}.txt"
+        content = (
+            f"{marker}\n"
+            "This temporary document verifies the Enterprise Memory API, "
+            "Kafka consumer, Milvus vector storage, and semantic retrieval."
+        ).encode("utf-8")
+        ingestion_status, ingestion_payload = _api_multipart_ingestion(
+            token=token,
+            tenant=tenant,
+            context=context,
+            language=language,
+            source_id=project_id,
+            filename=filename,
+            content=content,
+        )
+        ingestion_id = str(ingestion_payload.get("ingestion_id") or "")
+        evidence["ingestion_post"] = {
+            "http_status": ingestion_status,
+            "ingestion_id": ingestion_id,
+            "state": _ingestion_state(ingestion_payload),
+            "source_id": ingestion_payload.get("source_id"),
+            "collection_name": ingestion_payload.get("collection_name"),
+            "documents": _document_evidence(ingestion_payload),
+            "detail": ingestion_payload.get("detail"),
+        }
+        if ingestion_status not in {200, 201, 202} or not ingestion_id:
+            raise RuntimeError(
+                f"ingestion returned HTTP {ingestion_status}: "
+                f"{ingestion_payload.get('detail')}")
+        _append_run_resource(
+            rpt, "enterprise_memory_ingestion", ingestion_id, run_id)
+        _append_run_resource(
+            rpt, "kafka_event", f"{args.kafka_topic}:{ingestion_id}", run_id)
+        _write_cleanup_pending_artifacts(
+            rpt, out, reason=cleanup_reason)
+
+        deadline = time.monotonic() + max(1, args.write_max_wait)
+        final_payload = ingestion_payload
+        state = _ingestion_state(final_payload)
+        while state == "PENDING" and time.monotonic() < deadline:
+            time.sleep(WRITE_POLL_INTERVAL)
+            poll_status, poll_payload = _api_json_request(
+                "GET",
+                E2E_STATUS_PATH.format(ingestion_id=ingestion_id),
+                token=token,
+                tenant=tenant,
+                context=context,
+                language=language,
+                timeout=30,
+            )
+            if poll_status != 200:
+                evidence["last_poll_error"] = {
+                    "http_status": poll_status,
+                    "detail": poll_payload.get("detail"),
+                }
+                continue
+            final_payload = poll_payload
+            state = _ingestion_state(final_payload)
+        documents = _document_evidence(final_payload)
+        evidence["ingestion_final"] = {
+            "state": state,
+            "completed_count": final_payload.get("completed_count"),
+            "failed_count": final_payload.get("failed_count"),
+            "pending_count": final_payload.get("pending_count"),
+            "source_id": final_payload.get("source_id"),
+            "collection_name": final_payload.get("collection_name"),
+            "documents": documents,
+        }
+        for document in documents:
+            minio_path = str(document.get("minio_path") or "")
+            if minio_path:
+                _append_run_resource(
+                    rpt, "minio_object", minio_path, run_id)
+        _write_cleanup_pending_artifacts(
+            rpt, out, reason=cleanup_reason)
+        if state != "COMPLETED":
+            raise RuntimeError(
+                f"ingestion did not complete; final state={state}")
+
+        offsets_after = _capture_e2e_topic_offsets(args)
+        evidence["kafka_offsets_after"] = offsets_after
+        before_total = offsets_before.get("total")
+        after_total = offsets_after.get("total")
+        offset_delta = (
+            int(after_total) - int(before_total)
+            if isinstance(before_total, int)
+            and isinstance(after_total, int)
+            else None
+        )
+        kafka_published = any(
+            bool(document.get("kafka_published"))
+            for document in documents
+        ) or any(
+            bool(document.get("kafka_published"))
+            for document in _document_evidence(ingestion_payload)
+        )
+        correlated_logs = ""
+        for pod in get_pods(args.enterprise_memory_namespace):
+            if "enterprise-memory" not in pod or "purge" in pod:
+                continue
+            logs = get_logs(
+                args.enterprise_memory_namespace,
+                pod,
+                tail=max(args.tail, 500),
+                since=args.since,
+            )
+            match = search_log_lines(
+                logs, [ingestion_id, project_id], max_lines=100)
+            if match:
+                correlated_logs += f"=== {pod} ===\n{match}\n"
+        if correlated_logs:
+            _w(out, "enterprise-memory-correlated-logs.txt",
+               correlated_logs)
+            rpt.raw_files[
+                "enterprise-memory-correlated-logs.txt"] = "collected"
+        evidence["kafka"] = {
+            "published_by_api": kafka_published,
+            "topic_offset_delta": offset_delta,
+            "consumer_log_correlation": bool(correlated_logs),
+            "consumer_completed_ingestion": state == "COMPLETED",
+        }
+        kafka_verified = bool(
+            kafka_published
+            and state == "COMPLETED"
+            and (
+                (offset_delta is not None and offset_delta > 0)
+                or bool(correlated_logs)
+            )
+        )
+        rpt.add(
+            sec,
+            OK if kafka_verified else CRITICAL,
+            "Kafka publish and consumer processing verified"
+            if kafka_verified
+            else "Kafka evidence was incomplete",
+            f"published={kafka_published}; offset_delta={offset_delta}; "
+            f"correlated_logs={bool(correlated_logs)}",
+        )
+
+        em_pods = [
+            pod for pod in get_pods(args.enterprise_memory_namespace)
+            if "enterprise-memory" in pod and "purge" not in pod
+        ]
+        milvus_found = False
+        milvus_error = "no Enterprise Memory pod available"
+        milvus_count = None
+        if em_pods:
+            for _ in range(6):
+                milvus_found, milvus_error = milvus_search_in_pod(
+                    args.milvus_namespace,
+                    args.enterprise_memory_namespace,
+                    em_pods[0],
+                    collection,
+                    ingestion_id,
+                )
+                milvus_count = milvus_count_in_pod(
+                    args.milvus_namespace,
+                    args.enterprise_memory_namespace,
+                    em_pods[0],
+                    collection,
+                )
+                if milvus_found:
+                    break
+                time.sleep(WRITE_POLL_INTERVAL)
+        evidence["milvus"] = {
+            "collection": collection,
+            "ingestion_id_found": milvus_found,
+            "row_count": milvus_count,
+            "error": milvus_error or None,
+        }
+        rpt.add(
+            sec,
+            OK if milvus_found else CRITICAL,
+            "Ingestion entities found in the dedicated Milvus collection"
+            if milvus_found
+            else "Ingestion entities were not found in Milvus",
+            milvus_error,
+        )
+
+        retrieval_status, retrieval_payload = _api_json_request(
+            "POST",
+            E2E_RETRIEVAL_PATH,
+            token=token,
+            tenant=tenant,
+            context=context,
+            language=language,
+            body={
+                "search_query": marker,
+                "ingestion_id": ingestion_id,
+                "source_id": project_id,
+                "chunk_limit": 10,
+                "filter_criteria": {"similarity_percentage": 0},
+            },
+            timeout=120,
+        )
+        chunks = retrieval_payload.get("chunks")
+        chunks = chunks if isinstance(chunks, list) else []
+        matching_chunks = [
+            chunk for chunk in chunks
+            if isinstance(chunk, dict)
+            and str(chunk.get("ingestion_id") or "") == ingestion_id
+        ]
+        evidence["retrieval"] = {
+            "http_status": retrieval_status,
+            "total_results": retrieval_payload.get("total_results"),
+            "matching_ingestion_chunks": len(matching_chunks),
+            "ingestion_ids": sorted({
+                str(chunk.get("ingestion_id"))
+                for chunk in chunks
+                if isinstance(chunk, dict) and chunk.get("ingestion_id")
+            }),
+            "detail": retrieval_payload.get("detail"),
+        }
+        retrieval_verified = (
+            retrieval_status == 200 and bool(matching_chunks))
+        rpt.add(
+            sec,
+            OK if retrieval_verified else CRITICAL,
+            "Enterprise Memory retrieval returned the ingested document"
+            if retrieval_verified
+            else "Retrieval did not return the ingested document",
+            f"http_status={retrieval_status}; "
+            f"matching_chunks={len(matching_chunks)}",
+        )
+
+        functional_passed = (
+            state == "COMPLETED"
+            and kafka_verified
+            and milvus_found
+            and retrieval_verified
+        )
+        evidence["functional_flow"] = (
+            "PASSED" if functional_passed else "FAILED")
+        _w(out, "enterprise-memory-e2e-evidence.json",
+           json.dumps(evidence, indent=2))
+        rpt.raw_files["enterprise-memory-e2e-evidence.json"] = "collected"
+        _write_cleanup_pending_artifacts(
+            rpt, out, reason=cleanup_reason)
+        rpt.add(
+            "Cleanup result", WARNING,
+            "CLEANUP PENDING: run-owned Enterprise Memory data was retained",
+            "See created-resource-manifest.json. Project TTL is 90 days; "
+            "immediate MinIO cleanup is not verified.",
+        )
+        if functional_passed:
+            rpt.add(
+                sec, WARNING,
+                "FUNCTIONAL FLOW PASSED / CLEANUP PENDING",
+                f"project_id={project_id}; ingestion_id={ingestion_id}; "
+                f"collection={collection}",
+            )
+            return 1
+        rpt.add(sec, CRITICAL, "Functional flow failed")
+        return 2
+    except (RuntimeError, URLError, TimeoutError, OSError, ValueError) as exc:
+        evidence["functional_flow"] = "FAILED"
+        evidence["error"] = _safe(str(exc))
+        _w(out, "enterprise-memory-e2e-evidence.json",
+           json.dumps(evidence, indent=2))
+        rpt.raw_files["enterprise-memory-e2e-evidence.json"] = "collected"
+        _write_cleanup_pending_artifacts(
+            rpt, out, reason=cleanup_reason)
+        rpt.add(sec, CRITICAL, "Enterprise Memory diagnostic failed",
+                _safe(str(exc)))
+        rpt.add(
+            "Cleanup result",
+            WARNING if rpt.created_resources else NOT_APPLICABLE,
+            "CLEANUP PENDING for resources created before the failure"
+            if rpt.created_resources
+            else "No run-owned resources were created",
+        )
+        return 2
 
 
-def _milvus_count_multi_pod(milvus_ns: str, em_ns: str,
-                            collection: str) -> int | None:
-    """Try pymilvus entity count across multiple EM pods."""
-    for pod in get_pods(em_ns)[:3]:
-        cnt = milvus_count_in_pod(milvus_ns, em_ns, pod, collection)
-        if cnt is not None:
-            return cnt
+def _obsolete_direct_kafka_write_flow_removed() -> None:
+    """The unsafe direct-Kafka implementation was intentionally deleted."""
     return None
-
 
 # ============================================================================
 # Report Generation
 # ============================================================================
+REPORT_SECTION_ORDER: Final[tuple[str, ...]] = (
+    "Safety and identity",
+    "Component readiness",
+    "Reusable component behavioral tests",
+    "Isolated Kafka and Milvus infrastructure test",
+    "Real Enterprise Memory integration test",
+    "Kafka declarative drift",
+    "Observability warnings",
+    "Cleanup result",
+)
+
+
+def finalize_report_sections(rpt: ValidationReport) -> None:
+    """Populate the stable integration-report section contract."""
+    readiness_sections = (
+        "Kubernetes", "EM Config", "Kafka", "Milvus Runtime",
+        "Milvus Pulsar", "AWS S3", "EBS Snapshots", "AWS Backup",
+        "K8s Backup",
+    )
+    priority = {
+        OK: 0, NOT_APPLICABLE: 0, NOT_CHECKED: 1, WARNING: 2, CRITICAL: 3}
+    readiness = max(
+        (rpt.status_summary.get(name, NOT_CHECKED)
+         for name in readiness_sections),
+        key=lambda value: priority.get(value, 1),
+    )
+    if "Component readiness" not in rpt.status_summary:
+        component_test_status = rpt.status_summary.get(
+            "Reusable component behavioral tests")
+        if component_test_status is not None:
+            rpt.add(
+                "Component readiness", component_test_status,
+                "Derived from the selected MinIO, Milvus, LiteLLM and Redis "
+                "data-behavior tests")
+        elif "mutation_identity" in rpt.metrics:
+            rpt.add(
+                "Component readiness", NOT_CHECKED,
+                "Component tests did not run because the mutation safety "
+                "gate did not allow execution")
+        else:
+            rpt.add(
+                "Component readiness", readiness,
+                "Aggregated from read-only Kubernetes, Kafka, Milvus and "
+                "prerequisite diagnostics")
+    if "Kafka declarative drift" not in rpt.status_summary:
+        rpt.add(
+            "Kafka declarative drift", NOT_CHECKED,
+            "Reported independently; declarative drift is not a functional "
+            "integration failure")
+    if "Observability warnings" not in rpt.status_summary:
+        rpt.add(
+            "Observability warnings", NOT_CHECKED,
+            "OTEL/DNS/log warnings are reported independently and are not a "
+            "functional integration failure")
+    for section in REPORT_SECTION_ORDER:
+        rpt.status_summary.setdefault(section, NOT_CHECKED)
+
+
 def write_summary(rpt: ValidationReport,
                   args: argparse.Namespace) -> str:
     """Generate summary.md content."""
@@ -1242,10 +2434,17 @@ def write_summary(rpt: ValidationReport,
     L.append(f"| Milvus Namespace | {args.milvus_namespace} |")
     L.append(f"| Kafka Namespace | {args.kafka_namespace} |")
     L.append(f"| **Overall Status** | **{rpt.overall_status}** |\n")
-    if getattr(args, "run_write_flow", False):
+    if getattr(args, "run_component_tests", False):
         L.append(
-            "> **Safety**: WRITE-FLOW validation was enabled. "
-            "Kafka produce and potential downstream writes may have occurred.\n"
+            "> **Safety**: COMPONENT DATA TEST. Only run-owned MinIO, "
+            "Milvus and Redis test data may be created; every created resource "
+            "must be deleted and verified absent.\n"
+        )
+    elif getattr(args, "run_write_flow", False):
+        L.append(
+            "> **Safety**: TEMPORARY DEVOPS11 ENTERPRISE MEMORY DIAGNOSTIC. "
+            "Run-owned data may remain after the functional flow. The report "
+            "must remain WARNING until cleanup is completed and verified.\n"
         )
     else:
         L.append(
@@ -1256,7 +2455,8 @@ def write_summary(rpt: ValidationReport,
     L.append("## Section Status Summary\n")
     L.append("| Section | Status |")
     L.append("|---------|--------|")
-    for s, st in rpt.status_summary.items():
+    for s in REPORT_SECTION_ORDER:
+        st = rpt.status_summary.get(s, NOT_CHECKED)
         L.append(f"| {s} | {st} |")
     L.append("")
 
@@ -1295,6 +2495,7 @@ def write_summary(rpt: ValidationReport,
 def write_artifacts(rpt: ValidationReport, args: argparse.Namespace,
                     out: Path) -> None:
     """Write summary.md, summary.json, and raw_outputs.txt."""
+    finalize_report_sections(rpt)
     md = write_summary(rpt, args)
     _w(out, "summary.md", md)
     _w(out, "summary.json",
@@ -1338,12 +2539,12 @@ def parse_args() -> argparse.Namespace:
               python enterprise_memory_kafka_milvus_validation.py \\
                   --env devops18 --region us-east-1
 
-              # Write flow (sandbox only)
+              # Temporary diagnostic flow (devops11 only)
               python enterprise_memory_kafka_milvus_validation.py \\
-                  --env devops18 --region us-east-1 \\
-                  --run-write-flow \\
-                  --confirm "I_UNDERSTAND_THIS_CREATES_TEST_DATA" \\
-                  --test-tenant test_t1 --test-context sop --test-language en
+                  --env devops11 --region us-east-1 \\
+                  --run-write-flow --allow-cleanup-pending \\
+                  --confirm "I_UNDERSTAND_DEVOPS11_ENTERPRISE_MEMORY_TEST_CREATES_DATA" \\
+                  --test-tenant emtenant1 --test-context sop --test-language en
         """),
     )
     p.add_argument("--env", required=True, help="Environment name")
@@ -1370,12 +2571,25 @@ def parse_args() -> argparse.Namespace:
 
     # Write flow
     p.add_argument("--run-write-flow", action="store_true", default=False)
+    p.add_argument(
+        "--allow-cleanup-pending", action="store_true", default=False,
+        help=(
+            "Allow the temporary devops11 functional diagnostic to leave "
+            "strictly run-owned Enterprise Memory resources for later cleanup"
+        ),
+    )
+    p.add_argument(
+        "--run-component-tests", action="store_true", default=False)
     p.add_argument("--confirm", type=str, default="")
-    p.add_argument("--allowed-write-envs", default="devops18,sandbox")
-    p.add_argument("--test-tenant", default="")
-    p.add_argument("--test-context", default="")
-    p.add_argument("--test-language", default="en")
+    p.add_argument("--environment-type", default="")
+    p.add_argument("--allowed-write-envs", default="devops11")
+    p.add_argument("--test-tenant", default=E2E_TEST_TENANT)
+    p.add_argument("--test-context", default=E2E_TEST_CONTEXT)
+    p.add_argument("--test-language", default=E2E_TEST_LANGUAGE)
     p.add_argument("--test-document-id", default="")
+    p.add_argument("--run-id", default="")
+    p.add_argument("--minio-bucket", default="")
+    p.add_argument("--litellm-embedding-model", default="")
     p.add_argument("--write-max-wait", type=int, default=WRITE_MAX_WAIT)
 
     return p.parse_args()
@@ -1401,7 +2615,10 @@ def main() -> int:
     print(f"  Cluster:          {args.cluster_name}")
     print(f"  Timestamp:        {ts}")
     print(f"  Output:           {out}")
-    mode = "WRITE" if args.run_write_flow else "READ-ONLY"
+    mode = (
+        "REAL-E2E" if args.run_write_flow
+        else "COMPONENT-TESTS" if args.run_component_tests
+        else "READ-ONLY")
     print(f"  Mode:             {mode}")
     print(f"  EM Namespace:     {args.enterprise_memory_namespace}")
     print(f"  Milvus Namespace: {args.milvus_namespace}")
@@ -1419,40 +2636,60 @@ def main() -> int:
                     "kafka": args.kafka_namespace},
     )
 
-    # A. Kubernetes
-    reachable = run_kubernetes_checks(rpt, args, out)
-    if not reachable:
-        write_artifacts(rpt, args, out)
-        return 2
-
-    # B–I Read-only checks
-    run_enterprise_memory_config_checks(rpt, args, out)
-    run_kafka_checks(rpt, args, out)
-    run_milvus_runtime_checks(rpt, args, out)
-    if not args.skip_pulsar:
-        run_pulsar_checks(rpt, args, out)
-    if not args.skip_aws:
-        run_s3_checks(rpt, args, out)
-        run_ebs_snapshot_checks(rpt, args, out)
-        run_aws_backup_checks(rpt, args, out)
-    run_kubernetes_backup_checks(rpt, args, out)
-
-    # Write flow (if requested)
-    if args.run_write_flow:
-        allowed = [e.strip().lower()
-                   for e in args.allowed_write_envs.split(",")]
-        if args.confirm != WRITE_CONFIRM_PHRASE:
-            print(f"\n  ERROR: --confirm must be \"{WRITE_CONFIRM_PHRASE}\"")
-            rpt.add("Write Flow", CRITICAL, "Confirmation phrase mismatch")
-        elif args.env.lower() not in allowed:
-            print(f"\n  ERROR: '{args.env}' not in allowed: {allowed}")
-            rpt.add("Write Flow", CRITICAL,
-                     f"Env '{args.env}' not in allowlist")
-        elif not args.test_tenant or not args.test_context:
-            print("\n  ERROR: --test-tenant and --test-context required")
-            rpt.add("Write Flow", CRITICAL, "Missing test params")
+    if args.run_write_flow and args.run_component_tests:
+        rpt.add(
+            "Safety and identity", CRITICAL,
+            "--run-write-flow and --run-component-tests are mutually exclusive")
+    elif args.run_write_flow or args.run_component_tests:
+        # Component mutation tests are intentionally separate from the
+        # read-only diagnostic suite. They reuse the existing component sanity
+        # implementations and run only the shared fail-closed identity gate.
+        if not run_mutation_safety_gate(rpt, args):
+            print("\n  ERROR: mutation blocked by safety and identity gate")
+        elif args.run_component_tests:
+            run_reusable_component_tests(rpt, args, out)
         else:
             run_write_flow_if_enabled(rpt, args, out)
+    else:
+        # Read-only diagnostics correlate the current state of EM and its
+        # dependencies. They do not invoke the component mutation tests.
+        reachable = run_kubernetes_checks(rpt, args, out)
+        if not reachable:
+            write_artifacts(rpt, args, out)
+            return 2
+        run_enterprise_memory_config_checks(rpt, args, out)
+        run_kafka_checks(rpt, args, out)
+        run_milvus_runtime_checks(rpt, args, out)
+        if not args.skip_pulsar:
+            run_pulsar_checks(rpt, args, out)
+        if not args.skip_aws:
+            run_s3_checks(rpt, args, out)
+            run_ebs_snapshot_checks(rpt, args, out)
+            run_aws_backup_checks(rpt, args, out)
+        run_kubernetes_backup_checks(rpt, args, out)
+        capture_structured_read_only_baseline(rpt, args, out)
+
+        rpt.add("Safety and identity", OK, "Read-only mode; mutation gate not entered")
+        rpt.add(
+            "Reusable component behavioral tests", NOT_APPLICABLE,
+            "Not requested in read-only validation")
+        rpt.add(
+            "Isolated Kafka and Milvus infrastructure test", NOT_APPLICABLE,
+            "Executed only by the separate isolated infrastructure mode")
+        rpt.add(
+            "Real Enterprise Memory integration test", NOT_APPLICABLE,
+            "Not requested in read-only validation")
+        rpt.add(
+            "Cleanup result", NOT_APPLICABLE,
+            "Read-only validation created no resources")
+        _w(out, "created-resource-manifest.json", "[]\n")
+        _w(out, "cleanup-manifest.json", json.dumps({
+            "status": "NOT_APPLICABLE",
+            "reason": "read-only validation created no resources",
+            "resources": [],
+        }, indent=2))
+        rpt.raw_files["created-resource-manifest.json"] = "collected"
+        rpt.raw_files["cleanup-manifest.json"] = "collected"
 
     write_artifacts(rpt, args, out)
     return {OK: 0, WARNING: 1, CRITICAL: 2}.get(rpt.overall_status, 2)

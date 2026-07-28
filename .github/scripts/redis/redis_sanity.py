@@ -347,7 +347,15 @@ def check_info(sock: socket.socket, test_case: str = "TC-PRIVATE-REDIS-003") -> 
         return False
 
 
-def check_write_read_delete(sock: socket.socket, test_case: str = "TC-PRIVATE-REDIS-004") -> bool:
+def check_write_read_delete(
+    sock: socket.socket,
+    test_case: str = "TC-PRIVATE-REDIS-004",
+    *,
+    run_id: str | None = None,
+    key_prefix: str = "riai:sanity:redis",
+    created_resources: list[dict[str, str]] | None = None,
+    cleanup_manifest: list[dict[str, str]] | None = None,
+) -> bool:
     """Perform a reversible Redis write/read/delete verification.
 
     Flow:
@@ -357,7 +365,16 @@ def check_write_read_delete(sock: socket.socket, test_case: str = "TC-PRIVATE-RE
       4. GET again and verify key is gone
     """
     function_name = "SET/GET/DEL Check"
-    key = f"riai:sanity:{COMPONENT_NAME}:{test_case}:{uuid.uuid4().hex}"
+    correlation_id = (run_id or uuid.uuid4().hex).strip()
+    normalized_prefix = key_prefix.strip().strip(":")
+    if not correlation_id or not normalized_prefix:
+        results.add_failed(
+            "SET/GET/DEL Check",
+            "run_id and strict Redis key prefix are required",
+            test_case=test_case,
+        )
+        return False
+    key = f"{normalized_prefix}:{test_case}:{correlation_id}"
     value = f"ok-{uuid.uuid4().hex[:12]}"
     ttl_seconds = "300"
 
@@ -371,8 +388,25 @@ def check_write_read_delete(sock: socket.socket, test_case: str = "TC-PRIVATE-RE
         ttl_seconds,
     )
     request_started_at: float = perf_counter()
+    mutation_attempted = False
 
     try:
+        existing_response = _send_redis_command(sock, "GET", key)
+        if _parse_bulk_string(existing_response) is not None:
+            results.add_failed(
+                function_name,
+                f"Refusing to overwrite pre-existing key={key}",
+                int((perf_counter() - request_started_at) * 1000),
+                test_case=test_case,
+            )
+            return False
+        mutation_attempted = True
+        if created_resources is not None:
+            created_resources.append({
+                "type": "redis_key",
+                "name": key,
+                "run_id": correlation_id,
+            })
         set_response = _send_redis_command(sock, "SET", key, value, "EX", ttl_seconds)
         if not set_response.startswith("+OK"):
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
@@ -383,7 +417,6 @@ def check_write_read_delete(sock: socket.socket, test_case: str = "TC-PRIVATE-RE
                 test_case=test_case,
             )
             return False
-
         get_response = _send_redis_command(sock, "GET", key)
         retrieved_value = _parse_bulk_string(get_response)
         if retrieved_value != value:
@@ -439,6 +472,34 @@ def check_write_read_delete(sock: socket.socket, test_case: str = "TC-PRIVATE-RE
             test_case=test_case,
         )
         return False
+    finally:
+        # A failed/ambiguous SET response can still leave the key behind.
+        if mutation_attempted:
+            cleanup_verified = False
+            try:
+                _send_redis_command(sock, "DEL", key)
+                verify_response = _send_redis_command(sock, "GET", key)
+                if _parse_bulk_string(verify_response) is not None:
+                    raise ValueError("key still present after cleanup DEL")
+                cleanup_verified = True
+            except (OSError, socket.error, ValueError) as cleanup_error:
+                response_time_ms = int(
+                    (perf_counter() - request_started_at) * 1000)
+                results.add_failed(
+                    function_name,
+                    f"cleanup failed for run-owned key={key}; "
+                    f"{type(cleanup_error).__name__}: {cleanup_error}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+            finally:
+                if cleanup_manifest is not None:
+                    cleanup_manifest.append({
+                        "type": "redis_key",
+                        "name": key,
+                        "run_id": correlation_id,
+                        "absence_verified": str(cleanup_verified).lower(),
+                    })
 
 
 def redis_sanity_main() -> None:

@@ -114,7 +114,13 @@ def get_logs(ns: str, pod: str, *, container: str | None = None,
     if previous:
         a.append("--previous")
     if since:
-        a.extend(["--since-time", since])
+        # kubectl uses --since for relative durations (for example 30m) and
+        # --since-time for RFC3339 timestamps.  Accept both through the shared
+        # --since option so every caller gets the same bounded-log behavior.
+        if re.fullmatch(r"\d+(?:s|m|h)", since.strip()):
+            a.extend(["--since", since.strip()])
+        else:
+            a.extend(["--since-time", since.strip()])
     r = run_kubectl(*a, timeout=KUBECTL_TIMEOUT)
     return r.stdout or "" if r.returncode == 0 else ""
 
@@ -190,6 +196,87 @@ def describe_kafka_topic(ns: str, broker: str, container: str | None,
     return r.stdout or ""
 
 
+def parse_kafka_topic_description(raw: str) -> dict[str, object]:
+    """Parse topic summary and partition leadership from Kafka CLI output."""
+    parsed: dict[str, object] = {
+        "topic": None,
+        "partition_count": None,
+        "replication_factor": None,
+        "partitions": [],
+    }
+    summary = re.search(
+        r"Topic:\s*(\S+).*?PartitionCount:\s*(\d+).*?"
+        r"ReplicationFactor:\s*(\d+)",
+        raw,
+    )
+    if summary:
+        parsed.update(
+            topic=summary.group(1),
+            partition_count=int(summary.group(2)),
+            replication_factor=int(summary.group(3)),
+        )
+    partitions: list[dict[str, object]] = []
+    for line in raw.splitlines():
+        match = re.search(
+            r"Topic:\s*(\S+)\s+Partition:\s*(\d+)\s+Leader:\s*(-?\d+)"
+            r"\s+Replicas:\s*([0-9,]+)\s+Isr:\s*([0-9,]*)",
+            line,
+        )
+        if not match:
+            continue
+        partitions.append({
+            "topic": match.group(1),
+            "partition": int(match.group(2)),
+            "leader": int(match.group(3)),
+            "replicas": [
+                int(value) for value in match.group(4).split(",") if value],
+            "isr": [
+                int(value) for value in match.group(5).split(",") if value],
+        })
+    parsed["partitions"] = partitions
+    return parsed
+
+
+def get_kafka_topic_offsets(
+    ns: str,
+    broker: str,
+    container: str | None,
+    kafka_bin: str,
+    topic: str,
+    bootstrap: str = "localhost:9092",
+) -> dict[str, object]:
+    """Return per-partition end offsets using the existing Kafka executor."""
+    commands = (
+        f"{kafka_bin}/kafka-get-offsets.sh --bootstrap-server "
+        f"{bootstrap} --topic {topic} 2>&1",
+        f"{kafka_bin}/kafka-run-class.sh kafka.tools.GetOffsetShell "
+        f"--broker-list {bootstrap} --topic {topic} --time -1 2>&1",
+    )
+    last_raw = ""
+    for command in commands:
+        result = kubectl_exec(
+            ns, broker, command, container=container,
+            timeout=KUBECTL_EXEC_TIMEOUT)
+        last_raw = result.stdout or ""
+        partitions: list[dict[str, int | str]] = []
+        for line in last_raw.splitlines():
+            match = re.fullmatch(r"\s*(.+):(\d+):(-?\d+)\s*", line)
+            if not match:
+                continue
+            partitions.append({
+                "topic": match.group(1),
+                "partition": int(match.group(2)),
+                "log_end_offset": int(match.group(3)),
+            })
+        if result.returncode == 0 and partitions:
+            return {
+                "available": True,
+                "partitions": partitions,
+                "raw": last_raw,
+            }
+    return {"available": False, "partitions": [], "raw": last_raw}
+
+
 def list_kafka_consumer_groups(ns: str, broker: str, container: str | None,
                                kafka_bin: str,
                                bootstrap: str = "localhost:9092"
@@ -217,25 +304,129 @@ def describe_kafka_consumer_group(ns: str, broker: str,
     return r.stdout or ""
 
 
-def parse_consumer_lag(cg_output: str) -> tuple[int, bool]:
-    """Parse total consumer lag from ``--describe --group`` output.
+def parse_consumer_group_description(cg_output: str) -> dict[str, object]:
+    """Parse Kafka ``--describe --group`` output without discarding gaps.
 
-    Returns ``(total_lag, parsed)`` where *parsed* is ``True`` if at
-    least one lag value could be extracted.
+    Kafka renders an unavailable committed offset as ``-``.  That is evidence,
+    not an empty value, so rows preserve it as ``None`` and expose a dedicated
+    ``committed_offset_available`` flag.
     """
+    result: dict[str, object] = {
+        "state": None,
+        "members": None,
+        "assignments": [],
+        "total_lag": 0,
+        "lag_available": False,
+        "unavailable_committed_offsets": 0,
+    }
+    header: list[str] | None = None
+
+    state_match = re.search(
+        r"\bstate\s*[:=]\s*([A-Za-z_-]+)", cg_output, flags=re.IGNORECASE)
+    if state_match:
+        result["state"] = state_match.group(1)
+    members_match = re.search(
+        r"\bmembers?\s*[:=]\s*(\d+)", cg_output, flags=re.IGNORECASE)
+    if members_match:
+        result["members"] = int(members_match.group(1))
+
+    assignments: list[dict[str, object]] = []
     total_lag = 0
-    parsed = False
-    for line in cg_output.splitlines():
-        parts = line.split()
-        if len(parts) >= 6 and parts[0].upper() not in (
-                "GROUP", "CONSUMER", "TOPIC"):
+    lag_available = False
+    unavailable = 0
+    for raw_line in cg_output.splitlines():
+        parts = raw_line.split()
+        if not parts:
+            continue
+        upper = [part.upper().replace("-", "_") for part in parts]
+        if "TOPIC" in upper and "PARTITION" in upper and (
+                "CURRENT_OFFSET" in upper or "CURRENT-OFFSET" in
+                [part.upper() for part in parts]):
+            header = upper
+            continue
+        if header is None or len(parts) < len(header):
+            continue
+
+        row = dict(zip(header, parts))
+        topic = row.get("TOPIC")
+        partition_raw = row.get("PARTITION")
+        if topic is None or partition_raw is None:
+            continue
+        try:
+            partition = int(partition_raw)
+        except ValueError:
+            continue
+
+        def _integer_or_none(value: str | None) -> int | None:
+            if value in (None, "-"):
+                return None
             try:
-                if parts[5] != "-":
-                    total_lag += int(parts[5])
-                    parsed = True
-            except (ValueError, IndexError):
-                pass
-    return total_lag, parsed
+                return int(value)
+            except ValueError:
+                return None
+
+        current_raw = row.get("CURRENT_OFFSET")
+        log_end_raw = row.get("LOG_END_OFFSET")
+        lag_raw = row.get("LAG")
+        current = _integer_or_none(current_raw)
+        log_end = _integer_or_none(log_end_raw)
+        lag = _integer_or_none(lag_raw)
+        committed_available = current_raw not in (None, "-")
+        if not committed_available:
+            unavailable += 1
+        if lag is not None:
+            total_lag += lag
+            lag_available = True
+
+        consumer_id = row.get("CONSUMER_ID")
+        host = row.get("HOST")
+        client_id = row.get("CLIENT_ID")
+        assignments.append({
+            "group": row.get("GROUP"),
+            "topic": topic,
+            "partition": partition,
+            "current_offset": current,
+            "current_offset_raw": current_raw,
+            "committed_offset_available": committed_available,
+            "log_end_offset": log_end,
+            "log_end_offset_raw": log_end_raw,
+            "lag": lag,
+            "lag_raw": lag_raw,
+            "consumer_id": consumer_id,
+            "host": host,
+            "client_id": client_id,
+            "assigned": bool(
+                consumer_id and consumer_id != "-"
+                and host and host != "-"
+                and client_id and client_id != "-"),
+        })
+
+    if result["members"] is None:
+        active_consumers = {
+            str(row["consumer_id"]) for row in assignments
+            if row.get("consumer_id") not in (None, "-")
+        }
+        result["members"] = len(active_consumers)
+    if result["state"] is None:
+        lowered = cg_output.lower()
+        if "no active members" in lowered:
+            result["state"] = "Empty"
+        elif assignments:
+            result["state"] = "Stable" if int(result["members"] or 0) else "Empty"
+        elif "does not exist" in lowered:
+            result["state"] = "Dead"
+
+    result["assignments"] = assignments
+    result["total_lag"] = total_lag
+    result["lag_available"] = lag_available
+    result["unavailable_committed_offsets"] = unavailable
+    return result
+
+
+def parse_consumer_lag(cg_output: str) -> tuple[int, bool]:
+    """Compatibility wrapper returning total lag from the structured parser."""
+    parsed = parse_consumer_group_description(cg_output)
+    return int(parsed["total_lag"]), bool(parsed["lag_available"])
 
 
 # ============================================================================
