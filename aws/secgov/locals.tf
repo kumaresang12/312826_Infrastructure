@@ -14,6 +14,10 @@ locals {
   # Aurora Configuration (optional SSM override)
   aurora_endpoint = var.enable_audit && var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint[0].value : var.aurora_endpoint
 
+  # OPA Management PostgreSQL DSN constructed from audit database variables
+  # Only construct if password is provided; otherwise let var.opa_mgmt_postgres_dsn override
+  opa_mgmt_postgres_dsn_constructed = var.audit_db_password != "" ? "postgresql://${var.audit_db_user}:${var.audit_db_password}@${local.aurora_endpoint}:${var.postgresql_port}/${var.audit_database_name}" : ""
+
   # Keycloak external URL — always sourced from SSM; used for outputs and SSM writes
   # so downstream consumers receive the stable ingress URL, not a CI tunnel address.
   # Condition covers both tenant setup (tenant_a realm) and secgov realm (riai-sec).
