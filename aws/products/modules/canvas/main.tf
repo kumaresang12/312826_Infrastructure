@@ -134,8 +134,8 @@ resource "keycloak_openid_client" "canvas" {
   direct_access_grants_enabled = true
   service_accounts_enabled     = false
 
-  # Disable full scope, roles are assigned via keycloak_generic_role_mapper
-  full_scope_allowed = false
+  # Enable full scope. If disabled, roles are assigned via keycloak_generic_role_mapper
+  full_scope_allowed = true
 
   # PKCE is required for public clients
   pkce_code_challenge_method = var.pkce_code_challenge_method
