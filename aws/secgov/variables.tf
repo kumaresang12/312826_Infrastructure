@@ -246,6 +246,9 @@ variable "kafka_topic_partitions" {
     otel_logs                  = number
     otel_metrics               = number
     otel_traces                = number
+    opa_create                  = number
+    opa_update                  = number
+    opa_delete                  = number
     opa_manage_workspace       = number
     opa_upsert_workspace       = number
     opa_upsert_workspace_role   = number
@@ -260,6 +263,9 @@ variable "kafka_topic_partitions" {
     otel_logs                  = 6
     otel_metrics               = 6
     otel_traces                = 6
+    opa_create                  = 3
+    opa_update                  = 3
+    opa_delete                  = 3
     opa_manage_workspace       = 3
     opa_upsert_workspace       = 3
     opa_upsert_workspace_role   = 3
@@ -276,6 +282,9 @@ variable "kafka_topic_partitions" {
       var.kafka_topic_partitions.otel_logs >= 3 &&
       var.kafka_topic_partitions.otel_metrics >= 3 &&
       var.kafka_topic_partitions.otel_traces >= 3 &&
+      var.kafka_topic_partitions.opa_create >= 3 &&
+      var.kafka_topic_partitions.opa_update >= 3 &&
+      var.kafka_topic_partitions.opa_delete >= 3 &&
       var.kafka_topic_partitions.opa_manage_workspace >= 3 &&
       var.kafka_topic_partitions.opa_upsert_workspace >= 3 &&
       var.kafka_topic_partitions.opa_upsert_workspace_role >= 3 &&
