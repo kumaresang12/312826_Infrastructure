@@ -41,6 +41,11 @@ def mask_sensitive_data(text: str) -> str:
             or re.fullmatch(r"riai_test_em_milvus_[0-9a-f]{32}", lowered)
             or re.fullmatch(
                 r"riai_test_devops11_em_[a-z0-9_]+", lowered)
+            or re.fullmatch(r"[a-z][a-z0-9_]{24,}", lowered)
+            or lowered.startswith((
+                "enterprise-memory-",
+                "riai-diagnostic-",
+            ))
         ):
             return value
         if any(x in lowered for x in (
@@ -56,7 +61,7 @@ def mask_sensitive_data(text: str) -> str:
          r'\1 ***MASKED***'),
 
         # Tokens, passwords, secrets in key=value or key: value format
-        (r'(?i)(token|password|secret|key|auth|bearer|authorization|api[_-]?key)[=:\s]+["\']?([A-Za-z0-9\-_\.]+)',
+        (r'(?i)(token|password|secret|key|auth|bearer|authorization|api[_-]?key)\s*[=:]\s*["\']?([A-Za-z0-9\-_\.]+)',
          r'\1=***MASKED***'),
         
         # Pattern 2: JWT tokens (eyJ...)

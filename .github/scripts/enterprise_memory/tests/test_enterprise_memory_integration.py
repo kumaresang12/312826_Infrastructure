@@ -198,6 +198,21 @@ em-group document.ingestion.events 1 10 12 2 consumer-1 /10.0.0.2 client-1
         self.assertNotIn("abc.def.ghi", redacted)
         self.assertNotIn("supersecret", redacted)
 
+    def test_redaction_preserves_report_labels_and_plain_token_prose(
+        self,
+    ) -> None:
+        text = (
+            "an EM-scoped OBO/user token is not configured in GitHub "
+            "Environment secret ENTERPRISE_MEMORY_E2E_AUTH_TOKEN; "
+            "artifact=enterprise-memory-e2e-evidence.json; "
+            "metric=enterprise_memory_e2e_contract"
+        )
+        redacted = mask_sensitive_data(text)
+        self.assertIn("token is not configured", redacted)
+        self.assertIn("ENTERPRISE_MEMORY_E2E_AUTH_TOKEN", redacted)
+        self.assertIn("enterprise-memory-e2e-evidence.json", redacted)
+        self.assertIn("enterprise_memory_e2e_contract", redacted)
+
     def test_run_id_correlation_survives_redaction(self) -> None:
         run_id = str(uuid.uuid4())
         topic = isolated.make_topic_name(run_id)

@@ -221,8 +221,11 @@ class ValidationReport:
             self.overall_reason = f"{section}: {message}"
         prio = {OK: 0, NOT_APPLICABLE: 0, NOT_CHECKED: 1, WARNING: 2,
                 CRITICAL: 3}
-        cur = self.status_summary.get(section, OK)
-        if prio.get(severity, 0) > prio.get(cur, 0):
+        cur = self.status_summary.get(section)
+        if (
+            cur is None
+            or prio.get(severity, 0) > prio.get(cur, 0)
+        ):
             self.status_summary[section] = severity
 
     def to_dict(self) -> dict:
@@ -2394,10 +2397,18 @@ def finalize_report_sections(rpt: ValidationReport) -> None:
                 "Derived from the selected MinIO, Milvus, LiteLLM and Redis "
                 "data-behavior tests")
         elif "mutation_identity" in rpt.metrics:
+            identity = rpt.metrics.get("mutation_identity")
+            identity_allowed = (
+                bool(identity.get("allowed"))
+                if isinstance(identity, dict) else False
+            )
             rpt.add(
                 "Component readiness", NOT_CHECKED,
-                "Component tests did not run because the mutation safety "
-                "gate did not allow execution")
+                "Component tests were not selected for this Enterprise "
+                "Memory diagnostic"
+                if identity_allowed
+                else "Component tests did not run because the mutation "
+                "safety gate did not allow execution")
         else:
             rpt.add(
                 "Component readiness", readiness,
