@@ -42,6 +42,7 @@ def mask_sensitive_data(text: str) -> str:
             or re.fullmatch(
                 r"riai_test_devops11_em_[a-z0-9_]+", lowered)
             or re.fullmatch(r"[a-z][a-z0-9_]{24,}", lowered)
+            or lowered == "created-resource-manifest"
             or lowered.startswith((
                 "enterprise-memory-",
                 "riai-diagnostic-",

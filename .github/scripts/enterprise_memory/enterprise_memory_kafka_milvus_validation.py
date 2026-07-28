@@ -180,6 +180,9 @@ E2E_TEST_EMBEDDING_MODEL: Final[str] = (
     "azure-openai-text-embedding-3-large"
 )
 E2E_AUTH_TOKEN_ENV: Final[str] = "ENTERPRISE_MEMORY_E2E_AUTH_TOKEN"
+E2E_AUTH_DIAGNOSTIC_ENV: Final[str] = (
+    "ENTERPRISE_MEMORY_E2E_AUTH_DIAGNOSTIC"
+)
 E2E_REQUIRED_AUDIENCE: Final[str] = "enterprise-memory-backend-core"
 
 # ============================================================================
@@ -1917,20 +1920,13 @@ def _set_e2e_contract_metrics(
         "tenant_source": "deployed devops11 em_tenant_configs table",
         "embedding_model_id": E2E_TEST_EMBEDDING_MODEL,
         "authentication": (
-            "EM-scoped Bearer token; incoming user-token OBO exchange is "
-            "implemented in Integration Hub and Canvas"
+            "short-lived Integration Hub service token exchanged for "
+            "Enterprise Memory inside the existing pod; no personal token "
+            "or GitHub secret"
         ),
         "deployed_keycloak_client_id": E2E_REQUIRED_AUDIENCE,
         "required_token_audience": E2E_REQUIRED_AUDIENCE,
-        "client_credentials_token_issued": True,
-        "client_credentials_token_audiences": [
-            "realm-management",
-            "account",
-        ],
-        "client_credentials_api_authorized": False,
-        "client_credentials_rejection": (
-            "401 Invalid Bearer token: audience mismatch"
-        ),
+        "service_token_exchange_available": token_available,
         "auth_token_configured": token_available,
         "deployed_embedding_dimension": 1024,
         "collection_routing": (
@@ -1959,10 +1955,26 @@ def run_write_flow_if_enabled(
 
     blockers: list[str] = []
     if not token_available:
-        blockers.append(
-            "an EM-scoped OBO/user token is not configured in GitHub "
-            f"Environment secret {E2E_AUTH_TOKEN_ENV}"
-        )
+        auth_diagnostic = os.getenv(E2E_AUTH_DIAGNOSTIC_ENV, "").strip()
+        auth_reasons = {
+            "integration_hub_pod_missing": (
+                "the Integration Hub pod required for automatic "
+                "service-token exchange was not found"
+            ),
+            "service_token_exchange_failed": (
+                "the existing Integration Hub service identity could not "
+                "exchange its short-lived token for Enterprise Memory"
+            ),
+            "service_token_audience_missing": (
+                "the exchanged service token does not contain required "
+                f"audience {E2E_REQUIRED_AUDIENCE}"
+            ),
+        }
+        blockers.append(auth_reasons.get(
+            auth_diagnostic,
+            "automatic Enterprise Memory service authentication did not "
+            "provide an API token",
+        ))
     if not getattr(args, "allow_cleanup_pending", False):
         blockers.append(
             "--allow-cleanup-pending was not supplied; immediate complete "

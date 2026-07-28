@@ -163,6 +163,19 @@ class SafetyGateTests(unittest.TestCase):
             input_block,
         )
 
+    def test_workflow_uses_existing_service_identity_without_user_secrets(
+        self,
+    ) -> None:
+        workflow = (
+            REPO_ROOT / ".github/workflows/"
+            "enterprise_memory_kafka_milvus_validation.yml"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("ENTERPRISE_MEMORY_E2E_SUBJECT_TOKEN", workflow)
+        self.assertNotIn("secrets.ENTERPRISE_MEMORY_E2E_AUTH_TOKEN", workflow)
+        self.assertIn("service_token_exchange_completed", workflow)
+        self.assertIn("Integration Hub", workflow)
+        self.assertIn("enterprise-memory-backend-core", workflow)
+
 
 class EvidenceTests(unittest.TestCase):
     def test_unavailable_committed_offsets_are_preserved(self) -> None:
@@ -202,15 +215,15 @@ em-group document.ingestion.events 1 10 12 2 consumer-1 /10.0.0.2 client-1
         self,
     ) -> None:
         text = (
-            "an EM-scoped OBO/user token is not configured in GitHub "
-            "Environment secret ENTERPRISE_MEMORY_E2E_AUTH_TOKEN; "
+            "automatic service token is not available; "
             "artifact=enterprise-memory-e2e-evidence.json; "
+            "created=created-resource-manifest.json; "
             "metric=enterprise_memory_e2e_contract"
         )
         redacted = mask_sensitive_data(text)
-        self.assertIn("token is not configured", redacted)
-        self.assertIn("ENTERPRISE_MEMORY_E2E_AUTH_TOKEN", redacted)
+        self.assertIn("service token is not available", redacted)
         self.assertIn("enterprise-memory-e2e-evidence.json", redacted)
+        self.assertIn("created-resource-manifest.json", redacted)
         self.assertIn("enterprise_memory_e2e_contract", redacted)
 
     def test_run_id_correlation_survives_redaction(self) -> None:
@@ -446,7 +459,14 @@ class ReuseOrchestrationTests(unittest.TestCase):
             test_language="en",
         )
         written: dict[str, str] = {}
-        with patch.dict("os.environ", {}, clear=True), patch.object(
+        with patch.dict(
+            "os.environ",
+            {
+                integration.E2E_AUTH_DIAGNOSTIC_ENV:
+                    "service_token_exchange_failed",
+            },
+            clear=True,
+        ), patch.object(
             integration,
             "_w",
             side_effect=lambda _out, name, content: written.__setitem__(
@@ -470,8 +490,7 @@ class ReuseOrchestrationTests(unittest.TestCase):
             contract["required_token_audience"],
             "enterprise-memory-backend-core",
         )
-        self.assertTrue(contract["client_credentials_token_issued"])
-        self.assertFalse(contract["client_credentials_api_authorized"])
+        self.assertFalse(contract["service_token_exchange_available"])
         self.assertEqual(contract["deployed_embedding_dimension"], 1024)
         self.assertEqual(contract["deployed_project_ttl_days"], 90)
         self.assertTrue(contract["tenant_registration_verified"])
@@ -480,6 +499,12 @@ class ReuseOrchestrationTests(unittest.TestCase):
             "azure-openai-text-embedding-3-large",
         )
         self.assertFalse(contract["auth_token_configured"])
+        blocker = next(
+            finding.message for finding in report.findings
+            if finding.section == "Real Enterprise Memory integration test"
+        )
+        self.assertIn("Integration Hub service identity", blocker)
+        self.assertIn("exchange", blocker)
         self.assertEqual(
             json.loads(written["created-resource-manifest.json"]), [])
         cleanup = json.loads(written["cleanup-manifest.json"])
