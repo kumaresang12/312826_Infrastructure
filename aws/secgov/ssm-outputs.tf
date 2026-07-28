@@ -1152,6 +1152,15 @@ resource "aws_ssm_parameter" "secgov_keycloak_issuer_url" {
 # Consumed by the opa-management Kafka consumer via envsubst in the
 # opa-management_build-deploy-opa-management.yml CI/CD pipeline.
 # Gated on var.enable_opa_management.
+#
+# NOTE — intentional SSM path split:
+#   Consumer-specific params  → ${local.ssm_prefix}/secgov/opa_management/<param>
+#   Shared backend/app params → ${local.ssm_prefix}/opa-management/<param>
+# The /secgov/opa_management/ namespace is consumer-only (Kafka sizing, topics,
+# log level). The /opa-management/ namespace is shared with the OPA Management
+# FastAPI backend (312826_OPA-Management) for GitHub App credentials, auth
+# method, and API settings. Keeping them separate avoids accidental cross-service
+# parameter reads and mirrors the two-service ownership model.
 # =============================================================================
 
 resource "aws_ssm_parameter" "opa_management_log_level" {
@@ -1491,7 +1500,7 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key_b64" {
   name        = "${local.ssm_prefix}/opa-management/github_app_private_key_b64"
   type        = "SecureString"
   value       = base64encode(var.opa_mgmt_github_app_private_key)
-  description = "Base64-encoded GitHub App private key PEM — single-line for envsubst-safe Kubernetes Secret data: field"
+  description = "Base64-encoded GitHub App private key PEM — single-line for envsubst-safe Kubernetes Secret data field"
   overwrite   = true
 
   tags = local.common_tags
