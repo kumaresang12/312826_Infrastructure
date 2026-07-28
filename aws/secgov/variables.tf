@@ -1213,9 +1213,9 @@ variable "opa_mgmt_github_repo" {
 }
 
 variable "opa_mgmt_github_target_branch" {
-  description = "Target branch for OPA policy commits (GITHUB_TARGET_BRANCH)"
+  description = "Target branch for OPA policy commits (GITHUB_TARGET_BRANCH). When empty, defaults to env/<environment_name>."
   type        = string
-  default     = "main"
+  default     = ""
 }
 
 variable "opa_mgmt_github_app_id" {

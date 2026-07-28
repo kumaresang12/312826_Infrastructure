@@ -1282,8 +1282,8 @@ resource "aws_ssm_parameter" "opa_mgmt_github_target_branch" {
 
   name        = "${local.ssm_prefix}/opa-management/github_target_branch"
   type        = "String"
-  value       = var.opa_mgmt_github_target_branch
-  description = "Target branch for OPA policy commits (GITHUB_TARGET_BRANCH)"
+  value       = var.opa_mgmt_github_target_branch != "" ? var.opa_mgmt_github_target_branch : "env/${var.environment_name}"
+  description = "Target branch for OPA policy commits (GITHUB_TARGET_BRANCH). Explicit value when set; defaults to env/<environment_name>."
   overwrite   = true
 
   tags = local.common_tags
