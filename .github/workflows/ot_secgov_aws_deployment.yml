@@ -492,6 +492,7 @@ jobs:
           TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
           TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
           TF_VAR_opa_mgmt_github_app_id: ${{ vars.OPA_MGMT_GITHUB_APP_ID }}
+          TF_VAR_opa_mgmt_github_app_installation_id: ${{ vars.OPA_MGMT_GITHUB_APP_INSTALLATION_ID }}
           TF_VAR_opa_mgmt_github_app_private_key: ${{ secrets.OPA_MGMT_GITHUB_APP_PRIVATE_KEY }}
 
       - name: Restart ADOT Collector and wait for Running state
