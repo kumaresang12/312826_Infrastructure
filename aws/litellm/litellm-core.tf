@@ -161,7 +161,7 @@ resource "helm_release" "litellm" {
               master_key = "os.environ/LITELLM_MASTER_KEY"
             }
             router_settings = {
-              routing_strategy = "simple-shuffle"
+              routing_strategy = "least-busy"
             }
           },
           # Observability callbacks (prometheus always-on, otel conditional)
