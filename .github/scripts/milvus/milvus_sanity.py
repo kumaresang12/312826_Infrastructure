@@ -37,6 +37,10 @@ MILVUS_EMBEDDING_API_KEY: Final[str] = os.getenv("MILVUS_EMBEDDING_API_KEY", os.
 MILVUS_SEMANTIC_SEARCH_EMBEDDING_MODEL: Final[str] = os.getenv("MILVUS_SEMANTIC_SEARCH_EMBEDDING_MODEL", "").strip()
 MILVUS_LOCAL_EMBEDDING_DIM: Final[int] = max(16, int(os.getenv("MILVUS_LOCAL_EMBEDDING_DIM", "64")))
 MILVUS_EMBEDDING_STRICT: Final[bool] = os.getenv("MILVUS_EMBEDDING_STRICT", "false").strip().lower() == "true"
+MILVUS_EMBEDDING_ENDPOINT_EXPLICIT: Final[str] = os.getenv("MILVUS_EMBEDDING_ENDPOINT", "").strip()
+LITELLM_ENDPOINT_EXPLICIT: Final[str] = os.getenv("LITELLM_ENDPOINT", "").strip()
+MILVUS_EMBEDDING_API_KEY_EXPLICIT: Final[str] = os.getenv("MILVUS_EMBEDDING_API_KEY", "").strip()
+LITELLM_API_KEY_EXPLICIT: Final[str] = os.getenv("LITELLM_API_KEY", "").strip()
 
 # Milvus internal services - health/metrics endpoints (HTTP)
 # The streaming node typically runs on port 9091 and exposes /healthz and /metrics
@@ -444,16 +448,54 @@ def _milvus_semantic_step_11a_preflight(state: dict[str, Any], test_case: str = 
     function_name: Final[str] = "Milvus Semantic 11.1 Preflight"
     started_at: float = time.perf_counter()
 
+    if MILVUS_EMBEDDING_API_KEY_EXPLICIT:
+        embedding_key_source = "MILVUS_EMBEDDING_API_KEY"
+    elif LITELLM_API_KEY_EXPLICIT:
+        embedding_key_source = "LITELLM_API_KEY"
+    else:
+        embedding_key_source = "none"
+
+    if MILVUS_EMBEDDING_ENDPOINT_EXPLICIT:
+        embedding_endpoint_source = "MILVUS_EMBEDDING_ENDPOINT"
+    elif LITELLM_ENDPOINT_EXPLICIT:
+        embedding_endpoint_source = "LITELLM_ENDPOINT"
+    else:
+        embedding_endpoint_source = "default"
+
+    logger.info(
+        "Semantic preflight decision context: key_present=%s (source=%s), strict=%s, endpoint=%s (source=%s), explicit_model=%s",
+        bool(MILVUS_EMBEDDING_API_KEY),
+        embedding_key_source,
+        MILVUS_EMBEDDING_STRICT,
+        MILVUS_EMBEDDING_ENDPOINT,
+        embedding_endpoint_source,
+        bool(MILVUS_SEMANTIC_SEARCH_EMBEDDING_MODEL),
+    )
+
     try:
         if MILVUS_EMBEDDING_API_KEY:
+            logger.info(
+                "Semantic preflight decision: attempting remote embeddings because an embedding API key is configured (%s).",
+                embedding_key_source,
+            )
             try:
                 embedding_model = _resolve_embedding_model_for_semantic_check()
                 star_wars_vector = _generate_embedding_vector(state["star_wars_sentence"], embedding_model)
                 moby_dick_vector = _generate_embedding_vector(state["moby_dick_sentence"], embedding_model)
                 query_vector = _generate_embedding_vector(state["semantic_query_sentence"], embedding_model)
                 vector_source = f"remote:{embedding_model}"
+                logger.info(
+                    "Semantic preflight decision outcome: remote embeddings selected (model=%s).",
+                    embedding_model,
+                )
             except (HTTPError, URLError, ValueError, TypeError, OSError) as remote_err:
                 if MILVUS_EMBEDDING_STRICT:
+                    logger.error(
+                        "Remote embedding endpoint failed and MILVUS_EMBEDDING_STRICT=true; failing preflight without local fallback. "
+                        "endpoint=%s; error=%s",
+                        MILVUS_EMBEDDING_ENDPOINT,
+                        remote_err,
+                    )
                     raise
                 embedding_model = f"local-hash-{MILVUS_LOCAL_EMBEDDING_DIM}d"
                 star_wars_vector = _generate_local_embedding_vector(state["star_wars_sentence"])
@@ -472,6 +514,9 @@ def _milvus_semantic_step_11a_preflight(state: dict[str, Any], test_case: str = 
             moby_dick_vector = _generate_local_embedding_vector(state["moby_dick_sentence"])
             query_vector = _generate_local_embedding_vector(state["semantic_query_sentence"])
             vector_source = f"local:{embedding_model}"
+            logger.info(
+                "Semantic preflight decision: using deterministic local embeddings because no embedding API key is configured.",
+            )
             logger.warning(
                 "MILVUS_EMBEDDING_API_KEY/LITELLM_API_KEY not set; using deterministic local embeddings (%s)",
                 embedding_model,
