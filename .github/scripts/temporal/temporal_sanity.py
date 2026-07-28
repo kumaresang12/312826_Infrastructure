@@ -26,6 +26,10 @@ from utilities.sanity_base import SanityBase        # noqa: E402  # pylint: disa
 TEMPORAL_ENDPOINT: Final[str] = os.getenv("TEMPORAL_ENDPOINT", "http://127.0.0.1:7243")
 TEMPORAL_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("TEMPORAL_CONNECTION_TIMEOUT", "15"))
 TEMPORAL_NAMESPACE: Final[str] = os.getenv("TEMPORAL_NAMESPACE", "default")
+TEMPORAL_K8S_NAMESPACE: Final[str] = os.getenv("TEMPORAL_K8S_NAMESPACE", "temporal")
+TEMPORAL_FRONTEND_SERVICE: Final[str] = os.getenv("TEMPORAL_FRONTEND_SERVICE", "temporal-frontend")
+TEMPORAL_ADMINTOOLS_DEPLOYMENT: Final[str] = os.getenv("TEMPORAL_ADMINTOOLS_DEPLOYMENT", "temporal-admintools")
+TEMPORAL_GRPC_ADDRESS: Final[str] = os.getenv("TEMPORAL_GRPC_ADDRESS", "temporal-frontend.temporal:7233")
 TEMPORAL_ACCEPTED_NAMESPACE_STATES: Final[set[str]] = {
     "registered",
     "normal",
@@ -388,6 +392,228 @@ def check_workflow_visibility_read(test_case: str = "TC-PRIVATE-TEMPORAL-004") -
         results.add_failed(FUNCTION_NAME, f"endpoint={workflows_url}; {type(e).__name__}: {e}", response_time_ms, test_case=test_case)
 
 
+def check_k8s_frontend_service(test_case: str = "TC-PRIVATE-TEMPORAL-005") -> None:
+    """Verify Temporal frontend service exists and exposes expected read ports."""
+    function_name: Final[str] = "K8s Frontend Service"
+    request_started_at: float = perf_counter()
+
+    logger.info(
+        "===> Checking %s frontend service '%s' in namespace '%s' <===",
+        COMPONENT_NAME_FRIENDLY,
+        TEMPORAL_FRONTEND_SERVICE,
+        TEMPORAL_K8S_NAMESPACE,
+    )
+
+    result = _base.k8s.kubectl(
+        "get",
+        "svc",
+        TEMPORAL_FRONTEND_SERVICE,
+        "-n",
+        TEMPORAL_K8S_NAMESPACE,
+        "-o",
+        "json",
+        check=False,
+        timeout=30,
+    )
+
+    response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+    if result.returncode != 0:
+        error_text = (result.stderr or result.stdout or "kubectl get svc failed").strip()
+        logger.error("--> %s frontend service check failed: %s", COMPONENT_NAME_FRIENDLY, error_text)
+        results.add_failed(
+            function_name,
+            f"namespace={TEMPORAL_K8S_NAMESPACE}; service={TEMPORAL_FRONTEND_SERVICE}; error={error_text}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        return
+
+    try:
+        payload = json.loads(result.stdout or "{}")
+    except json.JSONDecodeError as exc:
+        logger.error("--> %s frontend service JSON parse failed: %s", COMPONENT_NAME_FRIENDLY, exc)
+        results.add_failed(
+            function_name,
+            f"namespace={TEMPORAL_K8S_NAMESPACE}; service={TEMPORAL_FRONTEND_SERVICE}; JSONDecodeError: {exc}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        return
+
+    ports_raw = payload.get("spec", {}).get("ports", [])
+    ports = {
+        item.get("port")
+        for item in ports_raw
+        if isinstance(item, dict)
+    }
+    expected_ports = {7233, 7243}
+    if not expected_ports.issubset(ports):
+        logger.error(
+            "--> %s frontend service missing required ports. expected=%s observed=%s",
+            COMPONENT_NAME_FRIENDLY,
+            sorted(expected_ports),
+            sorted(port for port in ports if isinstance(port, int)),
+        )
+        results.add_failed(
+            function_name,
+            (
+                f"namespace={TEMPORAL_K8S_NAMESPACE}; service={TEMPORAL_FRONTEND_SERVICE}; "
+                f"missing_ports={sorted(expected_ports - ports)}; observed_ports={sorted(port for port in ports if isinstance(port, int))}"
+            ),
+            response_time_ms,
+            test_case=test_case,
+        )
+        return
+
+    logger.debug(
+        "%s frontend service ports validated: %s",
+        COMPONENT_NAME_FRIENDLY,
+        sorted(port for port in ports if isinstance(port, int)),
+    )
+    results.add_passed(
+        function_name,
+        (
+            f"namespace={TEMPORAL_K8S_NAMESPACE}; service={TEMPORAL_FRONTEND_SERVICE}; "
+            f"ports={sorted(port for port in ports if isinstance(port, int))}"
+        ),
+        response_time_ms,
+        test_case=test_case,
+    )
+
+
+def check_cli_namespace_describe(test_case: str = "TC-PRIVATE-TEMPORAL-006") -> None:
+    """Use in-cluster temporal CLI to read namespace metadata via gRPC."""
+    function_name: Final[str] = "CLI Namespace Describe"
+    request_started_at: float = perf_counter()
+
+    logger.info(
+        "===> Checking %s namespace describe via temporal CLI (namespace=%s, address=%s) <===",
+        COMPONENT_NAME_FRIENDLY,
+        TEMPORAL_NAMESPACE,
+        TEMPORAL_GRPC_ADDRESS,
+    )
+
+    result = _base.k8s.kubectl(
+        "exec",
+        "-n",
+        TEMPORAL_K8S_NAMESPACE,
+        f"deploy/{TEMPORAL_ADMINTOOLS_DEPLOYMENT}",
+        "--",
+        "temporal",
+        "operator",
+        "namespace",
+        "describe",
+        "--namespace",
+        TEMPORAL_NAMESPACE,
+        "--address",
+        TEMPORAL_GRPC_ADDRESS,
+        check=False,
+        timeout=60,
+    )
+
+    response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+    if result.returncode != 0:
+        error_text = (result.stderr or result.stdout or "temporal operator namespace describe failed").strip()
+        logger.error("--> %s CLI namespace describe failed: %s", COMPONENT_NAME_FRIENDLY, error_text)
+        results.add_failed(
+            function_name,
+            f"namespace={TEMPORAL_NAMESPACE}; address={TEMPORAL_GRPC_ADDRESS}; error={error_text}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        return
+
+    output = (result.stdout or "").strip()
+    if "NamespaceInfo.Name" not in output or TEMPORAL_NAMESPACE not in output:
+        logger.error("--> %s CLI namespace describe output did not include expected namespace '%s'", COMPONENT_NAME_FRIENDLY, TEMPORAL_NAMESPACE)
+        results.add_failed(
+            function_name,
+            f"namespace={TEMPORAL_NAMESPACE}; address={TEMPORAL_GRPC_ADDRESS}; unexpected describe output",
+            response_time_ms,
+            test_case=test_case,
+        )
+        return
+
+    logger.debug("%s CLI namespace describe succeeded for namespace '%s'", COMPONENT_NAME_FRIENDLY, TEMPORAL_NAMESPACE)
+    results.add_passed(
+        function_name,
+        f"namespace={TEMPORAL_NAMESPACE}; address={TEMPORAL_GRPC_ADDRESS}",
+        response_time_ms,
+        test_case=test_case,
+    )
+
+
+def check_cli_workflow_list(test_case: str = "TC-PRIVATE-TEMPORAL-007") -> None:
+    """Use in-cluster temporal CLI to read visibility list (empty list is valid)."""
+    function_name: Final[str] = "CLI Workflow List"
+    request_started_at: float = perf_counter()
+
+    logger.info(
+        "===> Checking %s workflow list via temporal CLI (namespace=%s, address=%s) <===",
+        COMPONENT_NAME_FRIENDLY,
+        TEMPORAL_NAMESPACE,
+        TEMPORAL_GRPC_ADDRESS,
+    )
+
+    result = _base.k8s.kubectl(
+        "exec",
+        "-n",
+        TEMPORAL_K8S_NAMESPACE,
+        f"deploy/{TEMPORAL_ADMINTOOLS_DEPLOYMENT}",
+        "--",
+        "temporal",
+        "workflow",
+        "list",
+        "--namespace",
+        TEMPORAL_NAMESPACE,
+        "--address",
+        TEMPORAL_GRPC_ADDRESS,
+        "--limit",
+        "1",
+        "--output",
+        "json",
+        check=False,
+        timeout=60,
+    )
+
+    response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+    if result.returncode != 0:
+        error_text = (result.stderr or result.stdout or "temporal workflow list failed").strip()
+        logger.error("--> %s CLI workflow list failed: %s", COMPONENT_NAME_FRIENDLY, error_text)
+        results.add_failed(
+            function_name,
+            f"namespace={TEMPORAL_NAMESPACE}; address={TEMPORAL_GRPC_ADDRESS}; error={error_text}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        return
+
+    output = (result.stdout or "").strip()
+    try:
+        payload = json.loads(output or "[]")
+    except json.JSONDecodeError as exc:
+        logger.error("--> %s CLI workflow list JSON parse failed: %s", COMPONENT_NAME_FRIENDLY, exc)
+        results.add_failed(
+            function_name,
+            f"namespace={TEMPORAL_NAMESPACE}; address={TEMPORAL_GRPC_ADDRESS}; JSONDecodeError: {exc}",
+            response_time_ms,
+            test_case=test_case,
+        )
+        return
+
+    if isinstance(payload, list):
+        logger.debug("%s CLI workflow list returned %d item(s)", COMPONENT_NAME_FRIENDLY, len(payload))
+        details = f"namespace={TEMPORAL_NAMESPACE}; address={TEMPORAL_GRPC_ADDRESS}; items={len(payload)}"
+    else:
+        logger.debug("%s CLI workflow list returned payload type=%s", COMPONENT_NAME_FRIENDLY, type(payload).__name__)
+        details = (
+            f"namespace={TEMPORAL_NAMESPACE}; address={TEMPORAL_GRPC_ADDRESS}; "
+            f"payload_type={type(payload).__name__}"
+        )
+
+    results.add_passed(function_name, details, response_time_ms, test_case=test_case)
+
+
 def temporal_sanity_main() -> None:
     """Main function for the Temporal sanity script.
 
@@ -396,6 +622,9 @@ def temporal_sanity_main() -> None:
         2. List all namespaces via /api/v1/namespaces and verify configured namespace exists
         3. Verify the configured namespace via /api/v1/namespaces/{namespace} and validate state
         4. Attempt workflow visibility read via /api/v1/namespaces/{namespace}/workflows?page_size=1
+        5. Verify Temporal frontend Kubernetes service exposes expected read ports
+        6. Verify in-cluster temporal CLI can describe the configured namespace
+        7. Verify in-cluster temporal CLI can list workflow visibility entries
 
     Returns:
         TestResult object containing the results of all sanity checks.
@@ -414,6 +643,15 @@ def temporal_sanity_main() -> None:
 
     # Step 4: Workflow visibility read check
     check_workflow_visibility_read()
+
+    # Step 5: Kubernetes frontend service check (read-only via kubectl helper)
+    check_k8s_frontend_service()
+
+    # Step 6: In-cluster temporal CLI namespace describe (read-only)
+    check_cli_namespace_describe()
+
+    # Step 7: In-cluster temporal CLI workflow list (read-only)
+    check_cli_workflow_list()
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
