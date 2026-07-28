@@ -13,12 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import os                                        # noqa: E402  # pylint: disable=wrong-import-position
 import socket                                    # noqa: E402  # pylint: disable=wrong-import-position
 import struct                                    # noqa: E402  # pylint: disable=wrong-import-position
+import uuid                                      # noqa: E402  # pylint: disable=wrong-import-position
 from time import perf_counter                    # noqa: E402  # pylint: disable=wrong-import-position
 from typing import Final                         # noqa: E402  # pylint: disable=wrong-import-position
 
 # psycopg2 is the standard PostgreSQL adapter for Python, compatible with AWS Aurora PostgreSQL
 import psycopg2                                      # noqa: E402  # pylint: disable=wrong-import-position
 from psycopg2 import OperationalError, DatabaseError # noqa: E402  # pylint: disable=wrong-import-position
+from psycopg2 import sql                             # noqa: E402  # pylint: disable=wrong-import-position
 
 # Local imports (resolved via sys.path above)
 from utilities.utility import mask_sensitive_data   # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
@@ -42,6 +44,7 @@ COMPONENT_NAME: Final[str] = "aurora"
 
 # Initialise shared base (logging, results, env context)
 _base: SanityBase = SanityBase(COMPONENT_NAME, f"{AURORA_HOST}:{AURORA_PORT}")
+IS_PRODUCTION: Final[bool] = _base.is_production()
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
@@ -279,6 +282,412 @@ def check_db_connection(db_name: str = AURORA_DB_NAME, test_case: str = "TC-PRIV
             logger.debug("%s database connection closed.", COMPONENT_NAME_FRIENDLY)
 
 
+def check_select_privileges(db_name: str = AURORA_DB_NAME, test_case: str = "TC-PRIVATE-AURORA-005") -> None:
+    """Run read-only privilege introspection queries and report detailed results.
+
+    This block does not modify schema or data. It executes four SELECT statements
+    that reveal whether the current user can create database/schema objects.
+    Each sub-query is reported as an individual sub-test, plus one overall result.
+
+    Args:
+        db_name: Database to connect to for privilege introspection.
+        test_case: Parent test-case identifier for the overall privilege block.
+
+    Returns:
+        None.
+    """
+    function_name: Final[str] = f"Select Privilege Check '{db_name}'"
+    request_started_at: float = perf_counter()
+
+    if not AURORA_USER or AURORA_PASSWORD == PASSWORD_NOT_PROVIDED_PLACEHOLDER:
+        logger.info("===> Skipping Select Privilege checks (AURORA_USER / AURORA_PASSWORD not set) <===")
+        results.add_skipped(
+            function_name,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; AURORA_USER / AURORA_PASSWORD not set",
+            None,
+            test_case=test_case,
+        )
+        return
+
+    logger.info("===> Running read-only Select Privilege checks at %s:%d/%s <===", AURORA_HOST, AURORA_PORT, db_name)
+
+    connection = None
+    any_failed = False
+
+    try:
+        connection = psycopg2.connect(
+            host=AURORA_HOST,
+            port=AURORA_PORT,
+            dbname=db_name,
+            user=AURORA_USER,
+            password=AURORA_PASSWORD,
+            connect_timeout=AURORA_CONNECTION_TIMEOUT,
+            sslmode="require",
+        )
+
+        with connection.cursor() as cursor:
+            subtests = [
+                (
+                    "TC-PRIVATE-AURORA-005A",
+                    "Select Privilege 5A Current Identity",
+                    "SELECT current_user, current_database();",
+                ),
+                (
+                    "TC-PRIVATE-AURORA-005B",
+                    "Select Privilege 5B Database CREATE",
+                    "SELECT has_database_privilege(current_user, current_database(), 'CREATE');",
+                ),
+                (
+                    "TC-PRIVATE-AURORA-005C",
+                    "Select Privilege 5C Public Schema USAGE,CREATE",
+                    "SELECT has_schema_privilege(current_user, 'public', 'USAGE,CREATE');",
+                ),
+                (
+                    "TC-PRIVATE-AURORA-005D",
+                    "Select Privilege 5D Public Schema USAGE",
+                    "SELECT has_schema_privilege(current_user, 'public', 'USAGE');",
+                ),
+            ]
+
+            for sub_test_case, sub_name, query in subtests:
+                sub_started_at: float = perf_counter()
+                try:
+                    cursor.execute(query)
+                    row = cursor.fetchone()
+                    if row is None:
+                        raise ValueError("Query returned no rows")
+
+                    response_time_ms: int = int((perf_counter() - sub_started_at) * 1000)
+                    details = f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; query_result={row}"
+                    logger.info("--> [%s] %s result: %s", sub_test_case, sub_name, row)
+                    results.add_passed(sub_name, details, response_time_ms, test_case=sub_test_case)
+                except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as sub_err:
+                    any_failed = True
+                    error_msg = mask_sensitive_data(str(sub_err))
+                    response_time_ms = int((perf_counter() - sub_started_at) * 1000)
+                    logger.error("--> [%s] %s failed: %s", sub_test_case, sub_name, error_msg)
+                    logger.debug("Traceback details:", exc_info=True)
+                    results.add_failed(
+                        sub_name,
+                        f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; {type(sub_err).__name__}: {error_msg}",
+                        response_time_ms,
+                        test_case=sub_test_case,
+                    )
+
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        if any_failed:
+            results.add_failed(
+                function_name,
+                "One or more select privilege sub-tests failed (see TC-PRIVATE-AURORA-005A..005D)",
+                response_time_ms,
+                test_case=test_case,
+            )
+        else:
+            results.add_passed(
+                function_name,
+                f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; subtests_completed={len(subtests)}",
+                response_time_ms,
+                test_case=test_case,
+            )
+
+    except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as e:
+        error_msg = mask_sensitive_data(str(e))
+        logger.error("--> %s failed with %s: %s", function_name, type(e).__name__, error_msg)
+        logger.debug("Traceback details:", exc_info=True)
+        response_time_ms = int((perf_counter() - request_started_at) * 1000)
+        results.add_failed(
+            function_name,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; {type(e).__name__}: {error_msg}",
+            response_time_ms,
+            test_case=test_case,
+        )
+
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def check_schema_table_data_workflow(db_name: str = AURORA_DB_NAME, test_case: str = "TC-PRIVATE-AURORA-006") -> None:
+    """Run reversible database/schema/table/data lifecycle checks with cleanup.
+
+    Flow:
+      - 6A: Create a temporary database
+      - 6B: Create a temporary schema in that database
+      - 6C: Create a table in that schema
+      - 6D: Insert and verify rows
+      - 6E: Cleanup by dropping the temporary database
+
+    Args:
+        db_name: Base database used to run CREATE/DROP DATABASE commands.
+        test_case: Parent test-case identifier for the overall workflow summary.
+
+    Returns:
+        None.
+    """
+    function_name: Final[str] = f"Schema/DB/Table/Data Lifecycle Check '{db_name}' - overall"
+    request_started_at: float = perf_counter()
+
+    if not AURORA_USER or AURORA_PASSWORD == PASSWORD_NOT_PROVIDED_PLACEHOLDER:
+        logger.info("===> Skipping schema/db/table/data workflow (AURORA_USER / AURORA_PASSWORD not set) <===")
+        results.add_skipped(
+            function_name,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; AURORA_USER / AURORA_PASSWORD not set",
+            None,
+            test_case=test_case,
+        )
+        return
+
+    subtests = [
+        "TC-PRIVATE-AURORA-006A",
+        "TC-PRIVATE-AURORA-006B",
+        "TC-PRIVATE-AURORA-006C",
+        "TC-PRIVATE-AURORA-006D",
+        "TC-PRIVATE-AURORA-006E",
+    ]
+
+    test_case_token = test_case.lower().replace("-", "_")
+    temp_db_name: str = f"riai_sanity_aurora_{test_case_token}_{uuid.uuid4().hex[:8]}"
+    schema_name: Final[str] = "riai_sanity_schema"
+    table_name: Final[str] = "riai_sanity_check"
+    rows_to_insert: list[tuple[int, str]] = [(1, "alpha"), (2, "beta"), (3, "gamma")]
+
+    logger.info(
+        "===> [%s] Running schema/db/table/data lifecycle workflow at %s:%d/%s (temp_db=%s) <===",
+        test_case,
+        AURORA_HOST,
+        AURORA_PORT,
+        db_name,
+        temp_db_name,
+    )
+
+    admin_connection = None
+    temp_db_connection = None
+    any_failed = False
+    temp_db_created = False
+
+    def _pass_subtest(name: str, details: str, started_at: float, sub_test_case: str) -> None:
+        response_time_ms: int = int((perf_counter() - started_at) * 1000)
+        results.add_passed(name, details, response_time_ms, test_case=sub_test_case)
+
+    def _fail_subtest(name: str, details: str, started_at: float, sub_test_case: str) -> None:
+        nonlocal any_failed
+        any_failed = True
+        response_time_ms: int = int((perf_counter() - started_at) * 1000)
+        results.add_failed(name, details, response_time_ms, test_case=sub_test_case)
+
+    try:
+        admin_connection = psycopg2.connect(
+            host=AURORA_HOST,
+            port=AURORA_PORT,
+            dbname=db_name,
+            user=AURORA_USER,
+            password=AURORA_PASSWORD,
+            connect_timeout=AURORA_CONNECTION_TIMEOUT,
+            sslmode="require",
+        )
+        admin_connection.autocommit = True
+
+        # 6A: Create temporary database
+        started_6a: float = perf_counter()
+        try:
+            with admin_connection.cursor() as admin_cursor:
+                admin_cursor.execute(sql.SQL("CREATE DATABASE {};").format(sql.Identifier(temp_db_name)))
+            temp_db_created = True
+            _pass_subtest(
+                "Lifecycle 6A Create Database",
+                f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; created_db={temp_db_name}",
+                started_6a,
+                "TC-PRIVATE-AURORA-006A",
+            )
+        except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as err:
+            error_msg = mask_sensitive_data(str(err))
+            logger.debug("Traceback details:", exc_info=True)
+            _fail_subtest(
+                "Lifecycle 6A Create Database",
+                f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; {type(err).__name__}: {error_msg}",
+                started_6a,
+                "TC-PRIVATE-AURORA-006A",
+            )
+
+        # 6B-6D require the temporary database.
+        if temp_db_created:
+            temp_db_connection = psycopg2.connect(
+                host=AURORA_HOST,
+                port=AURORA_PORT,
+                dbname=temp_db_name,
+                user=AURORA_USER,
+                password=AURORA_PASSWORD,
+                connect_timeout=AURORA_CONNECTION_TIMEOUT,
+                sslmode="require",
+            )
+
+            with temp_db_connection.cursor() as cursor:
+                # 6B: Create schema
+                started_6b: float = perf_counter()
+                try:
+                    cursor.execute(sql.SQL("CREATE SCHEMA {};").format(sql.Identifier(schema_name)))
+                    temp_db_connection.commit()
+                    _pass_subtest(
+                        "Lifecycle 6B Create Schema",
+                        f"endpoint={AURORA_HOST}:{AURORA_PORT}/{temp_db_name}; schema={schema_name}",
+                        started_6b,
+                        "TC-PRIVATE-AURORA-006B",
+                    )
+                except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as err:
+                    temp_db_connection.rollback()
+                    error_msg = mask_sensitive_data(str(err))
+                    logger.debug("Traceback details:", exc_info=True)
+                    _fail_subtest(
+                        "Lifecycle 6B Create Schema",
+                        f"endpoint={AURORA_HOST}:{AURORA_PORT}/{temp_db_name}; {type(err).__name__}: {error_msg}",
+                        started_6b,
+                        "TC-PRIVATE-AURORA-006B",
+                    )
+
+                # 6C: Create table
+                started_6c: float = perf_counter()
+                try:
+                    cursor.execute(
+                        sql.SQL(
+                            """
+                            CREATE TABLE {}.{} (
+                                id integer PRIMARY KEY,
+                                value text NOT NULL
+                            );
+                            """
+                        ).format(sql.Identifier(schema_name), sql.Identifier(table_name))
+                    )
+                    temp_db_connection.commit()
+                    _pass_subtest(
+                        "Lifecycle 6C Create Table",
+                        f"endpoint={AURORA_HOST}:{AURORA_PORT}/{temp_db_name}; schema={schema_name}; table={table_name}",
+                        started_6c,
+                        "TC-PRIVATE-AURORA-006C",
+                    )
+                except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as err:
+                    temp_db_connection.rollback()
+                    error_msg = mask_sensitive_data(str(err))
+                    logger.debug("Traceback details:", exc_info=True)
+                    _fail_subtest(
+                        "Lifecycle 6C Create Table",
+                        f"endpoint={AURORA_HOST}:{AURORA_PORT}/{temp_db_name}; {type(err).__name__}: {error_msg}",
+                        started_6c,
+                        "TC-PRIVATE-AURORA-006C",
+                    )
+
+                # 6D: Insert and verify rows
+                started_6d: float = perf_counter()
+                try:
+                    insert_stmt = sql.SQL("INSERT INTO {}.{} (id, value) VALUES (%s, %s);").format(
+                        sql.Identifier(schema_name),
+                        sql.Identifier(table_name),
+                    )
+                    for row in rows_to_insert:
+                        cursor.execute(insert_stmt, row)
+
+                    cursor.execute(
+                        sql.SQL("SELECT id, value FROM {}.{} ORDER BY id;").format(
+                            sql.Identifier(schema_name),
+                            sql.Identifier(table_name),
+                        )
+                    )
+                    fetched_rows = cursor.fetchall()
+                    if fetched_rows != rows_to_insert:
+                        raise ValueError(f"Row verification mismatch: expected={rows_to_insert}, got={fetched_rows}")
+                    temp_db_connection.commit()
+                    _pass_subtest(
+                        "Lifecycle 6D Insert and Verify Data",
+                        f"endpoint={AURORA_HOST}:{AURORA_PORT}/{temp_db_name}; rows_verified={len(fetched_rows)}",
+                        started_6d,
+                        "TC-PRIVATE-AURORA-006D",
+                    )
+                except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as err:
+                    temp_db_connection.rollback()
+                    error_msg = mask_sensitive_data(str(err))
+                    logger.debug("Traceback details:", exc_info=True)
+                    _fail_subtest(
+                        "Lifecycle 6D Insert and Verify Data",
+                        f"endpoint={AURORA_HOST}:{AURORA_PORT}/{temp_db_name}; {type(err).__name__}: {error_msg}",
+                        started_6d,
+                        "TC-PRIVATE-AURORA-006D",
+                    )
+        else:
+            for skipped_tc, skipped_name in [
+                ("TC-PRIVATE-AURORA-006B", "Lifecycle 6B Create Schema"),
+                ("TC-PRIVATE-AURORA-006C", "Lifecycle 6C Create Table"),
+                ("TC-PRIVATE-AURORA-006D", "Lifecycle 6D Insert and Verify Data"),
+            ]:
+                results.add_skipped(
+                    skipped_name,
+                    "Skipped because prerequisite step 'Lifecycle 6A Create Database' failed",
+                    None,
+                    test_case=skipped_tc,
+                )
+
+    except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as e:
+        any_failed = True
+        error_msg = mask_sensitive_data(str(e))
+        logger.error("--> %s failed with %s: %s", function_name, type(e).__name__, error_msg)
+        logger.debug("Traceback details:", exc_info=True)
+
+    finally:
+        # 6E: Cleanup temporary database (always attempt)
+        started_6e: float = perf_counter()
+        try:
+            if temp_db_connection is not None:
+                temp_db_connection.close()
+
+            if admin_connection is not None and temp_db_created:
+                with admin_connection.cursor() as admin_cursor:
+                    admin_cursor.execute(sql.SQL("DROP DATABASE IF EXISTS {};").format(sql.Identifier(temp_db_name)))
+                    admin_cursor.execute("SELECT COUNT(*) FROM pg_database WHERE datname = %s;", (temp_db_name,))
+                    db_count = admin_cursor.fetchone()
+                    if db_count is None or int(db_count[0]) != 0:
+                        raise ValueError(f"Database '{temp_db_name}' still exists after cleanup")
+
+                _pass_subtest(
+                    "Lifecycle 6E Cleanup",
+                    f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; dropped_db={temp_db_name}",
+                    started_6e,
+                    "TC-PRIVATE-AURORA-006E",
+                )
+            else:
+                results.add_skipped(
+                    "Lifecycle 6E Cleanup",
+                    "Temporary database was not created; cleanup not required",
+                    None,
+                    test_case="TC-PRIVATE-AURORA-006E",
+                )
+        except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as cleanup_err:
+            error_msg = mask_sensitive_data(str(cleanup_err))
+            logger.debug("Traceback details:", exc_info=True)
+            _fail_subtest(
+                "Lifecycle 6E Cleanup",
+                f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; {type(cleanup_err).__name__}: {error_msg}",
+                started_6e,
+                "TC-PRIVATE-AURORA-006E",
+            )
+        finally:
+            if admin_connection is not None:
+                admin_connection.close()
+
+    response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+    if any_failed:
+        results.add_failed(
+            function_name,
+            "One or more schema/db/table/data sub-tests failed (see TC-PRIVATE-AURORA-006A..006E)",
+            response_time_ms,
+            test_case=test_case,
+        )
+    else:
+        results.add_passed(
+            function_name,
+            f"endpoint={AURORA_HOST}:{AURORA_PORT}/{db_name}; subtests_completed={len(subtests)}",
+            response_time_ms,
+            test_case=test_case,
+        )
+
+
 def aurora_sanity_main() -> None:
     """Main function for the Aurora PostgreSQL sanity script.
 
@@ -287,6 +696,8 @@ def aurora_sanity_main() -> None:
         2. PostgreSQL SSL protocol probe (no credentials required)
         3. Full DB connection and query check for AURORA_DB_NAME (requires credentials)
         4. Full DB connection and query check for AURORA_DB_NAME_LITELLM (requires credentials, only when AURORA_CHECK_LITELLM_DB=true)
+        5. Read-only privilege introspection block (4 sub-tests + overall summary)
+        6. Reversible schema/table/data lifecycle block (non-production only)
 
     Returns:
         TestResult object containing the results of all sanity checks.
@@ -318,6 +729,20 @@ def aurora_sanity_main() -> None:
             None,
             test_case="TC-PRIVATE-AURORA-004",
         )
+
+    # Step 5: Read-only privilege introspection checks for default Aurora DB
+    check_select_privileges(db_name=AURORA_DB_NAME, test_case="TC-PRIVATE-AURORA-005")
+
+    # Step 6: Reversible schema/table/data lifecycle checks (mutating; non-production only)
+    if IS_PRODUCTION:
+        results.add_skipped(
+            f"Schema/DB/Table/Data Lifecycle Check '{AURORA_DB_NAME}' - overall",
+            "Skipped in production mode (read-only): schema/table/data mutation checks are disabled",
+            None,
+            test_case="TC-PRIVATE-AURORA-006",
+        )
+    else:
+        check_schema_table_data_workflow(db_name=AURORA_DB_NAME, test_case="TC-PRIVATE-AURORA-006")
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
