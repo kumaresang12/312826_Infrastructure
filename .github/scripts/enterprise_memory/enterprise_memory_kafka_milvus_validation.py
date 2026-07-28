@@ -14,14 +14,15 @@ Read-only flow (default):
   H. AWS Backup — vaults, plans, protected resources
   I. Kubernetes backup — VolumeSnapshot CRDs, Velero
 
-Write / E2E flow (disabled by default):
-  Requires --run-write-flow, --allow-cleanup-pending, explicit confirmation,
-  and the exact devops11 sandbox identity gate.
-  Validates the supported EM API through Kafka, Milvus, and retrieval.
-  Records run-owned resources for deferred cleanup and returns WARNING when
-  the functional flow passes because immediate cleanup is unavailable.
+Internal integration flow (disabled by default):
+  Requires --run-internal-flow, --allow-cleanup-pending, explicit
+  confirmation, and the exact devops11 sandbox identity gate.
+  Invokes the deployed Enterprise Memory business functions inside its app
+  pod, then validates Kafka processing, Milvus persistence, and retrieval.
+  External API authentication is explicitly NOT tested and is reported as a
+  blocker. Run-owned resources are recorded for deferred cleanup.
 
-STRICTLY READ-ONLY unless --run-write-flow is passed.
+STRICTLY READ-ONLY unless --run-internal-flow is passed.
 
 Reuse of existing repository tooling:
   - utilities/utility.py            → mask_sensitive_data()
@@ -41,20 +42,21 @@ Usage (read-only):
 Usage (write flow — sandbox only):
     python enterprise_memory_kafka_milvus_validation.py \\
         --env devops11 --region us-east-1 \\
-        --run-write-flow --allow-cleanup-pending \\
+        --run-internal-flow --allow-cleanup-pending \\
         --confirm "I_UNDERSTAND_DEVOPS11_ENTERPRISE_MEMORY_TEST_CREATES_DATA" \\
         --test-tenant emtenant1 --test-context sop --test-language en
 
 Safety:
     - No kubectl apply/delete/patch/edit/scale/rollout restart
-    - No Kafka topic create/delete, offset reset, produce (unless --run-write-flow)
-    - No Milvus create/drop/insert/flush/load/release (unless --run-write-flow)
+    - No Kafka topic create/delete or offset reset
+    - No Milvus direct create/drop/insert/flush/load/release
     - No terraform/helm mutations. No secret values printed.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import importlib
 import json
 import os
@@ -110,7 +112,7 @@ from utilities.validation_helpers import (              # noqa: E402  # pylint: 
 # Constants
 # ============================================================================
 TOOL_NAME: Final[str] = "EM/Kafka/Milvus Validation"
-TOOL_VERSION: Final[str] = "4.0.1"
+TOOL_VERSION: Final[str] = "4.1.0"
 
 # --- Status codes ---
 OK:             Final[str] = "OK"
@@ -163,9 +165,9 @@ MUTATION_AWS_ACCOUNT: Final[str] = "787673060237"
 MUTATION_AWS_REGION: Final[str] = "us-east-1"
 
 # --- Discovered Enterprise Memory API contract -----------------------------
-# Confirmed from the Enterprise Memory RIAI-698 tests, the Canvas client and
-# the Integration Hub devops11 configuration.  These values are intentionally
-# internal implementation details rather than workflow inputs.
+# Confirmed from the Enterprise Memory RIAI-698 tests and deployed devops11
+# configuration. These values are intentionally internal implementation
+# details rather than workflow inputs.
 E2E_API_BASE_URL: Final[str] = (
     "https://devops11.riai-le.accenture.com/riai/enterprise-memory"
 )
@@ -184,6 +186,7 @@ E2E_AUTH_DIAGNOSTIC_ENV: Final[str] = (
     "ENTERPRISE_MEMORY_E2E_AUTH_DIAGNOSTIC"
 )
 E2E_REQUIRED_AUDIENCE: Final[str] = "enterprise-memory-backend-core"
+INTERNAL_RESULT_PREFIX: Final[str] = "__EM_INTERNAL_RESULT__="
 
 # ============================================================================
 # Data classes
@@ -1900,6 +1903,275 @@ def _write_cleanup_pending_artifacts(
     rpt.raw_files["cleanup-manifest.json"] = "collected"
 
 
+def _discover_ready_em_app_pod(
+    namespace: str,
+) -> tuple[str, str, str]:
+    """Find a running, ready Enterprise Memory app container."""
+    result = run_kubectl(
+        "get", "pods", "-n", namespace, "-o", "json", timeout=30)
+    if result.returncode != 0:
+        return "", "", _safe(result.stderr or "kubectl get pods failed")
+    try:
+        payload = json.loads(result.stdout or "{}")
+    except json.JSONDecodeError as exc:
+        return "", "", f"invalid pod JSON: {exc}"
+
+    candidates: list[tuple[str, str]] = []
+    for item in payload.get("items", []):
+        metadata = item.get("metadata") or {}
+        status = item.get("status") or {}
+        spec = item.get("spec") or {}
+        name = str(metadata.get("name") or "")
+        if (
+            not name.startswith("enterprise-memory-app-")
+            or metadata.get("deletionTimestamp")
+            or status.get("phase") != "Running"
+        ):
+            continue
+        ready = {
+            str(entry.get("name")): bool(entry.get("ready"))
+            for entry in status.get("containerStatuses", [])
+            if isinstance(entry, dict)
+        }
+        containers = [
+            str(entry.get("name"))
+            for entry in spec.get("containers", [])
+            if isinstance(entry, dict) and entry.get("name")
+        ]
+        container = "app" if "app" in containers else (
+            containers[0] if containers else "")
+        if container and ready.get(container):
+            candidates.append((name, container))
+    if not candidates:
+        return "", "", (
+            "no running and ready enterprise-memory-app container found")
+    pod, container = sorted(candidates)[0]
+    return pod, container, ""
+
+
+def _build_internal_em_script(config: dict[str, object]) -> str:
+    """Build the in-pod business-flow diagnostic without embedding secrets."""
+    config_b64 = base64.b64encode(
+        json.dumps(config).encode("utf-8")).decode("ascii")
+    return (
+        "import asyncio,base64,io,json,time,traceback\n"
+        f"CONFIG=json.loads(base64.b64decode({config_b64!r}))\n"
+        + r'''
+from fastapi import BackgroundTasks, HTTPException, UploadFile
+from src.reinvention_ai_auth_shim.models import TokenClaims
+from src.reinvention_ai_enterprise_memory.app import (
+    create_ingestion,
+    get_ingestion_status,
+    initialize_project,
+    retrieve_documents,
+)
+from src.reinvention_ai_enterprise_memory.models.project import ProjectInitRequest
+from src.reinvention_ai_enterprise_memory.models.retrieval import RetrievalRequest
+
+PREFIX = "__EM_INTERNAL_RESULT__="
+
+def dump(value):
+    if hasattr(value, "model_dump"):
+        return value.model_dump(mode="json")
+    if isinstance(value, dict):
+        return value
+    return json.loads(json.dumps(value, default=str))
+
+def ingestion_state(payload):
+    raw = payload.get("ingestion_status") or payload.get("status") or ""
+    state = str(getattr(raw, "value", raw)).upper()
+    if state in {"COMPLETED", "FAILED", "PENDING"}:
+        return state
+    documents = payload.get("documents") or []
+    states = {
+        str(getattr(item.get("status"), "value", item.get("status"))).upper()
+        for item in documents if isinstance(item, dict)
+    }
+    if states and states <= {"COMPLETED"}:
+        return "COMPLETED"
+    if "FAILED" in states:
+        return "FAILED"
+    return "PENDING"
+
+async def run():
+    run_id = CONFIG["run_id"]
+    marker = CONFIG["marker"]
+    tenant = CONFIG["tenant"]
+    context = CONFIG["context"]
+    language = CONFIG["language"]
+    headers = {
+        "tenant_id": tenant,
+        "classification_context": context,
+        "language": language,
+        "trace_id": run_id,
+        "product_caller": "em-internal-diagnostic",
+        "transaction_id": run_id,
+    }
+    claims = TokenClaims(
+        realm_id="riai-sec",
+        user_id="em-internal-diagnostic",
+        raw={"sub": "em-internal-diagnostic"},
+    )
+    result = {
+        "run_id": run_id,
+        "marker": marker,
+        "execution_boundary": "inside_enterprise_memory_app_pod",
+        "external_api_authentication": "NOT_TESTED",
+        "functional_flow": "FAILED",
+    }
+    try:
+        project = await initialize_project(
+            request=ProjectInitRequest(
+                project_name="RIAI Internal Diagnostic " + run_id.replace("-", "")[:12],
+                description="Temporary devops11 internal integration diagnostic " + run_id,
+                embedding_dimension=1024,
+            ),
+            authorization=claims,
+            tenant_id=tenant,
+            classification_context=context,
+            language=language,
+            trace_id=run_id,
+            x_product_caller=None,
+            x_transaction_id=None,
+        )
+        result["project"] = dump(project)
+        project_id = result["project"].get("project_id")
+        collection = result["project"].get("milvus_collection_name")
+        if not project_id or not collection:
+            raise RuntimeError("project init omitted project_id or collection")
+
+        content = (
+            marker + "\n"
+            "This temporary document verifies Enterprise Memory business logic, "
+            "Kafka consumer processing, Milvus persistence, and retrieval."
+        ).encode("utf-8")
+        upload = UploadFile(
+            file=io.BytesIO(content),
+            filename="riai-internal-diagnostic-" + run_id + ".txt",
+        )
+        try:
+            ingestion = await create_ingestion(
+                background_tasks=BackgroundTasks(),
+                files=[upload],
+                headers=headers,
+                authorization=claims,
+                ingestion_id=None,
+                document_id=None,
+                document_list=None,
+                source_id=project_id,
+                batch_mode=True,
+            )
+        finally:
+            await upload.close()
+        result["ingestion_initial"] = dump(ingestion)
+        ingestion_id = result["ingestion_initial"].get("ingestion_id")
+        if not ingestion_id:
+            raise RuntimeError("internal ingestion omitted ingestion_id")
+
+        deadline = time.monotonic() + int(CONFIG["max_wait"])
+        final = result["ingestion_initial"]
+        state = ingestion_state(final)
+        while state == "PENDING" and time.monotonic() < deadline:
+            await asyncio.sleep(5)
+            final = dump(await get_ingestion_status(
+                ingestion_id=ingestion_id,
+                headers=headers,
+                authorization=claims,
+                version=None,
+            ))
+            state = ingestion_state(final)
+        result["ingestion_final"] = final
+        result["ingestion_state"] = state
+        if state != "COMPLETED":
+            raise RuntimeError("ingestion did not complete; final state=" + state)
+
+        retrieval = await retrieve_documents(
+            request=RetrievalRequest(
+                search_query=marker,
+                ingestion_id=ingestion_id,
+                source_id=project_id,
+                chunk_limit=10,
+                filter_criteria={"similarity_percentage": 0},
+            ),
+            background_tasks=BackgroundTasks(),
+            headers=headers,
+            authorization=claims,
+        )
+        result["retrieval"] = dump(retrieval)
+        chunks = result["retrieval"].get("chunks") or []
+        result["matching_ingestion_chunks"] = sum(
+            1 for chunk in chunks
+            if isinstance(chunk, dict)
+            and str(chunk.get("ingestion_id") or "") == str(ingestion_id)
+        )
+        if result["matching_ingestion_chunks"] < 1:
+            raise RuntimeError(
+                "internal retrieval did not return the ingested document")
+        result["functional_flow"] = "PASSED"
+    except Exception as exc:
+        result["error_type"] = type(exc).__name__
+        result["error"] = str(getattr(exc, "detail", exc))
+        if isinstance(exc, HTTPException):
+            result["http_status"] = exc.status_code
+    print(PREFIX + json.dumps(result, default=str, separators=(",", ":")))
+    return 0 if result["functional_flow"] == "PASSED" else 2
+
+raise SystemExit(asyncio.run(run()))
+'''
+    )
+
+
+def _run_internal_em_business_flow(
+    args: argparse.Namespace,
+    *,
+    run_id: str,
+    marker: str,
+) -> tuple[dict[str, object], str]:
+    """Execute the deployed EM route functions inside the ready app pod."""
+    pod, container, discovery_error = _discover_ready_em_app_pod(
+        args.enterprise_memory_namespace)
+    if discovery_error:
+        return {}, discovery_error
+    script = _build_internal_em_script({
+        "run_id": run_id,
+        "marker": marker,
+        "tenant": args.test_tenant or E2E_TEST_TENANT,
+        "context": args.test_context or E2E_TEST_CONTEXT,
+        "language": args.test_language or E2E_TEST_LANGUAGE,
+        "max_wait": max(1, int(args.write_max_wait)),
+    })
+    encoded = base64.b64encode(script.encode("utf-8")).decode("ascii")
+    command = (
+        "python -c \"import base64;"
+        f"exec(base64.b64decode('{encoded}'))\""
+    )
+    result = kubectl_exec(
+        args.enterprise_memory_namespace,
+        pod,
+        command,
+        container=container,
+        timeout=max(300, int(args.write_max_wait) + 240),
+    )
+    for line in reversed((result.stdout or "").splitlines()):
+        if line.startswith(INTERNAL_RESULT_PREFIX):
+            try:
+                payload = json.loads(
+                    line[len(INTERNAL_RESULT_PREFIX):])
+            except json.JSONDecodeError as exc:
+                return {}, f"invalid internal result JSON: {exc}"
+            payload["pod"] = pod
+            payload["container"] = container
+            if result.returncode != 0 and not payload.get("error"):
+                payload["error"] = _safe(
+                    result.stderr or f"kubectl exec exited {result.returncode}")
+            return payload, ""
+    return {}, _safe(
+        result.stderr
+        or result.stdout
+        or f"internal kubectl exec exited {result.returncode}"
+    )
+
+
 def _set_e2e_contract_metrics(
     rpt: ValidationReport,
     args: argparse.Namespace,
@@ -1920,9 +2192,9 @@ def _set_e2e_contract_metrics(
         "tenant_source": "deployed devops11 em_tenant_configs table",
         "embedding_model_id": E2E_TEST_EMBEDDING_MODEL,
         "authentication": (
-            "short-lived Integration Hub service token exchanged for "
-            "Enterprise Memory inside the existing pod; no personal token "
-            "or GitHub secret"
+            "short-lived caller-supplied token with the Enterprise Memory "
+            "audience; this optional external API path is not used by the "
+            "internal workflow"
         ),
         "deployed_keycloak_client_id": E2E_REQUIRED_AUDIENCE,
         "required_token_audience": E2E_REQUIRED_AUDIENCE,
@@ -1942,11 +2214,11 @@ def _set_e2e_contract_metrics(
     }
 
 
-def run_write_flow_if_enabled(
+def _run_external_api_flow_if_token_supplied(
     rpt: ValidationReport, args: argparse.Namespace, out: Path,
 ) -> int:
     """Run one explicitly approved devops11 diagnostic with deferred cleanup."""
-    sec = "Real Enterprise Memory integration test"
+    sec = "External Enterprise Memory API"
     raw_token = os.getenv(E2E_AUTH_TOKEN_ENV, "")
     token = _normalize_bearer_token(raw_token)
     token_available = bool(token)
@@ -1958,12 +2230,11 @@ def run_write_flow_if_enabled(
         auth_diagnostic = os.getenv(E2E_AUTH_DIAGNOSTIC_ENV, "").strip()
         auth_reasons = {
             "integration_hub_pod_missing": (
-                "the Integration Hub pod required for automatic "
-                "service-token exchange was not found"
+                "the previously attempted service-token source was not found"
             ),
             "service_token_exchange_failed": (
-                "the existing Integration Hub service identity could not "
-                "exchange its short-lived token for Enterprise Memory"
+                "the previously attempted service identity could not exchange "
+                "its short-lived token for Enterprise Memory"
             ),
             "service_token_audience_missing": (
                 "the exchanged service token does not contain required "
@@ -2367,6 +2638,357 @@ def run_write_flow_if_enabled(
         return 2
 
 
+def _set_internal_contract_metrics(
+    rpt: ValidationReport,
+    args: argparse.Namespace,
+) -> None:
+    """Describe exactly what the internal diagnostic covers and omits."""
+    rpt.metrics["enterprise_memory_internal_test_contract"] = {
+        "execution_boundary": "inside deployed Enterprise Memory app pod",
+        "business_entrypoints": [
+            "initialize_project",
+            "create_ingestion",
+            "get_ingestion_status",
+            "retrieve_documents",
+        ],
+        "covered_flow": [
+            "Enterprise Memory business logic",
+            "project-scoped Milvus collection creation",
+            "MinIO staging used by ingestion",
+            "Kafka publish",
+            "Enterprise Memory Kafka consumer processing",
+            "embedding generation required by consumer",
+            "Milvus entity persistence",
+            "Enterprise Memory retrieval business logic",
+        ],
+        "external_api_authentication": "NOT_TESTED",
+        "external_http_routing": "NOT_TESTED",
+        "tenant": args.test_tenant or E2E_TEST_TENANT,
+        "classification_context": args.test_context or E2E_TEST_CONTEXT,
+        "language": args.test_language or E2E_TEST_LANGUAGE,
+        "embedding_model_id": E2E_TEST_EMBEDDING_MODEL,
+        "embedding_dimension": 1024,
+        "required_external_token_audience": E2E_REQUIRED_AUDIENCE,
+        "cleanup": "PENDING; deployed project TTL is 90 days",
+    }
+    rpt.metrics["external_api_blockers"] = [
+        (
+            "Enterprise Memory client-credentials tokens were issued with "
+            "audience realm-management/account instead of "
+            f"{E2E_REQUIRED_AUDIENCE}"
+        ),
+        (
+            "The existing Integration Hub service identity could not exchange "
+            "a token for the Enterprise Memory audience"
+        ),
+        (
+            "The integration-hub-vs identity candidate could not be tested "
+            "because its pod is in CrashLoopBackOff after a PostgreSQL "
+            "connection timeout"
+        ),
+        (
+            "No approved non-production CI identity for the Enterprise Memory "
+            "audience is currently available to this workflow"
+        ),
+    ]
+
+
+def run_internal_flow_if_enabled(
+    rpt: ValidationReport,
+    args: argparse.Namespace,
+    out: Path,
+) -> int:
+    """Run EM business logic in-pod, then verify Kafka, Milvus and retrieval."""
+    internal_sec = "Internal Enterprise Memory integration test"
+    external_sec = "External Enterprise Memory API"
+    _set_internal_contract_metrics(rpt, args)
+    rpt.add(
+        external_sec,
+        WARNING,
+        "NOT TESTED: external Enterprise Memory API authentication is blocked",
+        "No approved workflow identity can currently obtain the required "
+        f"{E2E_REQUIRED_AUDIENCE} audience. See external_api_blockers.",
+    )
+
+    if not getattr(args, "allow_cleanup_pending", False):
+        rpt.add(
+            internal_sec,
+            CRITICAL,
+            "BLOCKED before internal mutation: --allow-cleanup-pending was "
+            "not supplied",
+        )
+        rpt.add(
+            "Cleanup result",
+            NOT_APPLICABLE,
+            "No mutation attempted; no run-created resources require cleanup",
+        )
+        _w(out, "created-resource-manifest.json", "[]\n")
+        _w(out, "cleanup-manifest.json", json.dumps({
+            "status": "NOT_APPLICABLE",
+            "reason": "mutation blocked before resource creation",
+            "resources": [],
+        }, indent=2))
+        rpt.raw_files["created-resource-manifest.json"] = "collected"
+        rpt.raw_files["cleanup-manifest.json"] = "collected"
+        return 2
+
+    run_id = (args.run_id or str(uuid.uuid4())).strip()
+    marker = f"enterprise-memory-internal-diagnostic-{run_id}"
+    cleanup_reason = (
+        "Temporary devops11 internal diagnostic was explicitly allowed to "
+        "leave run-owned data for the deployed 90-day project TTL or later "
+        "manually approved cleanup."
+    )
+    evidence: dict[str, object] = {
+        "run_id": run_id,
+        "marker": marker,
+        "external_api_authentication": "NOT_TESTED",
+        "functional_flow": "NOT_RUN",
+        "cleanup": "PENDING",
+    }
+
+    offsets_before = _capture_e2e_topic_offsets(args)
+    evidence["kafka_offsets_before"] = offsets_before
+    internal_payload, internal_error = _run_internal_em_business_flow(
+        args, run_id=run_id, marker=marker)
+    evidence["internal_business_flow"] = internal_payload
+
+    project = internal_payload.get("project")
+    project = project if isinstance(project, dict) else {}
+    ingestion_initial = internal_payload.get("ingestion_initial")
+    ingestion_initial = (
+        ingestion_initial if isinstance(ingestion_initial, dict) else {})
+    ingestion_final = internal_payload.get("ingestion_final")
+    ingestion_final = (
+        ingestion_final if isinstance(ingestion_final, dict)
+        else ingestion_initial
+    )
+    retrieval = internal_payload.get("retrieval")
+    retrieval = retrieval if isinstance(retrieval, dict) else {}
+
+    project_id = str(project.get("project_id") or "")
+    collection = str(project.get("milvus_collection_name") or "")
+    ingestion_id = str(
+        ingestion_initial.get("ingestion_id")
+        or ingestion_final.get("ingestion_id")
+        or ""
+    )
+    if project_id:
+        _append_run_resource(
+            rpt, "enterprise_memory_project", project_id, run_id)
+    if collection:
+        _append_run_resource(rpt, "milvus_collection", collection, run_id)
+    if ingestion_id:
+        _append_run_resource(
+            rpt, "enterprise_memory_ingestion", ingestion_id, run_id)
+        _append_run_resource(
+            rpt, "kafka_event", f"{args.kafka_topic}:{ingestion_id}", run_id)
+
+    documents = _document_evidence(ingestion_final)
+    if not documents:
+        documents = _document_evidence(ingestion_initial)
+    for document in documents:
+        minio_path = str(document.get("minio_path") or "")
+        if minio_path:
+            _append_run_resource(rpt, "minio_object", minio_path, run_id)
+    _write_cleanup_pending_artifacts(rpt, out, reason=cleanup_reason)
+
+    if internal_error or not internal_payload:
+        evidence["functional_flow"] = "FAILED"
+        evidence["error"] = internal_error or "no internal result returned"
+        _w(out, "enterprise-memory-internal-evidence.json",
+           json.dumps(evidence, indent=2))
+        rpt.raw_files["enterprise-memory-internal-evidence.json"] = "collected"
+        rpt.add(
+            internal_sec,
+            CRITICAL,
+            "Internal Enterprise Memory business-flow execution failed",
+            _safe(internal_error or "no structured result returned"),
+        )
+        rpt.add(
+            "Cleanup result",
+            WARNING if rpt.created_resources else NOT_APPLICABLE,
+            "CLEANUP PENDING for resources created before the failure"
+            if rpt.created_resources
+            else "No run-owned resources were created",
+        )
+        return 2
+
+    if internal_payload.get("functional_flow") != "PASSED":
+        evidence["functional_flow"] = "FAILED"
+        evidence["error"] = internal_payload.get(
+            "error", "internal business flow failed")
+        _w(out, "enterprise-memory-internal-evidence.json",
+           json.dumps(evidence, indent=2))
+        rpt.raw_files["enterprise-memory-internal-evidence.json"] = "collected"
+        rpt.add(
+            internal_sec,
+            CRITICAL,
+            "Internal Enterprise Memory business flow failed",
+            _safe(str(evidence["error"])),
+        )
+        rpt.add(
+            "Cleanup result",
+            WARNING if rpt.created_resources else NOT_APPLICABLE,
+            "CLEANUP PENDING for resources created before the failure"
+            if rpt.created_resources
+            else "No run-owned resources were created",
+        )
+        return 2
+
+    state = _ingestion_state(ingestion_final)
+    offsets_after = _capture_e2e_topic_offsets(args)
+    evidence["kafka_offsets_after"] = offsets_after
+    before_total = offsets_before.get("total")
+    after_total = offsets_after.get("total")
+    offset_delta = (
+        int(after_total) - int(before_total)
+        if isinstance(before_total, int) and isinstance(after_total, int)
+        else None
+    )
+    kafka_published = any(
+        bool(document.get("kafka_published"))
+        for document in documents
+    ) or any(
+        bool(document.get("kafka_published"))
+        for document in _document_evidence(ingestion_initial)
+    )
+    correlated_logs = ""
+    for pod in get_pods(args.enterprise_memory_namespace):
+        if "enterprise-memory" not in pod or "purge" in pod:
+            continue
+        logs = get_logs(
+            args.enterprise_memory_namespace,
+            pod,
+            tail=max(args.tail, 500),
+            since=args.since,
+        )
+        match = search_log_lines(
+            logs, [ingestion_id, project_id], max_lines=100)
+        if match:
+            correlated_logs += f"=== {pod} ===\n{match}\n"
+    if correlated_logs:
+        _w(out, "enterprise-memory-correlated-logs.txt", correlated_logs)
+        rpt.raw_files["enterprise-memory-correlated-logs.txt"] = "collected"
+    kafka_verified = bool(
+        kafka_published
+        and state == "COMPLETED"
+        and (
+            (offset_delta is not None and offset_delta > 0)
+            or bool(correlated_logs)
+        )
+    )
+    evidence["kafka"] = {
+        "published_by_enterprise_memory": kafka_published,
+        "topic_offset_delta": offset_delta,
+        "consumer_log_correlation": bool(correlated_logs),
+        "consumer_completed_ingestion": state == "COMPLETED",
+    }
+    rpt.add(
+        internal_sec,
+        OK if kafka_verified else CRITICAL,
+        "Kafka publish and Enterprise Memory consumer processing verified"
+        if kafka_verified
+        else "Kafka evidence was incomplete",
+        f"published={kafka_published}; offset_delta={offset_delta}; "
+        f"correlated_logs={bool(correlated_logs)}",
+    )
+
+    em_pods = [
+        pod for pod in get_pods(args.enterprise_memory_namespace)
+        if "enterprise-memory" in pod and "purge" not in pod
+    ]
+    milvus_found = False
+    milvus_error = "no Enterprise Memory pod available"
+    milvus_count = None
+    if em_pods and collection and ingestion_id:
+        for _ in range(6):
+            milvus_found, milvus_error = milvus_search_in_pod(
+                args.milvus_namespace,
+                args.enterprise_memory_namespace,
+                em_pods[0],
+                collection,
+                ingestion_id,
+            )
+            milvus_count = milvus_count_in_pod(
+                args.milvus_namespace,
+                args.enterprise_memory_namespace,
+                em_pods[0],
+                collection,
+            )
+            if milvus_found:
+                break
+            time.sleep(WRITE_POLL_INTERVAL)
+    evidence["milvus"] = {
+        "collection": collection,
+        "ingestion_id_found": milvus_found,
+        "row_count": milvus_count,
+        "error": milvus_error or None,
+    }
+    rpt.add(
+        internal_sec,
+        OK if milvus_found else CRITICAL,
+        "Ingestion entities found in the dedicated Milvus collection"
+        if milvus_found
+        else "Ingestion entities were not found in Milvus",
+        milvus_error,
+    )
+
+    chunks = retrieval.get("chunks")
+    chunks = chunks if isinstance(chunks, list) else []
+    matching_chunks = [
+        chunk for chunk in chunks
+        if isinstance(chunk, dict)
+        and str(chunk.get("ingestion_id") or "") == ingestion_id
+    ]
+    retrieval_verified = bool(matching_chunks)
+    evidence["retrieval"] = {
+        "total_results": retrieval.get("total_results"),
+        "matching_ingestion_chunks": len(matching_chunks),
+        "business_function": "retrieve_documents",
+        "external_http_api_used": False,
+    }
+    rpt.add(
+        internal_sec,
+        OK if retrieval_verified else CRITICAL,
+        "Internal Enterprise Memory retrieval returned the ingested document"
+        if retrieval_verified
+        else "Internal retrieval did not return the ingested document",
+        f"matching_chunks={len(matching_chunks)}",
+    )
+
+    functional_passed = (
+        state == "COMPLETED"
+        and kafka_verified
+        and milvus_found
+        and retrieval_verified
+    )
+    evidence["functional_flow"] = (
+        "PASSED" if functional_passed else "FAILED")
+    _w(out, "enterprise-memory-internal-evidence.json",
+       json.dumps(evidence, indent=2))
+    rpt.raw_files["enterprise-memory-internal-evidence.json"] = "collected"
+    _write_cleanup_pending_artifacts(rpt, out, reason=cleanup_reason)
+    rpt.add(
+        "Cleanup result",
+        WARNING,
+        "CLEANUP PENDING: run-owned Enterprise Memory data was retained",
+        "See created-resource-manifest.json. Project TTL is 90 days; "
+        "immediate complete cleanup is not verified.",
+    )
+    if functional_passed:
+        rpt.add(
+            internal_sec,
+            OK,
+            "INTERNAL FUNCTIONAL FLOW PASSED",
+            f"project_id={project_id}; ingestion_id={ingestion_id}; "
+            f"collection={collection}",
+        )
+        return 1
+    rpt.add(internal_sec, CRITICAL, "Internal functional flow failed")
+    return 2
+
+
 def _obsolete_direct_kafka_write_flow_removed() -> None:
     """The unsafe direct-Kafka implementation was intentionally deleted."""
     return None
@@ -2379,7 +3001,8 @@ REPORT_SECTION_ORDER: Final[tuple[str, ...]] = (
     "Component readiness",
     "Reusable component behavioral tests",
     "Isolated Kafka and Milvus infrastructure test",
-    "Real Enterprise Memory integration test",
+    "External Enterprise Memory API",
+    "Internal Enterprise Memory integration test",
     "Kafka declarative drift",
     "Observability warnings",
     "Cleanup result",
@@ -2463,11 +3086,12 @@ def write_summary(rpt: ValidationReport,
             "Milvus and Redis test data may be created; every created resource "
             "must be deleted and verified absent.\n"
         )
-    elif getattr(args, "run_write_flow", False):
+    elif getattr(args, "run_internal_flow", False):
         L.append(
-            "> **Safety**: TEMPORARY DEVOPS11 ENTERPRISE MEMORY DIAGNOSTIC. "
-            "Run-owned data may remain after the functional flow. The report "
-            "must remain WARNING until cleanup is completed and verified.\n"
+            "> **Safety**: TEMPORARY DEVOPS11 INTERNAL ENTERPRISE MEMORY "
+            "DIAGNOSTIC. Run-owned data may remain after the functional flow. "
+            "External API authentication is not tested. The report must remain "
+            "WARNING until cleanup is completed and verified.\n"
         )
     else:
         L.append(
@@ -2506,7 +3130,12 @@ def write_summary(rpt: ValidationReport,
     L.append("- VolumeSnapshot/Velero not installed (env-specific)")
     L.append("- Restore test required in sandbox")
     L.append("- Cross-account backup: confirm with SRE/DevOps")
-    L.append("- API-based E2E test requires Keycloak + EM API\n")
+    L.append(
+        "- External API/JWT validation is blocked until an approved CI "
+        f"identity can obtain audience `{E2E_REQUIRED_AUDIENCE}`")
+    L.append(
+        "- Internal diagnostic bypasses HTTP routing and auth middleware by "
+        "calling deployed EM business functions inside the app pod\n")
 
     L.append("## Output Artifacts\n")
     for fn in sorted(rpt.raw_files.keys()):
@@ -2562,10 +3191,10 @@ def parse_args() -> argparse.Namespace:
               python enterprise_memory_kafka_milvus_validation.py \\
                   --env devops18 --region us-east-1
 
-              # Temporary diagnostic flow (devops11 only)
+              # Internal diagnostic flow (devops11 only)
               python enterprise_memory_kafka_milvus_validation.py \\
                   --env devops11 --region us-east-1 \\
-                  --run-write-flow --allow-cleanup-pending \\
+                  --run-internal-flow --allow-cleanup-pending \\
                   --confirm "I_UNDERSTAND_DEVOPS11_ENTERPRISE_MEMORY_TEST_CREATES_DATA" \\
                   --test-tenant emtenant1 --test-context sop --test-language en
         """),
@@ -2592,8 +3221,14 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--skip-aws", action="store_true")
     p.add_argument("--skip-pulsar", action="store_true")
 
-    # Write flow
-    p.add_argument("--run-write-flow", action="store_true", default=False)
+    # Internal integration flow
+    p.add_argument(
+        "--run-internal-flow", action="store_true", default=False,
+        help=(
+            "Invoke deployed Enterprise Memory business functions inside the "
+            "app pod, then verify Kafka, Milvus and internal retrieval"
+        ),
+    )
     p.add_argument(
         "--allow-cleanup-pending", action="store_true", default=False,
         help=(
@@ -2639,7 +3274,7 @@ def main() -> int:
     print(f"  Timestamp:        {ts}")
     print(f"  Output:           {out}")
     mode = (
-        "REAL-E2E" if args.run_write_flow
+        "INTERNAL-EM-FLOW" if args.run_internal_flow
         else "COMPONENT-TESTS" if args.run_component_tests
         else "READ-ONLY")
     print(f"  Mode:             {mode}")
@@ -2659,11 +3294,12 @@ def main() -> int:
                     "kafka": args.kafka_namespace},
     )
 
-    if args.run_write_flow and args.run_component_tests:
+    if args.run_internal_flow and args.run_component_tests:
         rpt.add(
             "Safety and identity", CRITICAL,
-            "--run-write-flow and --run-component-tests are mutually exclusive")
-    elif args.run_write_flow or args.run_component_tests:
+            "--run-internal-flow and --run-component-tests are mutually "
+            "exclusive")
+    elif args.run_internal_flow or args.run_component_tests:
         # Component mutation tests are intentionally separate from the
         # read-only diagnostic suite. They reuse the existing component sanity
         # implementations and run only the shared fail-closed identity gate.
@@ -2672,7 +3308,7 @@ def main() -> int:
         elif args.run_component_tests:
             run_reusable_component_tests(rpt, args, out)
         else:
-            run_write_flow_if_enabled(rpt, args, out)
+            run_internal_flow_if_enabled(rpt, args, out)
     else:
         # Read-only diagnostics correlate the current state of EM and its
         # dependencies. They do not invoke the component mutation tests.
@@ -2700,7 +3336,10 @@ def main() -> int:
             "Isolated Kafka and Milvus infrastructure test", NOT_APPLICABLE,
             "Executed only by the separate isolated infrastructure mode")
         rpt.add(
-            "Real Enterprise Memory integration test", NOT_APPLICABLE,
+            "External Enterprise Memory API", NOT_APPLICABLE,
+            "Not requested in read-only validation")
+        rpt.add(
+            "Internal Enterprise Memory integration test", NOT_APPLICABLE,
             "Not requested in read-only validation")
         rpt.add(
             "Cleanup result", NOT_APPLICABLE,

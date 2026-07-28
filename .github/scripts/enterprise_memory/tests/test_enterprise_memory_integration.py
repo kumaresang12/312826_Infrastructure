@@ -151,7 +151,7 @@ class SafetyGateTests(unittest.TestCase):
             input_block,
         )
         self.assertIn(
-            "Enterprise Memory integration test (API to Kafka to Milvus)",
+            "Enterprise Memory internal integration test (Kafka to Milvus)",
             input_block,
         )
         self.assertIn(
@@ -163,7 +163,7 @@ class SafetyGateTests(unittest.TestCase):
             input_block,
         )
 
-    def test_workflow_uses_existing_service_identity_without_user_secrets(
+    def test_workflow_uses_internal_flow_without_user_secrets_or_integration_hub(
         self,
     ) -> None:
         workflow = (
@@ -172,9 +172,9 @@ class SafetyGateTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertNotIn("ENTERPRISE_MEMORY_E2E_SUBJECT_TOKEN", workflow)
         self.assertNotIn("secrets.ENTERPRISE_MEMORY_E2E_AUTH_TOKEN", workflow)
-        self.assertIn("service_token_exchange_completed", workflow)
-        self.assertIn("Integration Hub", workflow)
-        self.assertIn("enterprise-memory-backend-core", workflow)
+        self.assertNotIn("Integration Hub", workflow)
+        self.assertNotIn("service_token_exchange", workflow)
+        self.assertIn("--run-internal-flow", workflow)
 
 
 class EvidenceTests(unittest.TestCase):
@@ -448,9 +448,7 @@ class ReuseOrchestrationTests(unittest.TestCase):
         self.assertIn("check_real_embedding(", source)
         self.assertIn("check_write_read_delete(", source)
 
-    def test_real_flow_reports_discovered_contract_and_blocks_before_post(
-        self,
-    ) -> None:
+    def test_internal_flow_contract_records_external_api_blockers(self) -> None:
         report = integration.ValidationReport(
             "devops11", "us-east-1", "now")
         args = Namespace(
@@ -458,57 +456,30 @@ class ReuseOrchestrationTests(unittest.TestCase):
             test_context="sop",
             test_language="en",
         )
-        written: dict[str, str] = {}
-        with patch.dict(
-            "os.environ",
-            {
-                integration.E2E_AUTH_DIAGNOSTIC_ENV:
-                    "service_token_exchange_failed",
-            },
-            clear=True,
-        ), patch.object(
-            integration,
-            "_w",
-            side_effect=lambda _out, name, content: written.__setitem__(
-                name, content),
-        ):
-            code = integration.run_write_flow_if_enabled(
-                report, args, Path("."))
-
-        self.assertEqual(code, 2)
-        contract = report.metrics["enterprise_memory_e2e_contract"]
-        self.assertEqual(contract["project_init"], "POST /v1/projects/init")
-        self.assertEqual(contract["ingestion"], "POST /v1/ingestions")
+        integration._set_internal_contract_metrics(report, args)
+        contract = report.metrics[
+            "enterprise_memory_internal_test_contract"]
         self.assertEqual(
-            contract["status"], "GET /v1/ingestions/{ingestion_id}")
-        self.assertEqual(contract["retrieval"], "POST /v1/retrieval")
+            contract["execution_boundary"],
+            "inside deployed Enterprise Memory app pod",
+        )
+        self.assertIn("Kafka publish", contract["covered_flow"])
+        self.assertIn("Milvus entity persistence", contract["covered_flow"])
         self.assertEqual(
-            contract["deployed_keycloak_client_id"],
+            contract["external_api_authentication"], "NOT_TESTED")
+        self.assertEqual(
+            contract["required_external_token_audience"],
             "enterprise-memory-backend-core",
         )
-        self.assertEqual(
-            contract["required_token_audience"],
-            "enterprise-memory-backend-core",
-        )
-        self.assertFalse(contract["service_token_exchange_available"])
-        self.assertEqual(contract["deployed_embedding_dimension"], 1024)
-        self.assertEqual(contract["deployed_project_ttl_days"], 90)
-        self.assertTrue(contract["tenant_registration_verified"])
+        self.assertEqual(contract["embedding_dimension"], 1024)
         self.assertEqual(
             contract["embedding_model_id"],
             "azure-openai-text-embedding-3-large",
         )
-        self.assertFalse(contract["auth_token_configured"])
-        blocker = next(
-            finding.message for finding in report.findings
-            if finding.section == "Real Enterprise Memory integration test"
-        )
-        self.assertIn("Integration Hub service identity", blocker)
-        self.assertIn("exchange", blocker)
-        self.assertEqual(
-            json.loads(written["created-resource-manifest.json"]), [])
-        cleanup = json.loads(written["cleanup-manifest.json"])
-        self.assertEqual(cleanup["status"], "NOT_APPLICABLE")
+        blockers = report.metrics["external_api_blockers"]
+        self.assertTrue(any("audience" in blocker for blocker in blockers))
+        self.assertTrue(any(
+            "CrashLoopBackOff" in blocker for blocker in blockers))
 
 
 class EnterpriseMemoryDiagnosticTests(unittest.TestCase):
@@ -556,64 +527,52 @@ class EnterpriseMemoryDiagnosticTests(unittest.TestCase):
         project_id = "PR_123456_78"
         collection = "emtenant1_sop_en_PR_123456_78"
         written: dict[str, str] = {}
-
-        def api_json(
-            method: str,
-            path: str,
-            **_kwargs: object,
-        ) -> tuple[int, dict[str, object]]:
-            if method == "GET" and ingestion_id not in path:
-                return 404, {"detail": "not found"}
-            if path == integration.E2E_PROJECT_INIT_PATH:
-                return 201, {
-                    "project_id": project_id,
-                    "milvus_collection_name": collection,
-                    "status": "ACTIVE",
-                }
-            if method == "GET":
-                return 200, {
-                    "ingestion_id": ingestion_id,
-                    "total_documents": 1,
-                    "completed_count": 1,
-                    "failed_count": 0,
-                    "pending_count": 0,
-                    "source_id": project_id,
-                    "collection_name": collection,
-                    "documents": [{
-                        "document_id": "doc-1",
-                        "filename": "test.txt",
-                        "status": "COMPLETED",
-                        "source_id": project_id,
-                        "collection_name": collection,
-                        "minio_path": "emtenant1/sop/en/test.txt",
-                        "kafka_published": True,
-                        "chunks_count": 1,
-                    }],
-                }
-            return 200, {
-                "total_results": 1,
-                "chunks": [{
-                    "ingestion_id": ingestion_id,
-                    "chunk_text": "diagnostic marker",
-                }],
-            }
-
-        with patch.dict(
-            "os.environ",
-            {integration.E2E_AUTH_TOKEN_ENV: "Bearer a.b.c"},
-            clear=True,
-        ), patch.object(
-            integration, "_api_json_request", side_effect=api_json,
-        ), patch.object(
-            integration,
-            "_api_multipart_ingestion",
-            return_value=(202, {
+        internal_payload = {
+            "functional_flow": "PASSED",
+            "project": {
+                "project_id": project_id,
+                "milvus_collection_name": collection,
+                "status": "ACTIVE",
+            },
+            "ingestion_initial": {
                 "ingestion_id": ingestion_id,
                 "ingestion_status": "PENDING",
                 "source_id": project_id,
                 "collection_name": collection,
                 "documents": [{"kafka_published": True}],
-            }),
+            },
+            "ingestion_final": {
+                "ingestion_id": ingestion_id,
+                "total_documents": 1,
+                "completed_count": 1,
+                "failed_count": 0,
+                "pending_count": 0,
+                "source_id": project_id,
+                "collection_name": collection,
+                "documents": [{
+                    "document_id": "doc-1",
+                    "filename": "test.txt",
+                    "status": "COMPLETED",
+                    "source_id": project_id,
+                    "collection_name": collection,
+                    "minio_path": "emtenant1/sop/en/test.txt",
+                    "kafka_published": True,
+                    "chunks_count": 1,
+                }],
+            },
+            "retrieval": {
+                "total_results": 1,
+                "chunks": [{
+                    "ingestion_id": ingestion_id,
+                    "chunk_text": "diagnostic marker",
+                }],
+            },
+        }
+
+        with patch.object(
+            integration,
+            "_run_internal_em_business_flow",
+            return_value=(internal_payload, ""),
         ), patch.object(
             integration,
             "_capture_e2e_topic_offsets",
@@ -638,13 +597,15 @@ class EnterpriseMemoryDiagnosticTests(unittest.TestCase):
             side_effect=lambda _out, name, content: written.__setitem__(
                 name, content),
         ):
-            code = integration.run_write_flow_if_enabled(
+            code = integration.run_internal_flow_if_enabled(
                 report, args, Path("."))
 
         self.assertEqual(code, 1)
         evidence = json.loads(
-            written["enterprise-memory-e2e-evidence.json"])
+            written["enterprise-memory-internal-evidence.json"])
         self.assertEqual(evidence["functional_flow"], "PASSED")
+        self.assertEqual(
+            evidence["external_api_authentication"], "NOT_TESTED")
         cleanup = json.loads(written["cleanup-manifest.json"])
         self.assertEqual(cleanup["status"], "PENDING")
         self.assertFalse(cleanup["minio_cleanup_verified"])
@@ -661,33 +622,34 @@ class EnterpriseMemoryDiagnosticTests(unittest.TestCase):
             report.status_summary["Cleanup result"],
             integration.WARNING,
         )
+        self.assertEqual(
+            report.status_summary["External Enterprise Memory API"],
+            integration.WARNING,
+        )
 
-    def test_rejected_token_blocks_before_project_post(self) -> None:
+    def test_internal_execution_failure_is_critical(self) -> None:
         args = self._args()
         report = integration.ValidationReport(
             "devops11", "us-east-1", "now")
         written: dict[str, str] = {}
-        with patch.dict(
-            "os.environ",
-            {integration.E2E_AUTH_TOKEN_ENV: "a.b.c"},
-            clear=True,
+        with patch.object(
+            integration,
+            "_capture_e2e_topic_offsets",
+            return_value={"available": True, "partitions": {}, "total": 0},
         ), patch.object(
             integration,
-            "_api_json_request",
-            return_value=(401, {"detail": "Invalid Bearer token"}),
+            "_run_internal_em_business_flow",
+            return_value=({}, "no ready Enterprise Memory app pod"),
         ), patch.object(
-            integration, "_api_multipart_ingestion",
-        ) as multipart, patch.object(
             integration,
             "_w",
             side_effect=lambda _out, name, content: written.__setitem__(
                 name, content),
         ):
-            code = integration.run_write_flow_if_enabled(
+            code = integration.run_internal_flow_if_enabled(
                 report, args, Path("."))
 
         self.assertEqual(code, 2)
-        multipart.assert_not_called()
         self.assertEqual(report.created_resources, [])
 
     def test_report_has_stable_required_sections(self) -> None:
@@ -701,7 +663,8 @@ class EnterpriseMemoryDiagnosticTests(unittest.TestCase):
                 "Component readiness",
                 "Reusable component behavioral tests",
                 "Isolated Kafka and Milvus infrastructure test",
-                "Real Enterprise Memory integration test",
+                "External Enterprise Memory API",
+                "Internal Enterprise Memory integration test",
                 "Kafka declarative drift",
                 "Observability warnings",
                 "Cleanup result",

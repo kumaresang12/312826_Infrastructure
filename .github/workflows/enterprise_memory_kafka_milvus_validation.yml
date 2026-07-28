@@ -17,7 +17,7 @@ on:
         type: choice
         options:
           - 'Readiness check (Enterprise Memory, Kafka, Milvus)'
-          - 'Enterprise Memory integration test (API to Kafka to Milvus)'
+          - 'Enterprise Memory internal integration test (Kafka to Milvus)'
           - 'Kafka and Milvus load test (isolated)'
         default: 'Readiness check (Enterprise Memory, Kafka, Milvus)'
       load_size:
@@ -189,62 +189,9 @@ jobs:
           echo "preflight_exit_code=${PREFLIGHT_EXIT_CODE}" >> $GITHUB_OUTPUT
 
           EXIT_CODE=${PREFLIGHT_EXIT_CODE}
-          if [ "${SCRIPT}" == "Enterprise Memory integration test (API to Kafka to Milvus)" ] && [ "${PREFLIGHT_EXIT_CODE}" != "2" ]; then
-            # Use the existing Integration Hub service identity to perform a
-            # service-to-service token exchange for Enterprise Memory. No
-            # personal login, workflow token input, or GitHub secret is needed.
-            # Both existing client secrets remain inside the deployed pods.
-            ENTERPRISE_MEMORY_E2E_AUTH_DIAGNOSTIC="not_evaluated"
-            export ENTERPRISE_MEMORY_E2E_AUTH_DIAGNOSTIC
-
-            set +e
-            IH_POD=$(kubectl get pods -n integration-hub \
-              -l app.kubernetes.io/name=integration-hub \
-              -o jsonpath='{.items[0].metadata.name}')
-            IH_POD_EXIT_CODE=$?
-            set -e
-
-            if [ "${IH_POD_EXIT_CODE}" != "0" ] || [ -z "${IH_POD}" ]; then
-              ENTERPRISE_MEMORY_E2E_AUTH_DIAGNOSTIC="integration_hub_pod_missing"
-              echo "::error::No Integration Hub pod found for automatic service-token exchange."
-            else
-              set +e
-              ENTERPRISE_MEMORY_E2E_AUTH_TOKEN=$(
-                kubectl exec -n integration-hub "${IH_POD}" -c api -- \
-                  python -c "import requests; from src.reinvention_ai_integration_hub.auth.keycloak import CLIENT_ID, CLIENT_SECRET, TOKEN_ENDPOINT, exchange_token; response=requests.post(TOKEN_ENDPOINT, data={'grant_type':'client_credentials','client_id':CLIENT_ID,'client_secret':CLIENT_SECRET}, timeout=15); response.raise_for_status(); service_token=response.json()['access_token']; print(exchange_token(service_token, 'enterprise-memory-backend-core'))"
-              )
-              SERVICE_EXCHANGE_EXIT_CODE=$?
-              set -e
-
-              if [ "${SERVICE_EXCHANGE_EXIT_CODE}" != "0" ] || [ -z "${ENTERPRISE_MEMORY_E2E_AUTH_TOKEN}" ]; then
-                ENTERPRISE_MEMORY_E2E_AUTH_DIAGNOSTIC="service_token_exchange_failed"
-                ENTERPRISE_MEMORY_E2E_AUTH_TOKEN=""
-                echo "::error::Integration Hub service-to-service token exchange for Enterprise Memory failed."
-              else
-                echo "::add-mask::${ENTERPRISE_MEMORY_E2E_AUTH_TOKEN}"
-                set +e
-                TOKEN_AUDIENCE_OK=$(
-                  printf '%s' "${ENTERPRISE_MEMORY_E2E_AUTH_TOKEN}" |
-                    python -c "import base64,json,sys; token=sys.stdin.read().strip(); part=token.split('.')[1]; part += '=' * (-len(part) % 4); aud=json.loads(base64.urlsafe_b64decode(part.encode())).get('aud', []); aud=[aud] if isinstance(aud, str) else aud; print('true' if 'enterprise-memory-backend-core' in aud else 'false')"
-                )
-                TOKEN_DECODE_EXIT_CODE=$?
-                set -e
-
-                if [ "${TOKEN_DECODE_EXIT_CODE}" == "0" ] && [ "${TOKEN_AUDIENCE_OK}" == "true" ]; then
-                  ENTERPRISE_MEMORY_E2E_AUTH_DIAGNOSTIC="service_token_exchange_completed"
-                  export ENTERPRISE_MEMORY_E2E_AUTH_TOKEN
-                  echo "Automatic Integration Hub to Enterprise Memory service-token exchange completed."
-                else
-                  ENTERPRISE_MEMORY_E2E_AUTH_DIAGNOSTIC="service_token_audience_missing"
-                  ENTERPRISE_MEMORY_E2E_AUTH_TOKEN=""
-                  export ENTERPRISE_MEMORY_E2E_AUTH_TOKEN
-                  echo "::error::Exchanged service token is missing audience enterprise-memory-backend-core."
-                fi
-              fi
-            fi
-
+          if [ "${SCRIPT}" == "Enterprise Memory internal integration test (Kafka to Milvus)" ] && [ "${PREFLIGHT_EXIT_CODE}" != "2" ]; then
             E2E_CMD=("${CMD[@]}")
-            E2E_CMD+=(--run-write-flow)
+            E2E_CMD+=(--run-internal-flow)
             E2E_CMD+=(--allow-cleanup-pending)
             E2E_CMD+=(--environment-type "sandbox")
             E2E_CMD+=(--allowed-write-envs "devops11")
@@ -257,7 +204,7 @@ jobs:
               E2E_CMD+=(--confirm "${SAFETY_CONFIRMATION}")
             fi
 
-            echo "Running Enterprise Memory integration test after successful preflight"
+            echo "Running internal Enterprise Memory integration test after successful preflight"
             set +e
             "${E2E_CMD[@]}"
             EXIT_CODE=$?
@@ -386,8 +333,8 @@ jobs:
             EXIT_CODE="${{ steps.run-validation.outputs.exit_code }}"
             DURATION="${{ steps.run-validation.outputs.duration }}"
             STATUS="${{ steps.run-validation.outputs.validation_status }}"
-            if [ "${SCRIPT}" == "Enterprise Memory integration test (API to Kafka to Milvus)" ]; then
-              MODE="ENTERPRISE MEMORY INTEGRATION"
+            if [ "${SCRIPT}" == "Enterprise Memory internal integration test (Kafka to Milvus)" ]; then
+              MODE="INTERNAL ENTERPRISE MEMORY INTEGRATION"
             else
               MODE="READINESS / READ-ONLY"
             fi
