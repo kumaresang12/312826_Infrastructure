@@ -239,7 +239,7 @@ resource "keycloak_openid_client" "canvas_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
-  # Disable full scope so only explicitly mapped roles appear in tokens; roles are mapped via keycloak_generic_role_mapper
+  # Full scope allowed for this confidential backend client (tokens may include all assigned roles)
   full_scope_allowed = true
 
   valid_redirect_uris = [
