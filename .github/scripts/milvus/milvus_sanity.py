@@ -36,6 +36,7 @@ MILVUS_EMBEDDING_ENDPOINT: Final[str] = os.getenv("MILVUS_EMBEDDING_ENDPOINT", o
 MILVUS_EMBEDDING_API_KEY: Final[str] = os.getenv("MILVUS_EMBEDDING_API_KEY", os.getenv("LITELLM_API_KEY", "")).strip()
 MILVUS_SEMANTIC_SEARCH_EMBEDDING_MODEL: Final[str] = os.getenv("MILVUS_SEMANTIC_SEARCH_EMBEDDING_MODEL", "").strip()
 MILVUS_LOCAL_EMBEDDING_DIM: Final[int] = max(16, int(os.getenv("MILVUS_LOCAL_EMBEDDING_DIM", "64")))
+MILVUS_EMBEDDING_STRICT: Final[bool] = os.getenv("MILVUS_EMBEDDING_STRICT", "false").strip().lower() == "true"
 
 # Milvus internal services - health/metrics endpoints (HTTP)
 # The streaming node typically runs on port 9091 and exposes /healthz and /metrics
@@ -428,8 +429,10 @@ def _milvus_semantic_step_11a_preflight(state: dict[str, Any], test_case: str = 
     """11.1 Preflight: resolve embedding mode/model and generate all vectors.
 
     This step chooses remote embeddings when an API key is available, otherwise
-    falls back to deterministic local embeddings. It stores generated vectors
-    and metadata in ``state`` for downstream sub-steps.
+    falls back to deterministic local embeddings. When remote embeddings are
+    configured but temporarily unreachable, local fallback is used unless
+    ``MILVUS_EMBEDDING_STRICT=true`` is set. It stores generated vectors and
+    metadata in ``state`` for downstream sub-steps.
 
     Args:
         state: Shared mutable workflow state dictionary.
@@ -443,11 +446,26 @@ def _milvus_semantic_step_11a_preflight(state: dict[str, Any], test_case: str = 
 
     try:
         if MILVUS_EMBEDDING_API_KEY:
-            embedding_model = _resolve_embedding_model_for_semantic_check()
-            star_wars_vector = _generate_embedding_vector(state["star_wars_sentence"], embedding_model)
-            moby_dick_vector = _generate_embedding_vector(state["moby_dick_sentence"], embedding_model)
-            query_vector = _generate_embedding_vector(state["semantic_query_sentence"], embedding_model)
-            vector_source = f"remote:{embedding_model}"
+            try:
+                embedding_model = _resolve_embedding_model_for_semantic_check()
+                star_wars_vector = _generate_embedding_vector(state["star_wars_sentence"], embedding_model)
+                moby_dick_vector = _generate_embedding_vector(state["moby_dick_sentence"], embedding_model)
+                query_vector = _generate_embedding_vector(state["semantic_query_sentence"], embedding_model)
+                vector_source = f"remote:{embedding_model}"
+            except (HTTPError, URLError, ValueError, TypeError, OSError) as remote_err:
+                if MILVUS_EMBEDDING_STRICT:
+                    raise
+                embedding_model = f"local-hash-{MILVUS_LOCAL_EMBEDDING_DIM}d"
+                star_wars_vector = _generate_local_embedding_vector(state["star_wars_sentence"])
+                moby_dick_vector = _generate_local_embedding_vector(state["moby_dick_sentence"])
+                query_vector = _generate_local_embedding_vector(state["semantic_query_sentence"])
+                vector_source = f"local-fallback:{embedding_model}"
+                logger.warning(
+                    "Remote embedding endpoint unavailable (%s). Falling back to deterministic local embeddings (%s). "
+                    "Set MILVUS_EMBEDDING_STRICT=true to fail instead.",
+                    remote_err,
+                    embedding_model,
+                )
         else:
             embedding_model = f"local-hash-{MILVUS_LOCAL_EMBEDDING_DIM}d"
             star_wars_vector = _generate_local_embedding_vector(state["star_wars_sentence"])
