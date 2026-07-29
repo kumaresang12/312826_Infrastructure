@@ -119,6 +119,10 @@ spec:
             - "--server"
             - "--addr=0.0.0.0:8181"
             - "--config-file=/config/opa.yaml"
+            # Watch the data directory for file changes made by the
+            # data-persistence sidecar so OPA reloads updated JSON files
+            # without requiring a pod restart.
+            - "--watch"
             # Load the S3-mounted data directory at startup as a positional
             # argument. Each JSON file (e.g. v1/tenants/riai-sec/product_rules/
             # canvas.json) is loaded into the OPA data document at its
