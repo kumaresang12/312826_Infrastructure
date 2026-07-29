@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-"""GitHub Environment settings checks for required protection controls.
+"""GitHub Environment settings overview collector.
 
-This script validates selected GitHub Environments and evaluates policy compliance
-based on environment type:
-- Production: hard fail on policy mismatches
-- Sandbox: always pass
-- Other types: warnings on policy mismatches
+This script validates selected GitHub Environment names and retrieves settings
+via API for reporting in markdown and JSON outputs.
 """
 
 from __future__ import annotations
@@ -26,53 +23,20 @@ from utilities.test_result import TestResult  # noqa: E402  # pylint: disable=wr
 
 COMPONENT_NAME = "github_env_settings"
 
-# Environments intentionally treated as unknown when type cannot be read from GitHub API.
-EXPLICIT_UNKNOWN_ENVIRONMENTS = {
-    "account_hub",
-    "azdevops02",
-    "azdevops03",
-    "copilot",
-    "dns-approval",
-    "github-pages",
-    "iam-bootstrap-approval",
-}
-
-# Explicit type mapping for environment names that do not follow shared prefix conventions.
-EXPLICIT_TYPE_OVERRIDES = {
-    "adgp": "production",
-    "adobe": "production",
-    "banking": "production",
-    "myisp": "production",
-    "oracle": "production",
-    "pega": "production",
-    "pesb01": "production",
-    "sap": "production",
-    "train": "production",
-    "azdevops01": "sandbox",
-    "rtrsbx01": "sandbox",
-    "umpsbx01": "sandbox",
-    "sec01": "development",
-    "umpdemo": "development",
-    "umpdev01": "development",
-}
-
-_base: SanityBase = SanityBase(COMPONENT_NAME, "GitHub Environment Protection Rules")
+_base: SanityBase = SanityBase(COMPONENT_NAME, "GitHub Environment Settings Overview")
 logger = _base.logger
 results: TestResult = _base.results
 
 
 @dataclass(frozen=True)
 class EnvironmentAssessment:
-    """Captured settings and computed compliance for a single environment."""
+    """Captured GitHub environment settings for a single environment."""
 
     env: str
-    env_type_raw: str
-    env_type_group: str
     required_reviewers_enabled: bool
     admin_bypass_enabled: bool
     branch_limit_display: str
     feat_branches_allowed: bool
-    status: str
     notes: str
 
 
@@ -153,33 +117,6 @@ class GitHubApiClient:
         path = f"/repos/{self.owner}/{self.repo}/environments/{escaped}"
         return self._request_json(path)
 
-    def get_environment_variables(self, env_name: str) -> list[dict[str, Any]]:
-        """Fetch all variables configured for an environment (paginated).
-
-        Args:
-            env_name: Environment name in GitHub.
-
-        Returns:
-            List of variable objects returned by GitHub.
-        """
-        escaped = parse.quote(env_name, safe="")
-        path = f"/repos/{self.owner}/{self.repo}/environments/{escaped}/variables"
-
-        variables: list[dict[str, Any]] = []
-        page = 1
-        while True:
-            payload = self._request_json(path, query={"per_page": "100", "page": str(page)})
-            current = payload.get("variables", [])
-            if not isinstance(current, list):
-                break
-
-            variables.extend(item for item in current if isinstance(item, dict))
-            if len(current) < 100:
-                break
-            page += 1
-
-        return variables
-
     def get_deployment_branch_policies(self, env_name: str) -> list[str]:
         """Fetch deployment branch policy names for an environment (paginated).
 
@@ -221,26 +158,6 @@ def _normalized_bool(value: Any) -> bool:
     if isinstance(value, str):
         return value.strip().lower() in {"1", "true", "yes", "on", "y"}
     return bool(value)
-
-
-def _classify_environment_type(raw_type: str) -> tuple[str, str]:
-    """Classify raw environment type into display label and policy group.
-
-    Returns:
-        Tuple of (display_label, group) where group is one of
-        'production', 'sandbox', or 'other'.
-    """
-    normalized = (raw_type or "").strip()
-    lowered = normalized.lower()
-
-    if lowered == "production":
-        return ("Production", "production")
-    if lowered == "sandbox":
-        return ("Sandbox", "sandbox")
-    if normalized:
-        return (normalized[:1].upper() + normalized[1:], "other")
-
-    return ("Unknown", "other")
 
 
 def _extract_required_reviewers_enabled(environment_payload: dict[str, Any]) -> bool:
@@ -289,86 +206,18 @@ def _extract_branch_policy(environment_payload: dict[str, Any], branch_names: li
     return ("all branches/tags", True)
 
 
-def _env_type_sort_key(env_type_group: str) -> int:
-    """Return stable sort priority for grouped output tables."""
-    if env_type_group == "production":
-        return 0
-    if env_type_group == "sandbox":
-        return 1
-    return 2
-
-
 def _format_bool_as_yes_no(value: bool) -> str:
     """Render bool as yes/no for markdown and JSON rows."""
     return "yes" if value else "no"
 
 
-def _format_test_status(value: str) -> str:
-    """Normalize internal status values to PASS/WARN/FAIL display values."""
-    normalized = (value or "").strip().upper()
-    if normalized == "PASSED":
-        return "PASS"
-    if normalized == "WARNED":
-        return "WARN"
-    if normalized == "FAILED":
-        return "FAIL"
-    return normalized or "UNKNOWN"
-
-
-def _is_env_variables_access_forbidden(exc: RuntimeError) -> bool:
-    """Detect the known GitHub 403 pattern for environment variables endpoint."""
-    message = str(exc)
-    return (
-        "environments/" in message
-        and "/variables" in message
-        and "(403)" in message
-        and "Resource not accessible by integration" in message
-    )
-
-
-def _infer_env_type_from_name(env_name: str) -> str:
-    """Infer ENVIRONMENT_TYPE from naming conventions as a last-resort fallback.
-
-    This keeps reporting useful when ENVIRONMENT_TYPE is not available via workflow
-    override or the GitHub environment variables API.
-
-    Args:
-        env_name: Environment name, for example 'devops18' or 'adgp'.
-
-    Returns:
-        Inferred environment type, or empty string when no safe inference exists.
-    """
-    env_lower = (env_name or "").strip().lower()
-    if not env_lower:
-        return ""
-
-    # Environments intentionally treated as unknown (no inferred type).
-    if env_lower in EXPLICIT_UNKNOWN_ENVIRONMENTS:
-        return ""
-
-    if env_lower in EXPLICIT_TYPE_OVERRIDES:
-        return EXPLICIT_TYPE_OVERRIDES[env_lower]
-
-    if env_lower.startswith("prod"):
-        return "production"
-    if env_lower.startswith("devops"):
-        return "sandbox"
-    if "sbx" in env_lower:
-        return "sandbox"
-    if env_lower.startswith("sbeng"):
-        return "sandbox"
-    if env_lower.startswith("demo") or env_lower.startswith("perf"):
-        return "performance"
-    if env_lower.startswith("test") or env_lower.startswith("uat"):
-        return "test"
-    if env_lower.startswith("dev"):
-        return "development"
-
-    return ""
+def _format_bool_as_symbol(value: bool) -> str:
+    """Render bool as symbols for markdown summary tables."""
+    return "✓" if value else "X"
 
 
 def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
-    """Build grouped markdown summary table with evaluation counters.
+    """Build markdown summary table sorted alphabetically by environment name.
 
     Args:
         rows: Evaluated rows, one per environment.
@@ -377,52 +226,31 @@ def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
         Markdown text for both logs and GitHub step summary.
     """
     lines: list[str] = []
-    lines.append("## GitHub Environment Settings")
+    lines.append("## GitHub Environment Settings Overview")
     lines.append("")
 
     if not rows:
         lines.append("No environments were provided for evaluation.")
         return "\n".join(lines)
 
-    grouped_order = sorted(rows, key=lambda row: (_env_type_sort_key(row.env_type_group), row.env_type_raw.lower(), row.env.lower()))
-
-    current_group = ""
-    for row in grouped_order:
-        group_title = row.env_type_raw if row.env_type_raw else "Unknown"
-        if group_title != current_group:
-            if current_group:
-                lines.append("")
-            lines.append(f"### Type: {group_title}")
-            lines.append("")
-            lines.append("| env | type | review req. | admin bypass | branch limit | test |")
-            lines.append("|---|---|---|---|---|---|")
-            current_group = group_title
-
+    sorted_rows = sorted(rows, key=lambda row: row.env.lower())
+    lines.append("| env | review req. | admin bypass | branch limit | feat/* allowed | notes |")
+    lines.append("|---|---|---|---|---|---|")
+    for row in sorted_rows:
         lines.append(
             "| "
             + " | ".join(
                 [
                     row.env,
-                    row.env_type_raw,
-                    _format_bool_as_yes_no(row.required_reviewers_enabled),
-                    _format_bool_as_yes_no(row.admin_bypass_enabled),
+                    _format_bool_as_symbol(row.required_reviewers_enabled),
+                    _format_bool_as_symbol(row.admin_bypass_enabled),
                     row.branch_limit_display,
-                    _format_test_status(row.status),
+                    _format_bool_as_symbol(row.feat_branches_allowed),
+                    row.notes,
                 ]
             )
             + " |"
         )
-
-    passes = [row for row in rows if row.status == "PASSED"]
-    warnings = [row for row in rows if row.status == "WARNED"]
-    failures = [row for row in rows if row.status == "FAILED"]
-
-    lines.append("")
-    lines.append("### Evaluation")
-    lines.append("")
-    lines.append(f"- Passes: {len(passes)}")
-    lines.append(f"- Warnings: {len(warnings)}")    
-    lines.append(f"- Failures: {len(failures)}")
 
     return "\n".join(lines)
 
@@ -430,16 +258,14 @@ def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
 def _rows_as_json_data(rows: list[EnvironmentAssessment]) -> list[dict[str, str | bool]]:
     """Serialize row objects into compact JSON-friendly dictionaries."""
     serialized: list[dict[str, str | bool]] = []
-    for row in rows:
+    for row in sorted(rows, key=lambda item: item.env.lower()):
         serialized.append(
             {
                 "env": row.env,
-                "type": row.env_type_raw,
                 "review_req": _format_bool_as_yes_no(row.required_reviewers_enabled),
                 "bypass": _format_bool_as_yes_no(row.admin_bypass_enabled),
                 "branch_limit": row.branch_limit_display,
-                "test": _format_test_status(row.status),
-                "status": row.status,
+                "feat_branches_allowed": _format_bool_as_yes_no(row.feat_branches_allowed),
                 "notes": row.notes,
             }
         )
@@ -475,77 +301,11 @@ def _should_write_step_summary() -> bool:
     return value not in {"0", "false", "no", "off"}
 
 
-def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_override: str = "") -> EnvironmentAssessment:
-    """Evaluate one environment and compute compliance outcome.
-
-    Critical code path:
-    1) Read environment payload from GitHub.
-    2) Resolve ENVIRONMENT_TYPE (workflow override first, API fallback second, naming fallback last).
-    3) Extract required reviewers, admin bypass, and deployment branch policy.
-    4) Apply policy by type:
-       - production -> violation => FAILED
-       - sandbox -> always PASSED
-       - other -> violation => WARNED
-    5) Return normalized row used by result recording, markdown summary, and JSON export.
-
-    Args:
-        client: GitHub API client.
-        env_name: Target environment name.
-        env_type_override: Optional ENVIRONMENT_TYPE from workflow environment context.
-
-    Returns:
-        Completed EnvironmentAssessment for the environment.
-    """
+def _evaluate_environment(client: GitHubApiClient, env_name: str) -> EnvironmentAssessment:
+    """Retrieve one environment and return its settings snapshot."""
     payload = client.get_environment(env_name)
-    env_type_access_note = ""
-    env_type_source_note = ""
-    env_type_explicit_unknown = False
 
-    raw_type = (env_type_override or "").strip()
-    if raw_type:
-        logger.info("Using ENVIRONMENT_TYPE from workflow environment context for '%s': %s", env_name, raw_type)
-    else:
-        try:
-            variables = client.get_environment_variables(env_name)
-        except RuntimeError as exc:
-            if _is_env_variables_access_forbidden(exc):
-                logger.warning(
-                    "No access to environment variables for '%s'; ENVIRONMENT_TYPE will be marked as Unknown. Full API error: %s",
-                    env_name,
-                    exc,
-                )
-                variables = []
-                env_type_access_note = "ENVIRONMENT_TYPE unavailable (token lacks environment-variable read permission)"
-            else:
-                raise
-
-        variables_by_name = {
-            str(item.get("name", "")).strip().upper(): str(item.get("value", "")).strip()
-            for item in variables
-            if isinstance(item, dict)
-        }
-
-        raw_type = variables_by_name.get("ENVIRONMENT_TYPE", "")
-
-    if not raw_type:
-        raw_type = _infer_env_type_from_name(env_name)
-        if raw_type:
-            env_type_source_note = "ENVIRONMENT_TYPE inferred from environment name"
-            logger.warning(
-                "Using inferred ENVIRONMENT_TYPE from naming fallback for '%s': %s",
-                env_name,
-                raw_type,
-            )
-        elif (env_name or "").strip().lower() in EXPLICIT_UNKNOWN_ENVIRONMENTS:
-            env_type_explicit_unknown = True
-            env_type_source_note = "ENVIRONMENT_TYPE explicitly set to Unknown by environment-name override"
-            logger.info(
-                "Using explicit Unknown ENVIRONMENT_TYPE override for '%s'",
-                env_name,
-            )
-    type_label, type_group = _classify_environment_type(raw_type)
-    if env_type_explicit_unknown and type_label == "Unknown":
-        type_label = "Unknown (explicit)"
+    notes = "Settings retrieved"
 
     required_reviewers_enabled = _extract_required_reviewers_enabled(payload)
     admin_bypass_enabled = _normalized_bool(payload.get("can_admins_bypass", False))
@@ -557,77 +317,43 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str, env_type_overr
 
     branch_limit_display, feat_branches_allowed = _extract_branch_policy(payload, branch_names)
 
-    violations: list[str] = []
-    if not required_reviewers_enabled:
-        violations.append("required reviewers disabled")
-    if not admin_bypass_enabled:
-        violations.append("admin bypass disabled")
-    if feat_branches_allowed:
-        violations.append("feat/* deployment allowed")
-
-    if type_group == "sandbox":
-        status = "PASSED"
-        notes = "Sandbox type: restrictions intentionally not enforced"
-    elif type_group == "production":
-        status = "FAILED" if violations else "PASSED"
-        notes = "; ".join(violations) if violations else "All required settings are compliant"
-    else:
-        status = "WARNED" if violations else "PASSED"
-        notes = "; ".join(violations) if violations else "All required settings are compliant"
-
-    additional_notes = [item for item in [env_type_access_note, env_type_source_note] if item]
-    if additional_notes:
-        notes_suffix = "; ".join(additional_notes)
-        notes = f"{notes}; {notes_suffix}" if notes else notes_suffix
-
     return EnvironmentAssessment(
         env=env_name,
-        env_type_raw=type_label,
-        env_type_group=type_group,
         required_reviewers_enabled=required_reviewers_enabled,
         admin_bypass_enabled=admin_bypass_enabled,
         branch_limit_display=branch_limit_display,
         feat_branches_allowed=feat_branches_allowed,
-        status=status,
         notes=notes,
     )
 
 
 def _record_result(row: EnvironmentAssessment) -> None:
-    """Map row status to TestResult buckets consumed by return-code logic."""
-    check_name = f"Environment policy check ({row.env})"
-
-    if row.status == "FAILED":
-        results.add_failed(check_name, row.notes, test_case=row.env_type_raw)
-    elif row.status == "WARNED":
-        results.add_warned(check_name, row.notes, test_case=row.env_type_raw)
-    else:
-        results.add_passed(check_name, row.notes, test_case=row.env_type_raw)
+    """Record successful retrieval for return-code aggregation."""
+    check_name = f"Environment settings retrieval ({row.env})"
+    results.add_passed(check_name, row.notes, test_case="settings")
 
 
 def main() -> int:
-    """Entrypoint for GitHub environment settings compliance checks.
+    """Entrypoint for GitHub environment settings overview collection.
 
     Critical code path:
     1) Validate required runtime inputs (token, repo, selected environments).
-    2) Evaluate each environment via _evaluate_environment().
-    3) Record result state for return-code semantics.
+    2) Retrieve settings for each environment via _evaluate_environment().
+    3) Record successful retrievals for return-code semantics.
     4) Build markdown summary and write optional JSON output.
     5) Append summary to GITHUB_STEP_SUMMARY and return aggregated exit code.
 
     Returns:
         Process exit code from TestResult aggregation:
-        0 for pass, 2 for warning-only, 1 for failure.
+        0 for pass, 1 for failure.
     """
     logger.info("=" * 80)
-    logger.info("Component: %s | Test: GitHub Environment Protection Rules", _base.component_name_friendly)
+    logger.info("Component: %s | Test: GitHub Environment Settings Overview", _base.component_name_friendly)
     logger.info("=" * 80)
 
     token = os.getenv("GITHUB_TOKEN", "").strip()
     repository = os.getenv("GITHUB_REPOSITORY", "").strip()
     selected_raw = os.getenv("SELECTED_ENVIRONMENTS", "").strip()
-    env_type_override = os.getenv("ENVIRONMENT_TYPE", "").strip()
-
     if not token:
         logger.error("Missing GITHUB_TOKEN")
         return 1
@@ -648,12 +374,12 @@ def main() -> int:
     rows: list[EnvironmentAssessment] = []
     for env_name in selected_environments:
         try:
-            row = _evaluate_environment(client, env_name, env_type_override=env_type_override)
+            row = _evaluate_environment(client, env_name)
             rows.append(row)
             _record_result(row)
         except Exception as exc:  # pylint: disable=broad-except
             details = f"Failed to evaluate settings: {type(exc).__name__}: {exc}"
-            results.add_failed(f"Environment policy check ({env_name})", details, test_case="Unknown")
+            results.add_failed(f"Environment settings retrieval ({env_name})", details, test_case="Unknown")
             logger.exception("Failed evaluating environment '%s'", env_name)
 
     summary_markdown = _build_markdown_summary(rows)

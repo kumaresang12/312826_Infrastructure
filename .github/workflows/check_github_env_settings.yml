@@ -110,35 +110,7 @@ jobs:
               (name) => canonicalByLower.get(name.toLowerCase())
             );
 
-            const fs = require('fs');
             const selectedEnvironments = [...canonicalRequested];
-            const skippedEnvironments = [];
-
-            const summaryLines = [];
-            summaryLines.push('## Environment Selection Overview');
-            summaryLines.push('');
-            summaryLines.push(`- Requested: ${canonicalRequested.length}`);
-            summaryLines.push(`- Selected: ${selectedEnvironments.length}`);
-            summaryLines.push(`- Skipped: ${skippedEnvironments.length}`);
-
-            const detailLines = [];
-            detailLines.push('| environment | selection | reason |');
-            detailLines.push('|---|---|---|');
-            for (const envName of selectedEnvironments) {
-              detailLines.push(`| ${envName} | selected | read-only settings check (no deployment environment binding) |`);
-            }
-
-            core.startGroup('Environment selection details');
-            for (const line of detailLines) {
-              core.info(line);
-            }
-            core.endGroup();
-
-            const summaryPath = process.env.GITHUB_STEP_SUMMARY;
-            if (summaryPath) {
-              fs.appendFileSync(summaryPath, `${summaryLines.join('\n')}\n`, { encoding: 'utf8' });
-            }
-
             const selected = selectedEnvironments.join(',');
             core.setOutput('selected_environments', selected);
             core.setOutput('selected_environments_json', JSON.stringify(selectedEnvironments));
