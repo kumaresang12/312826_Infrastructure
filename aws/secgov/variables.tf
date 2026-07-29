@@ -1369,3 +1369,23 @@ variable "opa_mgmt_replicas" {
   type        = number
   default     = 1
 }
+
+# ── Kafka Signal Topics (OPA Management backend) ─────────────────────────────
+
+variable "opa_mgmt_kafka_signal_create" {
+  description = "Kafka topic name for OPA policy create signals (KAFKA_SIGNAL_CREATE)"
+  type        = string
+  default     = "opa_create"
+}
+
+variable "opa_mgmt_kafka_signal_update" {
+  description = "Kafka topic name for OPA policy update signals (KAFKA_SIGNAL_UPDATE)"
+  type        = string
+  default     = "opa_update"
+}
+
+variable "opa_mgmt_kafka_signal_manage_workspace" {
+  description = "Kafka topic name for OPA workspace management signals (KAFKA_SIGNAL_MANAGE_WORKSPACE)"
+  type        = string
+  default     = "opa_manage_workspace"
+}
