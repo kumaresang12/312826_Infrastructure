@@ -246,6 +246,9 @@ variable "kafka_topic_partitions" {
     otel_logs                  = number
     otel_metrics               = number
     otel_traces                = number
+    opa_create                  = number
+    opa_update                  = number
+    opa_delete                  = number
     opa_manage_workspace       = number
     opa_upsert_workspace       = number
     opa_upsert_workspace_role   = number
@@ -260,6 +263,9 @@ variable "kafka_topic_partitions" {
     otel_logs                  = 6
     otel_metrics               = 6
     otel_traces                = 6
+    opa_create                  = 3
+    opa_update                  = 3
+    opa_delete                  = 3
     opa_manage_workspace       = 3
     opa_upsert_workspace       = 3
     opa_upsert_workspace_role   = 3
@@ -276,6 +282,9 @@ variable "kafka_topic_partitions" {
       var.kafka_topic_partitions.otel_logs >= 3 &&
       var.kafka_topic_partitions.otel_metrics >= 3 &&
       var.kafka_topic_partitions.otel_traces >= 3 &&
+      var.kafka_topic_partitions.opa_create >= 3 &&
+      var.kafka_topic_partitions.opa_update >= 3 &&
+      var.kafka_topic_partitions.opa_delete >= 3 &&
       var.kafka_topic_partitions.opa_manage_workspace >= 3 &&
       var.kafka_topic_partitions.opa_upsert_workspace >= 3 &&
       var.kafka_topic_partitions.opa_upsert_workspace_role >= 3 &&
@@ -1061,3 +1070,322 @@ variable "otel_xray_log_correlation" {
   default     = "true"
 }
 
+# =============================================================================
+# OPA Management Consumer Configuration
+# (enable_opa_management gates all SSM outputs in the opa-management block)
+# =============================================================================
+
+variable "enable_opa_management" {
+  description = "Enable OPA Management SSM parameters. Set true in environments where the OPA Management service is deployed."
+  type        = bool
+  default     = true
+}
+
+variable "opa_management_log_level" {
+  description = "Log level for the OPA Management consumer (LOG_LEVEL)"
+  type        = string
+  default     = "INFO"
+}
+
+variable "opa_management_consumer_replicas" {
+  description = "Number of OPA Management consumer pod replicas (REPLICAS)"
+  type        = number
+  default     = 1
+
+  validation {
+    condition     = var.opa_management_consumer_replicas >= 1
+    error_message = "opa_management_consumer_replicas must be >= 1."
+  }
+}
+
+variable "opa_management_consumer_requests_cpu" {
+  description = "CPU request for the OPA Management consumer pod (CPU_REQUEST)"
+  type        = string
+  default     = "100m"
+}
+
+variable "opa_management_consumer_limits_cpu" {
+  description = "CPU limit for the OPA Management consumer pod (CPU_LIMIT)"
+  type        = string
+  default     = "500m"
+}
+
+variable "opa_management_consumer_requests_memory" {
+  description = "Memory request for the OPA Management consumer pod (MEMORY_REQUEST)"
+  type        = string
+  default     = "256Mi"
+}
+
+variable "opa_management_consumer_limits_memory" {
+  description = "Memory limit for the OPA Management consumer pod (MEMORY_LIMIT)"
+  type        = string
+  default     = "512Mi"
+}
+
+# --- Kafka consumer settings ---
+
+variable "opa_management_kafka_consumer_topics" {
+  description = "Comma-separated Kafka topics the OPA Management consumer subscribes to (KAFKA_CONSUMER_TOPICS)"
+  type        = string
+  default     = "opa_create,opa_update,opa_delete,opa_manage_workspace"
+}
+
+variable "opa_management_kafka_consumer_group_id" {
+  description = "Kafka consumer group ID for the OPA Management consumer (KAFKA_CONSUMER_GROUP_ID)"
+  type        = string
+  default     = "opa-management-consumer-group"
+}
+
+variable "opa_management_kafka_consumer_auto_offset_reset" {
+  description = "Kafka auto.offset.reset policy for the OPA Management consumer (KAFKA_CONSUMER_AUTO_OFFSET_RESET)"
+  type        = string
+  default     = "earliest"
+}
+
+variable "opa_management_kafka_consumer_enable_auto_commit" {
+  description = "Whether the OPA Management consumer auto-commits offsets (KAFKA_CONSUMER_ENABLE_AUTO_COMMIT)"
+  type        = string
+  default     = "false"
+}
+
+variable "opa_management_kafka_consumer_max_poll_interval_ms" {
+  description = "max.poll.interval.ms for the OPA Management consumer (KAFKA_CONSUMER_MAX_POLL_INTERVAL_MS)"
+  type        = string
+  default     = "300000"
+}
+
+variable "opa_management_kafka_consumer_session_timeout_ms" {
+  description = "session.timeout.ms for the OPA Management consumer (KAFKA_CONSUMER_SESSION_TIMEOUT_MS)"
+  type        = string
+  default     = "45000"
+}
+
+variable "opa_management_kafka_consumer_heartbeat_interval_ms" {
+  description = "heartbeat.interval.ms for the OPA Management consumer (KAFKA_CONSUMER_HEARTBEAT_INTERVAL_MS)"
+  type        = string
+  default     = "3000"
+}
+
+variable "opa_management_kafka_consumer_poll_timeout_seconds" {
+  description = "Poll timeout in seconds for the OPA Management consumer (KAFKA_CONSUMER_POLL_TIMEOUT_SECONDS)"
+  type        = string
+  default     = "1.0"
+}
+
+variable "opa_management_kafka_audit_topic" {
+  description = "Kafka topic the OPA Management consumer publishes audit events to (KAFKA_AUDIT_TOPIC)"
+  type        = string
+  default     = "secgov.audit.events"
+}
+
+# --- GitHub integration settings ---
+
+# GitHub integration params are sourced from the canonical opa_mgmt_* variables
+# shared with 312826_OPA-Management (see opa_mgmt_github_* variables below).
+
+# ── OPA ──────────────────────────────────────────────────────────────────────
+
+variable "opa_mgmt_opa_rules_root" {
+  description = "OPA rules root path used by the management API (OPA_RULES_ROOT)"
+  type        = string
+  default     = "data/v1/tenants"
+}
+
+# ── GitHub ───────────────────────────────────────────────────────────────────
+
+variable "opa_mgmt_github_pat" {
+  description = "GitHub Personal Access Token for OPA Management. Pass via TF_VAR_opa_mgmt_github_pat. Empty when using GitHub App auth."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "opa_mgmt_github_owner" {
+  description = "GitHub organisation/owner for OPA policy repository (GITHUB_OWNER)"
+  type        = string
+  default     = "Accenture-NEU"
+}
+
+variable "opa_mgmt_github_repo" {
+  description = "GitHub repository name for OPA policies (GITHUB_REPO)"
+  type        = string
+  default     = "312826_OPA"
+}
+
+variable "opa_mgmt_github_target_branch" {
+  description = "Target branch for OPA policy commits (GITHUB_TARGET_BRANCH). When empty, defaults to env/<environment_name>."
+  type        = string
+  default     = ""
+}
+
+variable "opa_mgmt_github_app_id" {
+  description = "GitHub App ID for OPA Management authentication (GITHUB_APP_ID)"
+  type        = string
+  default     = "4004795"
+}
+
+variable "opa_mgmt_github_app_installation_id" {
+  description = "GitHub App installation ID (GITHUB_APP_INSTALLATION_ID)"
+  type        = string
+  default     = ""
+}
+
+variable "opa_mgmt_github_app_jwt_lifetime_seconds" {
+  description = "GitHub App JWT lifetime in seconds, must be <= 600 (GITHUB_APP_JWT_LIFETIME_SECONDS)"
+  type        = string
+  default     = "540"
+}
+
+variable "opa_mgmt_github_app_token_refresh_skew_minutes" {
+  description = "Minutes before expiry to refresh GitHub App token (GITHUB_APP_TOKEN_REFRESH_SKEW_MINUTES)"
+  type        = string
+  default     = "5"
+}
+
+variable "opa_mgmt_github_app_private_key" {
+  description = "GitHub App private key PEM content. Pass via TF_VAR_opa_mgmt_github_app_private_key."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "opa_mgmt_github_auth_method" {
+  description = "GitHub authentication method for OPA Management: 'github_app' or 'pat' (GITHUB_AUTH_METHOD)"
+  type        = string
+  default     = "github_app"
+
+  validation {
+    condition     = contains(["github_app", "pat"], var.opa_mgmt_github_auth_method)
+    error_message = "opa_mgmt_github_auth_method must be 'github_app' or 'pat'."
+  }
+}
+
+variable "opa_mgmt_github_api_url" {
+  description = "GitHub API base URL for OPA Management (GITHUB_API_URL)"
+  type        = string
+  default     = "https://api.github.com"
+}
+
+variable "opa_mgmt_github_app_private_key_path" {
+  description = "Path to GitHub App private key file inside the container — leave empty when using GITHUB_APP_PRIVATE_KEY env var (GITHUB_APP_PRIVATE_KEY_PATH)"
+  type        = string
+  default     = ""
+}
+
+# ── Keycloak (OPA Management–specific) ───────────────────────────────────────
+
+variable "opa_mgmt_keycloak_redirect_uri" {
+  description = "OIDC redirect URI for OPA Management login callback (KEYCLOAK_REDIRECT_URI)"
+  type        = string
+  default     = "http://localhost:8002/auth/callback"
+}
+
+variable "opa_mgmt_keycloak_scopes" {
+  description = "OIDC scopes requested during login (KEYCLOAK_SCOPES)"
+  type        = string
+  default     = "openid profile email"
+}
+
+variable "opa_mgmt_keycloak_idp_hint" {
+  description = "Keycloak IDP hint to skip login screen — set to ESO alias if applicable (KEYCLOAK_IDP_HINT)"
+  type        = string
+  default     = "accenture-oidc"
+}
+
+variable "opa_mgmt_keycloak_frontend_url" {
+  description = "Frontend URL for post-login redirect (KEYCLOAK_FRONTEND_URL)"
+  type        = string
+  default     = "http://localhost:5173"
+}
+
+variable "opa_mgmt_cookie_secure" {
+  description = "Set Secure flag on auth cookies (COOKIE_SECURE)"
+  type        = string
+  default     = "true"
+}
+
+variable "opa_mgmt_auth_cookie_name" {
+  description = "Name of the authentication cookie (AUTH_COOKIE_NAME)"
+  type        = string
+  default     = "access_token"
+}
+
+variable "opa_mgmt_session_secret" {
+  description = "Session middleware secret key. Pass via TF_VAR_opa_mgmt_session_secret."
+  type        = string
+  sensitive   = true
+  default     = "local-dev-session-secret"
+}
+
+# ── Decision API ─────────────────────────────────────────────────────────────
+
+variable "opa_mgmt_decision_api_timeout_seconds" {
+  description = "HTTP timeout in seconds for Decision API calls (DECISION_API_TIMEOUT_SECONDS)"
+  type        = string
+  default     = "10.0"
+}
+
+# ── PostgreSQL (OPA Management–specific) ─────────────────────────────────────
+
+variable "opa_mgmt_postgres_schema" {
+  description = "PostgreSQL schema for OPA Management jobs table (POSTGRES_SCHEMA)"
+  type        = string
+  default     = "secgov_opa_management_jobs"
+}
+
+variable "opa_mgmt_postgres_table_opa_management_jobs" {
+  description = "PostgreSQL table name for OPA Management jobs (POSTGRES_TABLE_OPA_MANAGEMENT_JOBS)"
+  type        = string
+  default     = "opa_management_jobs"
+}
+
+variable "opa_mgmt_postgres_dsn" {
+  description = "Full PostgreSQL DSN override. When set, individual POSTGRES_HOST/PORT/DB/USER/PASSWORD are ignored. Pass via TF_VAR_opa_mgmt_postgres_dsn."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+# ── Pod Resources & Scaling ──────────────────────────────────────────────────
+
+variable "opa_mgmt_resources" {
+  description = "CPU/memory requests and limits for OPA Management backend pods"
+  type = object({
+    requests_cpu    = string
+    requests_memory = string
+    limits_cpu      = string
+    limits_memory   = string
+  })
+  default = {
+    requests_cpu    = "250m"
+    requests_memory = "256Mi"
+    limits_cpu      = "500m"
+    limits_memory   = "512Mi"
+  }
+}
+
+variable "opa_mgmt_replicas" {
+  description = "Number of OPA Management backend pod replicas"
+  type        = number
+  default     = 1
+}
+
+# ── Kafka Signal Topics (OPA Management backend) ─────────────────────────────
+
+variable "opa_mgmt_kafka_signal_create" {
+  description = "Kafka topic name for OPA policy create signals (KAFKA_SIGNAL_CREATE)"
+  type        = string
+  default     = "opa_create"
+}
+
+variable "opa_mgmt_kafka_signal_update" {
+  description = "Kafka topic name for OPA policy update signals (KAFKA_SIGNAL_UPDATE)"
+  type        = string
+  default     = "opa_update"
+}
+
+variable "opa_mgmt_kafka_signal_manage_workspace" {
+  description = "Kafka topic name for OPA workspace management signals (KAFKA_SIGNAL_MANAGE_WORKSPACE)"
+  type        = string
+  default     = "opa_manage_workspace"
+}

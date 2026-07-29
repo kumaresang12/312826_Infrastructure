@@ -158,6 +158,15 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "azure-openai-text-embedding-3-large"
+    litellm_params = {
+      model       = "azure/text-embedding-3-large"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
+  {
     model_name = "gemini-2.5-pro"
     litellm_params = {
       model       = "vertex_ai/gemini-2.5-pro"

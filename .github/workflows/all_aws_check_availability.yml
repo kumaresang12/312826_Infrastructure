@@ -11,6 +11,11 @@ on:
         default: 'devops18'
 
       # DevOps components (alphabetical)
+      mutating_lifecycle_checks:
+        description: 'General — mutating checks in non-prod'
+        required: false
+        type: boolean
+        default: true
       check_aurora:
         description: 'DevOps — Aurora availability'
         required: false
@@ -210,6 +215,8 @@ jobs:
     needs: [check-all, validate-environment]
     if: github.event_name == 'workflow_dispatch' && needs.validate-environment.result == 'success'
     environment: ${{ inputs.environment }}
+    env:
+      MUTATING_LIFECYCLE_CHECKS: ${{ inputs.mutating_lifecycle_checks }}
     permissions:
       id-token: write
       contents: read

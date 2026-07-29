@@ -38,7 +38,7 @@ COMPONENT_NAME: Final[str] = "redis"
 
 # Initialise shared base (logging, results, env context)
 _base: SanityBase = SanityBase(COMPONENT_NAME, REDIS_ENDPOINT)
-IS_PRODUCTION: Final[bool] = _base.is_production()
+CAN_RUN_MUTATING_LIFECYCLE_CHECKS: Final[bool] = _base.can_run_mutating_lifecycle_checks()
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
@@ -357,12 +357,20 @@ def check_write_read_delete(sock: socket.socket, test_case: str = "TC-PRIVATE-RE
       4. GET again and verify key is gone
     """
     function_name = "SET/GET/DEL Check"
-    logger.info("===> Running %s write/read/delete check <===", COMPONENT_NAME_FRIENDLY)
-    request_started_at: float = perf_counter()
-
     key = f"riai:sanity:{COMPONENT_NAME}:{test_case}:{uuid.uuid4().hex}"
     value = f"ok-{uuid.uuid4().hex[:12]}"
     ttl_seconds = "300"
+
+    logger.info(
+        "===> [%s] Running %s write/read/delete check at %s:%d (key=%s, ttl=%ss) <===",
+        test_case,
+        COMPONENT_NAME_FRIENDLY,
+        REDIS_HOST,
+        REDIS_PORT,
+        key,
+        ttl_seconds,
+    )
+    request_started_at: float = perf_counter()
 
     try:
         set_response = _send_redis_command(sock, "SET", key, value, "EX", ttl_seconds)
@@ -458,16 +466,16 @@ def redis_sanity_main() -> None:
         # Step 3: INFO server check
         check_info(sock)
 
-        # Step 4: Reversible write/read/delete check (mutating; non-production only)
-        if IS_PRODUCTION:
+        # Step 4: Reversible write/read/delete check (mutating; requires global enable + non-production)
+        if CAN_RUN_MUTATING_LIFECYCLE_CHECKS:
+            check_write_read_delete(sock)
+        else:
             results.add_skipped(
                 "SET/GET/DEL Check",
-                "Skipped in production mode (read-only): only non-mutating Redis checks are executed",
+                _base.mutating_lifecycle_skip_reason(),
                 None,
                 test_case="TC-PRIVATE-REDIS-004",
             )
-        else:
-            check_write_read_delete(sock)
     finally:
         sock.close()
         logger.debug("Socket to %s:%d closed", REDIS_HOST, REDIS_PORT)
