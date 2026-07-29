@@ -107,9 +107,9 @@ resource "aws_cloudfront_response_headers_policy" "marketplace" {
 
   security_headers_config {
     strict_transport_security {
-      override                 = true
-      include_subdomains       = true
-      preload                  = true
+      override                   = true
+      include_subdomains         = true
+      preload                    = true
       access_control_max_age_sec = 31536000
     }
 
@@ -151,6 +151,9 @@ resource "aws_cloudfront_distribution" "marketplace" {
   http_version    = "http2"
   price_class     = "PriceClass_All"
 
+  # Custom domain alias (only when ACM cert is provided)
+  aliases = var.marketplace_cdn_acm_certificate_arn != "" ? [local.marketplace_cdn_domain_name] : []
+
   origin {
     domain_name              = aws_s3_bucket.marketplace.bucket_regional_domain_name
     origin_id                = "riai-mkp-${var.environment_name}-s3"
@@ -179,14 +182,35 @@ resource "aws_cloudfront_distribution" "marketplace" {
     }
   }
 
-  viewer_certificate {
-    cloudfront_default_certificate = true
-    minimum_protocol_version       = "TLSv1.2_2021"
+  # Use custom ACM certificate when provided; otherwise fall back to default.
+  # TLSv1.2_2021 enforced to remediate TLSv1.0/1.1 and Sweet32 vulnerabilities.
+  dynamic "viewer_certificate" {
+    for_each = var.marketplace_cdn_acm_certificate_arn != "" ? [1] : []
+    content {
+      acm_certificate_arn      = var.marketplace_cdn_acm_certificate_arn
+      ssl_support_method       = "sni-only"
+      minimum_protocol_version = "TLSv1.2_2021"
+    }
+  }
+
+  dynamic "viewer_certificate" {
+    for_each = var.marketplace_cdn_acm_certificate_arn == "" ? [1] : []
+    content {
+      cloudfront_default_certificate = true
+      minimum_protocol_version       = "TLSv1.2_2021"
+    }
   }
 
   tags = merge(local.module_tags, {
     Name = "riai-mkp-${var.environment_name}-distribution"
   })
+
+  lifecycle {
+    precondition {
+      condition     = var.marketplace_cdn_acm_certificate_arn == "" || var.marketplace_cdn_custom_domain != ""
+      error_message = "marketplace_cdn_custom_domain must be set when marketplace_cdn_acm_certificate_arn is provided."
+    }
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -277,6 +301,17 @@ resource "aws_ssm_parameter" "marketplace_cdn_private_key" {
   type        = "SecureString"
   value       = tls_private_key.marketplace_cdn.private_key_pem
   description = "CloudFront CDN signing private key for marketplace"
+
+  tags = local.module_tags
+}
+
+resource "aws_ssm_parameter" "marketplace_cdn_custom_domain" {
+  count = var.marketplace_cdn_acm_certificate_arn != "" ? 1 : 0
+
+  name        = "${local.ssm_prefix}/marketplace/cdn/custom_domain"
+  type        = "String"
+  value       = local.marketplace_cdn_domain_name
+  description = "Custom domain name for marketplace CDN (e.g., marketplace-cdn.<env>.<domain>)"
 
   tags = local.module_tags
 }

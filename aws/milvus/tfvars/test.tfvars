@@ -93,3 +93,8 @@ querynode_cpu_request    = "100m"
 querynode_cpu_limit      = "100m"
 querynode_memory_request = "448Mi"
 querynode_memory_limit   = "512Mi"
+
+# Dedicated Node Group
+node_group_desired_size = 3
+node_group_max_size     = 3
+node_group_min_size     = 3

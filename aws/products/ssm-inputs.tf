@@ -59,11 +59,32 @@ data "aws_ssm_parameter" "environment_base_url" {
 }
 
 # Subdomain from Foundation (for external URLs)
-# Always read from SSM when SSM is enabled - independent of domain_name source
-# This supports Blue-Green deployments where subdomain_name != environment_name
+# Only read from SSM when explicitly enabled via use_ssm_subdomain.
+# This supports Blue-Green deployments where subdomain_name != environment_name.
+# Defaults to false so environments without this SSM parameter are unaffected.
 data "aws_ssm_parameter" "subdomain_name" {
-  count = var.use_ssm_domain ? 1 : 0
+  count = var.use_ssm_subdomain ? 1 : 0
   name  = "${local.ssm_prefix}/environment/subdomain_name"
+}
+
+# -----------------------------------------------------------------------------
+# Network Configuration (from Network pipeline)
+# Required for Neptune Analytics Graph (Enterprise Memory)
+# -----------------------------------------------------------------------------
+
+data "aws_ssm_parameter" "vpc_id" {
+  count = var.enable_enterprise_memory ? 1 : 0
+  name  = "${local.ssm_prefix}/network/vpc_id"
+}
+
+data "aws_ssm_parameter" "eks_subnet_ids" {
+  count = var.enable_enterprise_memory ? 1 : 0
+  name  = "${local.ssm_prefix}/network/eks_subnet_ids"
+}
+
+data "aws_ssm_parameter" "eks_cluster_security_group_id" {
+  count = var.enable_enterprise_memory ? 1 : 0
+  name  = "${local.ssm_prefix}/eks/cluster_security_group_id"
 }
 
 # -----------------------------------------------------------------------------
@@ -73,6 +94,11 @@ data "aws_ssm_parameter" "subdomain_name" {
 locals {
   # EKS Configuration
   eks_cluster_name = data.aws_ssm_parameter.eks_cluster_name.value
+
+  # Network Configuration (for Enterprise Memory Neptune Analytics)
+  vpc_id                        = var.enable_enterprise_memory ? data.aws_ssm_parameter.vpc_id[0].value : ""
+  private_subnet_ids            = var.enable_enterprise_memory ? split(",", data.aws_ssm_parameter.eks_subnet_ids[0].value) : []
+  eks_cluster_security_group_id = var.enable_enterprise_memory ? data.aws_ssm_parameter.eks_cluster_security_group_id[0].value : ""
 
   # Keycloak Configuration
   # NOTE: keycloak_admin_password comes from variable (pipeline secrets)
@@ -88,7 +114,7 @@ locals {
   aurora_endpoint = var.aurora_endpoint != "" ? var.aurora_endpoint : try(data.aws_ssm_parameter.aurora_cluster_endpoint[0].value, "")
 
   # ALB Configuration (for marketplace .well-known listener rule)
-  alb_https_listener_arn      = try(data.aws_ssm_parameter.alb_https_listener_arn[0].value, "")
+  alb_https_listener_arn         = try(data.aws_ssm_parameter.alb_https_listener_arn[0].value, "")
   nginx_ingress_target_group_arn = try(data.aws_ssm_parameter.nginx_ingress_target_group_arn[0].value, "")
 }
 

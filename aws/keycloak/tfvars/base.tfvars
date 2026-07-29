@@ -33,3 +33,8 @@ keycloak_cpu_request    = "500m"
 keycloak_cpu_limit      = "2"
 keycloak_memory_request = "1Gi"
 keycloak_memory_limit   = "2Gi"
+
+# =============================================================================
+# IAM Groups Configuration (RIAI-8278)
+# =============================================================================
+oidc_access_claim_value = "riai-access"

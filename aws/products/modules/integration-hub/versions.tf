@@ -2,7 +2,7 @@ terraform {
   required_providers {
     aws = {
       source  = "hashicorp/aws"
-      version = "~> 5.0"
+      version = "~> 6.26" # Previous: ~> 5.0 (upgraded for aws_neptunegraph_graph support)
     }
     keycloak = {
       source  = "keycloak/keycloak"

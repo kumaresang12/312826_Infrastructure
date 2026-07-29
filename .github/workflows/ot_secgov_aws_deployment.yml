@@ -307,6 +307,15 @@ jobs:
         env:
           TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
           TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
+          # ── OPA Management sensitive credentials ─────────────────────────
+          # Non-sensitive identifiers (GitHub Environment Variables)
+          TF_VAR_opa_mgmt_github_app_id: ${{ vars.OPA_MGMT_GITHUB_APP_ID }}
+          TF_VAR_opa_mgmt_github_app_installation_id: ${{ vars.OPA_MGMT_GITHUB_APP_INSTALLATION_ID }}
+          # Sensitive credentials (GitHub Environment Secrets)
+          TF_VAR_opa_mgmt_github_pat: ${{ secrets.OPA_MGMT_GITHUB_PAT }}
+          TF_VAR_opa_mgmt_github_app_private_key: ${{ secrets.OPA_MGMT_GITHUB_APP_PRIVATE_KEY }}
+          TF_VAR_opa_mgmt_session_secret: ${{ secrets.OPA_MGMT_SESSION_SECRET }}
+          TF_VAR_opa_mgmt_postgres_dsn: ${{ secrets.OPA_MGMT_POSTGRES_DSN }}
 
       - name: Upload Plan Artifact
         uses: actions/upload-artifact@v5
@@ -488,6 +497,15 @@ jobs:
         env:
           TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
           TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
+          # ── OPA Management sensitive credentials ─────────────────────────
+          # Non-sensitive identifiers (GitHub Environment Variables)
+          TF_VAR_opa_mgmt_github_app_id: ${{ vars.OPA_MGMT_GITHUB_APP_ID }}
+          TF_VAR_opa_mgmt_github_app_installation_id: ${{ vars.OPA_MGMT_GITHUB_APP_INSTALLATION_ID }}
+          # Sensitive credentials (GitHub Environment Secrets)
+          TF_VAR_opa_mgmt_github_pat: ${{ secrets.OPA_MGMT_GITHUB_PAT }}
+          TF_VAR_opa_mgmt_github_app_private_key: ${{ secrets.OPA_MGMT_GITHUB_APP_PRIVATE_KEY }}
+          TF_VAR_opa_mgmt_session_secret: ${{ secrets.OPA_MGMT_SESSION_SECRET }}
+          TF_VAR_opa_mgmt_postgres_dsn: ${{ secrets.OPA_MGMT_POSTGRES_DSN }}
 
       - name: Restart ADOT Collector and wait for Running state
         run: |
@@ -892,6 +910,18 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
+        env:
+          TF_VAR_keycloak_admin_password: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          TF_VAR_tenant_users_password: ${{ secrets.TENANT_USERS_PASSWORD }}
+          # ── OPA Management sensitive credentials ─────────────────────────
+          # Non-sensitive identifiers (GitHub Environment Variables)
+          TF_VAR_opa_mgmt_github_app_id: ${{ vars.OPA_MGMT_GITHUB_APP_ID }}
+          TF_VAR_opa_mgmt_github_app_installation_id: ${{ vars.OPA_MGMT_GITHUB_APP_INSTALLATION_ID }}
+          # Sensitive credentials (GitHub Environment Secrets)
+          TF_VAR_opa_mgmt_github_pat: ${{ secrets.OPA_MGMT_GITHUB_PAT }}
+          TF_VAR_opa_mgmt_github_app_private_key: ${{ secrets.OPA_MGMT_GITHUB_APP_PRIVATE_KEY }}
+          TF_VAR_opa_mgmt_session_secret: ${{ secrets.OPA_MGMT_SESSION_SECRET }}
+          TF_VAR_opa_mgmt_postgres_dsn: ${{ secrets.OPA_MGMT_POSTGRES_DSN }}
 
       - name: Restore cluster access (cleanup runner IP)
         if: always()

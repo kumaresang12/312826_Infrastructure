@@ -169,6 +169,20 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-amazon-titan-embed-text-v2"
+    litellm_params = {
+      model           = "bedrock/amazon.titan-embed-text-v2:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-amazon-nova-lite-v1"
+    litellm_params = {
+      model           = "bedrock/amazon.nova-lite-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "bedrock-claude-haiku-4-5"
     litellm_params = {
       model           = "bedrock/global.anthropic.claude-haiku-4-5-20251001-v1:0"
@@ -179,6 +193,20 @@ litellm_model_list = [
     model_name = "bedrock-claude-sonnet-4-5"
     litellm_params = {
       model           = "bedrock/global.anthropic.claude-sonnet-4-5-20250929-v1:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-sonnet-4-6"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-sonnet-4-6"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-sonnet-4-6-us"
+    litellm_params = {
+      model           = "bedrock/us.anthropic.claude-sonnet-4-6"
       aws_region_name = "us-east-1"
     }
   },
@@ -320,6 +348,15 @@ litellm_teams = [
     team_id    = "mkp-tenant2"
     team_alias = "mkp-tenant2"
   },
+  # Talent Acquisition
+  {
+    team_id    = "ta-tenant1"
+    team_alias = "ta-tenant1"
+  },
+  {
+    team_id    = "ta-tenant2"
+    team_alias = "ta-tenant2"
+  },
 ]
 
 litellm_keys = [
@@ -387,6 +424,17 @@ litellm_keys = [
   {
     key_alias = "key-mkp-tenant2"
     team_id   = "mkp-tenant2"
+    user_id   = "default_user_id"
+  },
+  # Talent Acquisition
+  {
+    key_alias = "key-ta-tenant1"
+    team_id   = "ta-tenant1"
+    user_id   = "default_user_id"
+  },
+  {
+    key_alias = "key-ta-tenant2"
+    team_id   = "ta-tenant2"
     user_id   = "default_user_id"
   },
 ]

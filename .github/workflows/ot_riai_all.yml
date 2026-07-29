@@ -146,6 +146,16 @@ on:
         default: true
         
 # =============================================================================
+# Concurrency Control
+# =============================================================================
+# Ensures only one deployment runs per environment at a time.
+# Additional runs for the same environment will queue (not cancel).
+# =============================================================================
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+      
+# =============================================================================
 # Required Permissions for GITHUB_TOKEN
 # =============================================================================
 # These permissions are required by the reusable workflows called from this orchestrator:

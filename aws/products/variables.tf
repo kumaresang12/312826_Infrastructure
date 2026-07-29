@@ -22,6 +22,17 @@ variable "environment_type" {
   }
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls role assignment for riai-default-group. 'permissive' assigns all product client roles (for dev/test envs); 'restricted' leaves the group empty (for demo/client envs, where admins assign roles manually). Set via GitHub environment variable KEYCLOAK_DEFAULT_GROUP_MODE."
+  type        = string
+  default     = "restricted"
+
+  validation {
+    condition     = contains(["permissive", "restricted"], var.keycloak_default_group_mode)
+    error_message = "keycloak_default_group_mode must be either 'permissive' or 'restricted'."
+  }
+}
+
 variable "aws_region" {
   description = "AWS region for deployment"
   type        = string
@@ -74,6 +85,12 @@ variable "enable_enterprise_memory" {
   default     = false
 }
 
+variable "neptune_endpoint_recreate_date" {
+  description = "Bump this date (YYYY-MM-DD) to force Neptune private graph endpoint recreation"
+  type        = string
+  default     = "2026-07-10"
+}
+
 variable "enable_integration_hub" {
   description = "Enable Integration Hub product deployment"
   type        = bool
@@ -86,6 +103,12 @@ variable "enable_ump" {
   default     = false
 }
 
+variable "enable_talent_acquisition" {
+  description = "Enable Talent Acquisition product deployment"
+  type        = bool
+  default     = false
+}
+
 variable "enable_tools" {
   description = "Enable Tools component Keycloak role/group/mappers deployment"
   type        = bool
@@ -94,6 +117,12 @@ variable "enable_tools" {
 
 variable "enable_connectors" {
   description = "Enable Connectors component Keycloak role/group/mappers deployment"
+  type        = bool
+  default     = false
+}
+
+variable "enable_secgov" {
+  description = "Enable SecGov role lookups (workspace-admin) from the sec-gov-control-plane-backend-core client"
   type        = bool
   default     = false
 }
@@ -147,6 +176,12 @@ variable "enable_https" {
 
 variable "use_ssm_domain" {
   description = "Whether to read domain_name from SSM if not provided"
+  type        = bool
+  default     = true
+}
+
+variable "use_ssm_subdomain" {
+  description = "Whether to read subdomain_name from SSM Parameter Store (for Blue-Green deployments where subdomain differs from environment name)."
   type        = bool
   default     = true
 }
@@ -248,6 +283,12 @@ variable "codegen_apps_acm_certificate_arn" {
   default     = ""
 }
 
+variable "marketplace_cdn_acm_certificate_arn" {
+  description = "ACM certificate ARN (us-east-1) for the marketplace CDN custom domain. When set, CloudFront uses this cert with SNI and enforces TLSv1.2_2021. Pass via -var from a GitHub Environment variable (ALB_CERTIFICATE_ARN if wildcard covers marketplace-cdn.<env>.<domain>)."
+  type        = string
+  default     = ""
+}
+
 variable "codegen_apps_alb_ingress_cidr_blocks" {
   description = "CIDR blocks allowed to reach the codegen-apps ALB on 80/443."
   type        = list(string)
@@ -270,6 +311,28 @@ variable "codegen_apps_container_insights" {
   description = "Enable Container Insights on the codegen-apps ECS cluster."
   type        = bool
   default     = true
+}
+
+# -----------------------------------------------------------------------------
+# Control Plane Configuration
+# -----------------------------------------------------------------------------
+
+variable "enable_control_plane" {
+  description = "Enable Control Plane (Super Admin) product deployment"
+  type        = bool
+  default     = false
+}
+
+variable "control_plane_path" {
+  description = "URL path for Control Plane web (e.g., /riai/cp-superadmin-web)"
+  type        = string
+  default     = "/riai/cp-superadmin-web"
+}
+
+variable "control_plane_backend_path" {
+  description = "URL path for Control Plane backend (e.g., /riai/cp-superadmin-backend)"
+  type        = string
+  default     = "/riai/cp-superadmin-backend"
 }
 
 # -----------------------------------------------------------------------------
@@ -322,6 +385,28 @@ variable "ump_path" {
   description = "URL path for UMP (e.g., /riai/ump)"
   type        = string
   default     = "/riai/ump"
+}
+
+# -----------------------------------------------------------------------------
+# Talent Acquisition Configuration
+# -----------------------------------------------------------------------------
+
+variable "talent_acquisition_path" {
+  description = "URL path for Talent Acquisition (e.g., /riai/talent-acquisition)"
+  type        = string
+  default     = "/riai/talent-acquisition"
+}
+
+variable "talent_acquisition_namespace" {
+  description = "Kubernetes namespace where talent-acquisition pods run"
+  type        = string
+  default     = "talent-acquisition"
+}
+
+variable "talent_acquisition_service_account_name" {
+  description = "Kubernetes service account name for talent-acquisition IRSA"
+  type        = string
+  default     = "sa"
 }
 
 # -----------------------------------------------------------------------------
@@ -385,16 +470,67 @@ variable "tags" {
 }
 
 # -----------------------------------------------------------------------------
-# Canvas Module Aurora Database Configuration
+# Module Aurora Database Configuration
 # -----------------------------------------------------------------------------
 
+variable "canvas_db_namespace" {
+  description = "Kubernetes namespace for canvasdb"
+  type        = string
+  default     = "canvas-db"
+}
+
+variable "tools_db_namespace" {
+  description = "Kubernetes namespace for toolsdb"
+  type        = string
+  default     = "tools-db"
+}
+
+variable "controltower_db_namespace" {
+  description = "Kubernetes namespace for controltowerdb"
+  type        = string
+  default     = "controltower-db"
+}
+
+variable "enterprisememory_db_namespace" {
+  description = "Kubernetes namespace for enterprisememorydb"
+  type        = string
+  default     = "enterprisememory-db"
+}
+
+variable "integration_hub_db_namespace" {
+  description = "Kubernetes namespace for integrationhubdb"
+  type        = string
+  default     = "integrationhub-db"
+}
+
+variable "controlplane_db_namespace" {
+  description = "Kubernetes namespace for controlplanedb"
+  type        = string
+  default     = "controlplane-db"
+}
+
+variable "talent_acquisition_db_namespace" {
+  description = "Kubernetes namespace for talent-acquisition-db"
+  type        = string
+  default     = "talent-acquisition-db"
+}
+
 variable "canvas_databases" {
-  description = "Canvas databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  description = <<-EOT
+    Canvas databases to initialize. Key is a logical identifier; value defines
+    database, user, schema, and optional password.
+
+    Set url_safe_password = true for any database whose downstream consumer
+    cannot handle URL-encoded characters in the connection string. When true,
+    an auto-generated password will contain only [A-Za-z0-9_-]. Any explicit
+    db_password supplied for such an entry must also stay inside that charset.
+  EOT
   type = map(object({
-    database_name = string
-    db_user       = string
-    db_schema     = string
-    db_password   = optional(string, "")
+    database_name     = string
+    db_user           = string
+    db_schema         = string
+    db_password       = optional(string, "")
+    url_safe_password = optional(bool, false)
   }))
   default = {}
 
@@ -402,15 +538,34 @@ variable "canvas_databases" {
     condition     = alltrue([for db in values(var.canvas_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
     error_message = "canvas_databases db_password values must not contain single quotes."
   }
+
+  validation {
+    condition = alltrue([
+      for db in values(var.canvas_databases) :
+      !try(db.url_safe_password, false) ||
+      try(db.db_password, "") == "" ||
+      can(regex("^[A-Za-z0-9_-]+$", db.db_password))
+    ])
+    error_message = "canvas_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
+  }
 }
 
 variable "controltower_databases" {
-  description = "Control Tower databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  description = <<-EOT
+    Control Tower databases to initialize. Key is a logical identifier; value
+    defines database, user, schema, and optional password.
+
+    Set url_safe_password = true for any database whose downstream consumer
+    cannot handle URL-encoded characters in the connection string. When true,
+    an auto-generated password will contain only [A-Za-z0-9_-]. Any explicit
+    db_password supplied for such an entry must also stay inside that charset.
+  EOT
   type = map(object({
-    database_name = string
-    db_user       = string
-    db_schema     = string
-    db_password   = optional(string, "")
+    database_name     = string
+    db_user           = string
+    db_schema         = string
+    db_password       = optional(string, "")
+    url_safe_password = optional(bool, false)
   }))
   default = {}
 
@@ -418,15 +573,34 @@ variable "controltower_databases" {
     condition     = alltrue([for db in values(var.controltower_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
     error_message = "controltower_databases db_password values must not contain single quotes."
   }
+
+  validation {
+    condition = alltrue([
+      for db in values(var.controltower_databases) :
+      !try(db.url_safe_password, false) ||
+      try(db.db_password, "") == "" ||
+      can(regex("^[A-Za-z0-9_-]+$", db.db_password))
+    ])
+    error_message = "controltower_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
+  }
 }
 
 variable "enterprisememory_databases" {
-  description = "Enterprise Memory databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  description = <<-EOT
+    Enterprise Memory databases to initialize. Key is a logical identifier;
+    value defines database, user, schema, and optional password.
+
+    Set url_safe_password = true for any database whose downstream consumer
+    cannot handle URL-encoded characters in the connection string. When true,
+    an auto-generated password will contain only [A-Za-z0-9_-]. Any explicit
+    db_password supplied for such an entry must also stay inside that charset.
+  EOT
   type = map(object({
-    database_name = string
-    db_user       = string
-    db_schema     = string
-    db_password   = optional(string, "")
+    database_name     = string
+    db_user           = string
+    db_schema         = string
+    db_password       = optional(string, "")
+    url_safe_password = optional(bool, false)
   }))
   default = {}
 
@@ -434,15 +608,34 @@ variable "enterprisememory_databases" {
     condition     = alltrue([for db in values(var.enterprisememory_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
     error_message = "enterprisememory_databases db_password values must not contain single quotes."
   }
+
+  validation {
+    condition = alltrue([
+      for db in values(var.enterprisememory_databases) :
+      !try(db.url_safe_password, false) ||
+      try(db.db_password, "") == "" ||
+      can(regex("^[A-Za-z0-9_-]+$", db.db_password))
+    ])
+    error_message = "enterprisememory_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
+  }
 }
 
 variable "integrationhub_databases" {
-  description = "Integration Hub databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  description = <<-EOT
+    Integration Hub databases to initialize. Key is a logical identifier;
+    value defines database, user, schema, and optional password.
+
+    Set url_safe_password = true for any database whose downstream consumer
+    cannot handle URL-encoded characters in the connection string. When true,
+    an auto-generated password will contain only [A-Za-z0-9_-]. Any explicit
+    db_password supplied for such an entry must also stay inside that charset.
+  EOT
   type = map(object({
-    database_name = string
-    db_user       = string
-    db_schema     = string
-    db_password   = optional(string, "")
+    database_name     = string
+    db_user           = string
+    db_schema         = string
+    db_password       = optional(string, "")
+    url_safe_password = optional(bool, false)
   }))
   default = {}
 
@@ -450,10 +643,20 @@ variable "integrationhub_databases" {
     condition     = alltrue([for db in values(var.integrationhub_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
     error_message = "integrationhub_databases db_password values must not contain single quotes."
   }
+
+  validation {
+    condition = alltrue([
+      for db in values(var.integrationhub_databases) :
+      !try(db.url_safe_password, false) ||
+      try(db.db_password, "") == "" ||
+      can(regex("^[A-Za-z0-9_-]+$", db.db_password))
+    ])
+    error_message = "integrationhub_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
+  }
 }
 
-variable "tools_databases" {
-  description = "Tools databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+variable "talent_acquisition_databases" {
+  description = "Talent Acquisition databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
   type = map(object({
     database_name = string
     db_user       = string
@@ -463,8 +666,88 @@ variable "tools_databases" {
   default = {}
 
   validation {
+    condition     = alltrue([for db in values(var.talent_acquisition_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "talent_acquisition_databases db_password values must not contain single quotes."
+  }
+
+  validation {
+    condition = alltrue([
+      for db in values(var.talent_acquisition_databases) :
+      !try(db.url_safe_password, false) ||
+      try(db.db_password, "") == "" ||
+      can(regex("^[A-Za-z0-9_-]+$", db.db_password))
+    ])
+    error_message = "talent_acquisition_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
+  }  
+}
+
+variable "tools_databases" {
+  description = <<-EOT
+    Tools databases to initialize. Key is a logical identifier; value defines
+    database, user, schema, and optional password.
+
+    Set url_safe_password = true for any database whose downstream consumer
+    cannot handle URL-encoded characters in the connection string. When true,
+    an auto-generated password will contain only [A-Za-z0-9_-]. Any explicit
+    db_password supplied for such an entry must also stay inside that charset.
+  EOT
+  type = map(object({
+    database_name     = string
+    db_user           = string
+    db_schema         = string
+    db_password       = optional(string, "")
+    url_safe_password = optional(bool, false)
+  }))
+  default = {}
+
+  validation {
     condition     = alltrue([for db in values(var.tools_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
     error_message = "tools_databases db_password values must not contain single quotes."
+  }
+
+  validation {
+    condition = alltrue([
+      for db in values(var.tools_databases) :
+      !try(db.url_safe_password, false) ||
+      try(db.db_password, "") == "" ||
+      can(regex("^[A-Za-z0-9_-]+$", db.db_password))
+    ])
+    error_message = "tools_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
+  }
+}
+
+variable "controlplane_databases" {
+  description = <<-EOT
+    Control Plane databases to initialize. Key is a logical identifier; value
+    defines database, user, schema, and optional password.
+
+    Set url_safe_password = true for any database whose downstream consumer
+    cannot handle URL-encoded characters in the connection string. When true,
+    an auto-generated password will contain only [A-Za-z0-9_-]. Any explicit
+    db_password supplied for such an entry must also stay inside that charset.
+  EOT
+  type = map(object({
+    database_name     = string
+    db_user           = string
+    db_schema         = string
+    db_password       = optional(string, "")
+    url_safe_password = optional(bool, false)
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for db in values(var.controlplane_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
+    error_message = "controlplane_databases db_password values must not contain single quotes."
+  }
+
+  validation {
+    condition = alltrue([
+      for db in values(var.controlplane_databases) :
+      !try(db.url_safe_password, false) ||
+      try(db.db_password, "") == "" ||
+      can(regex("^[A-Za-z0-9_-]+$", db.db_password))
+    ])
+    error_message = "controlplane_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
   }
 }
 
@@ -514,4 +797,10 @@ variable "db_init_job_ttl_seconds" {
   description = "Time to live for completed Module database init jobs (in seconds)"
   type        = number
   default     = 300
+}
+
+variable "enable_granular_env_access" {
+  description = "Whether to create the authorized_idp data source lookup and new generic groups in product modules. Must match the keycloak enable_granular_env_access setting."
+  type        = bool
+  default     = false
 }

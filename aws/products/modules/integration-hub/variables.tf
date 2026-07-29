@@ -61,6 +61,18 @@ variable "enable_oidc_role_mappers" {
   default     = true
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls creation of new generic groups. 'restricted' creates them; 'permissive' skips them."
+  type        = string
+  default     = "restricted"
+}
+
+variable "enable_granular_env_access" {
+  description = "Whether to create the authorized_idp data source lookup and new generic groups."
+  type        = bool
+  default     = false
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Integration Hub"
   type        = string
@@ -236,19 +248,44 @@ variable "server_header_enabled" {
 # Integration Hub Module Aurora Database Configuration
 # =============================================================================
 
+variable "integration_hub_db_namespace" {
+  description = "Kubernetes namespace for Integration Hub DB"
+  type        = string
+  default     = "integrationhub-db"
+}
+
 variable "integrationhub_databases" {
-  description = "Integration Hub databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  description = <<-EOT
+    Integration Hub databases to initialize. Key is a logical identifier;
+    value defines database, user, schema, and optional password.
+
+    Set url_safe_password = true for any database whose downstream consumer
+    cannot handle URL-encoded characters in the connection string. When true,
+    an auto-generated password will contain only [A-Za-z0-9_-]. Any explicit
+    db_password supplied for such an entry must also stay inside that charset.
+  EOT
   type = map(object({
-    database_name = string
-    db_user       = string
-    db_schema     = string
-    db_password   = optional(string, "")
+    database_name     = string
+    db_user           = string
+    db_schema         = string
+    db_password       = optional(string, "")
+    url_safe_password = optional(bool, false)
   }))
   default = {}
 
   validation {
     condition     = alltrue([for db in values(var.integrationhub_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
     error_message = "integrationhub_databases db_password values must not contain single quotes."
+  }
+
+  validation {
+    condition = alltrue([
+      for db in values(var.integrationhub_databases) :
+      !try(db.url_safe_password, false) ||
+      try(db.db_password, "") == "" ||
+      can(regex("^[A-Za-z0-9_-]+$", db.db_password))
+    ])
+    error_message = "integrationhub_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
   }
 }
 

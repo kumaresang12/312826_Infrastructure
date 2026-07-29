@@ -61,6 +61,18 @@ variable "enable_oidc_role_mappers" {
   default     = true
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls creation of new generic groups. 'restricted' creates them; 'permissive' skips them."
+  type        = string
+  default     = "restricted"
+}
+
+variable "enable_granular_env_access" {
+  description = "Whether to create the authorized_idp data source lookup and new generic groups."
+  type        = bool
+  default     = false
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Marketplace"
   type        = string
@@ -79,6 +91,12 @@ variable "keycloak_client_id_backend" {
 
 variable "domain_name" {
   description = "Base domain name"
+  type        = string
+  default     = ""
+}
+
+variable "marketplace_cdn_custom_domain" {
+  description = "Pre-constructed CDN custom domain (e.g., 'banking-bg-marketplace-cdn.reinventionai.accenture.com'). Built by the parent products module using subdomain_name."
   type        = string
   default     = ""
 }
@@ -141,4 +159,14 @@ variable "marketplace_service_account_name" {
   description = "Kubernetes service account name for marketplace IRSA"
   type        = string
   default     = "secretstoremcp-sa"
+}
+
+# -----------------------------------------------------------------------------
+# CDN Custom Domain
+# -----------------------------------------------------------------------------
+
+variable "marketplace_cdn_acm_certificate_arn" {
+  description = "ACM certificate ARN (must be in us-east-1) for the marketplace CDN custom domain. When set, CloudFront uses this cert with SNI and enforces TLSv1.2_2021. When empty, CloudFront uses its default certificate."
+  type        = string
+  default     = ""
 }

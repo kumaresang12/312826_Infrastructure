@@ -102,6 +102,9 @@ jobs:
     permissions:
       id-token: write
       contents: read
+    env:
+      # Dynatrace OTEL token (passed via TF_VAR_ prefix)
+      TF_VAR_dynatrace_otel_token: ${{ secrets.DYNATRACE_DATA_INGEST_TOKEN }}
     outputs:
       eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
       plan_summary: ${{ steps.plan.outputs.plan_summary }}
@@ -207,6 +210,12 @@ jobs:
             echo "📦 Using custom LiteLLM image: ${{ steps.custom-image.outputs.repository }}:${{ steps.custom-image.outputs.tag }}"
           fi
           
+          # Dynatrace OpenTelemetry
+          if [ -n "${{ vars.DYNATRACE_API_URL }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_dynatrace_otel=true"$'\n'
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}dynatrace_api_url=${{ vars.DYNATRACE_API_URL }}"$'\n'
+          fi
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -257,6 +266,9 @@ jobs:
     permissions:
       id-token: write
       contents: write
+    env:
+      # Dynatrace OTEL token (passed via TF_VAR_ prefix)
+      TF_VAR_dynatrace_otel_token: ${{ secrets.DYNATRACE_DATA_INGEST_TOKEN }}
     
     steps:
       - name: Checkout Repository
@@ -352,6 +364,12 @@ jobs:
             echo "📦 Using custom LiteLLM image: ${{ steps.custom-image.outputs.repository }}:${{ steps.custom-image.outputs.tag }}"
           fi
           
+          # Dynatrace OpenTelemetry
+          if [ -n "${{ vars.DYNATRACE_API_URL }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_dynatrace_otel=true"$'\n'
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}dynatrace_api_url=${{ vars.DYNATRACE_API_URL }}"$'\n'
+          fi
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -571,6 +589,9 @@ jobs:
     permissions:
       id-token: write
       contents: read
+    env:
+      # Dynatrace OTEL token (passed via TF_VAR_ prefix)
+      TF_VAR_dynatrace_otel_token: ${{ secrets.DYNATRACE_DATA_INGEST_TOKEN }}
     
     steps:
       - name: Checkout Repository
@@ -630,6 +651,12 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           fi
           
+          # Dynatrace OpenTelemetry
+          if [ -n "${{ vars.DYNATRACE_API_URL }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_dynatrace_otel=true"$'\n'
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}dynatrace_api_url=${{ vars.DYNATRACE_API_URL }}"$'\n'
+          fi
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
