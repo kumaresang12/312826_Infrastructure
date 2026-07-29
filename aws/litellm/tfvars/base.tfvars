@@ -39,6 +39,9 @@ litellm_hpa_enabled = false
 # PDB - Disabled by default (enable for production)
 litellm_pdb_enabled = false
 
+# Secrets store integration
+enable_secrets_csi = false
+
 # ALB Integration
 enable_alb_integration     = true
 use_nginx_ingress          = false   # Required for sub-path deployments (/litellm/*)
