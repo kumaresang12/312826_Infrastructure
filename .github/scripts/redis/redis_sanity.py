@@ -38,7 +38,7 @@ COMPONENT_NAME: Final[str] = "redis"
 
 # Initialise shared base (logging, results, env context)
 _base: SanityBase = SanityBase(COMPONENT_NAME, REDIS_ENDPOINT)
-IS_PRODUCTION: Final[bool] = _base.is_production()
+CAN_RUN_MUTATING_LIFECYCLE_CHECKS: Final[bool] = _base.can_run_mutating_lifecycle_checks()
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
@@ -466,16 +466,16 @@ def redis_sanity_main() -> None:
         # Step 3: INFO server check
         check_info(sock)
 
-        # Step 4: Reversible write/read/delete check (mutating; non-production only)
-        if IS_PRODUCTION:
+        # Step 4: Reversible write/read/delete check (mutating; requires global enable + non-production)
+        if CAN_RUN_MUTATING_LIFECYCLE_CHECKS:
+            check_write_read_delete(sock)
+        else:
             results.add_skipped(
                 "SET/GET/DEL Check",
-                "Skipped in production mode (read-only): only non-mutating Redis checks are executed",
+                _base.mutating_lifecycle_skip_reason(),
                 None,
                 test_case="TC-PRIVATE-REDIS-004",
             )
-        else:
-            check_write_read_delete(sock)
     finally:
         sock.close()
         logger.debug("Socket to %s:%d closed", REDIS_HOST, REDIS_PORT)

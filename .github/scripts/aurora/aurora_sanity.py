@@ -44,7 +44,7 @@ COMPONENT_NAME: Final[str] = "aurora"
 
 # Initialise shared base (logging, results, env context)
 _base: SanityBase = SanityBase(COMPONENT_NAME, f"{AURORA_HOST}:{AURORA_PORT}")
-IS_PRODUCTION: Final[bool] = _base.is_production()
+CAN_RUN_MUTATING_LIFECYCLE_CHECKS: Final[bool] = _base.can_run_mutating_lifecycle_checks()
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
@@ -733,16 +733,16 @@ def aurora_sanity_main() -> None:
     # Step 5: Read-only privilege introspection checks for default Aurora DB
     check_select_privileges(db_name=AURORA_DB_NAME, test_case="TC-PRIVATE-AURORA-005")
 
-    # Step 6: Reversible schema/table/data lifecycle checks (mutating; non-production only)
-    if IS_PRODUCTION:
+    # Step 6: Reversible schema/table/data lifecycle checks (mutating; requires global enable + non-production)
+    if CAN_RUN_MUTATING_LIFECYCLE_CHECKS:
+        check_schema_table_data_workflow(db_name=AURORA_DB_NAME, test_case="TC-PRIVATE-AURORA-006")
+    else:
         results.add_skipped(
             f"Schema/DB/Table/Data Lifecycle Check '{AURORA_DB_NAME}' - overall",
-            "Skipped in production mode (read-only): schema/table/data mutation checks are disabled",
+            _base.mutating_lifecycle_skip_reason(),
             None,
             test_case="TC-PRIVATE-AURORA-006",
         )
-    else:
-        check_schema_table_data_workflow(db_name=AURORA_DB_NAME, test_case="TC-PRIVATE-AURORA-006")
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()

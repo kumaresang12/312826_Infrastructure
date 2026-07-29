@@ -53,7 +53,7 @@ COMPONENT_NAME: Final[str] = "minio"
 
 # Initialise shared base (logging, results, env context)
 _base: SanityBase = SanityBase(COMPONENT_NAME, MINIO_ENDPOINT)
-IS_PRODUCTION: Final[bool] = _base.is_production()
+CAN_RUN_MUTATING_LIFECYCLE_CHECKS: Final[bool] = _base.can_run_mutating_lifecycle_checks()
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
@@ -998,16 +998,16 @@ def minio_sanity_main() -> None:
     # Step 4: S3 API check
     check_s3_api()
 
-    # Step 5: Reversible S3 object lifecycle (non-production only)
-    if IS_PRODUCTION:
+    # Step 5: Reversible S3 object lifecycle (mutating; requires global enable + non-production)
+    if CAN_RUN_MUTATING_LIFECYCLE_CHECKS:
+        check_s3_object_lifecycle()
+    else:
         results.add_skipped(
             f"{COMPONENT_NAME_FRIENDLY} [S3 Object Lifecycle Check]",
-            "Skipped in production mode (read-only): object PUT/GET/DELETE mutation is disabled",
+            _base.mutating_lifecycle_skip_reason(),
             None,
             test_case="TC-PRIVATE-MINIO-006",
         )
-    else:
-        check_s3_object_lifecycle()
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
