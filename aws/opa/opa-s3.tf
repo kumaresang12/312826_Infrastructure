@@ -50,6 +50,19 @@ resource "aws_s3_bucket_versioning" "opa_s3_versioning" {
 resource "aws_s3_bucket_lifecycle_configuration" "opa_s3_lifecycle" {
   bucket = aws_s3_bucket.opa_s3_configmap.id
 
+  # Bucket-wide rule: abort incomplete multipart uploads after 1 day.
+  # This covers ALL prefixes and satisfies CKV_AWS_300.
+  # Filtered rules below do NOT satisfy the check on their own because
+  # they only protect their specific prefix.
+  rule {
+    id     = "abort-incomplete-uploads"
+    status = "Enabled"
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
+    }
+  }
+
   rule {
     id     = "expire-old-data-versions"
     status = "Enabled"
@@ -66,10 +79,6 @@ resource "aws_s3_bucket_lifecycle_configuration" "opa_s3_lifecycle" {
     # preventing marker accumulation on the opa/data/ prefix.
     expiration {
       expired_object_delete_marker = true
-    }
-
-    abort_incomplete_multipart_upload {
-      days_after_initiation = 1
     }
   }
 
@@ -88,10 +97,6 @@ resource "aws_s3_bucket_lifecycle_configuration" "opa_s3_lifecycle" {
 
     expiration {
       expired_object_delete_marker = true
-    }
-
-    abort_incomplete_multipart_upload {
-      days_after_initiation = 1
     }
   }
 }
