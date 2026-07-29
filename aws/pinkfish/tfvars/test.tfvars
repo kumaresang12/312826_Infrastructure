@@ -1,24 +1,24 @@
 environment_type = "test"
 
 # Matches current live deployment
-nat_gateway_count                 = 1
-enable_vpc_endpoints              = false
-enable_vpc_flow_logs              = true
-enable_kms                        = false
-enable_waf                        = false
-enable_cloudfront                 = false
-enable_cloudfront_waf             = false
-enable_alb_access_logs            = false
-enable_alb_deletion_protection    = false
-enable_backup                     = false
-enable_alarms                     = false
-enable_fargate_spot               = false
-container_insights                = false
-log_retention_days                = 90
-docdb_instance_class              = "db.t4g.medium"
-docdb_instance_count              = 1
-docdb_deletion_protection         = false
-docdb_backup_retention_days       = 7
+nat_gateway_count              = 1
+enable_vpc_endpoints           = false
+enable_vpc_flow_logs           = true
+enable_kms                     = false
+enable_waf                     = false
+enable_cloudfront              = false
+enable_cloudfront_waf          = false
+enable_alb_access_logs         = false
+enable_alb_deletion_protection = false
+enable_backup                  = false
+enable_alarms                  = false
+enable_fargate_spot            = false
+container_insights             = false
+log_retention_days             = 90
+docdb_instance_class           = "db.t4g.medium"
+docdb_instance_count           = 1
+docdb_deletion_protection      = false
+docdb_backup_retention_days    = 7
 
 pinkconnect = {
   cpu            = 512

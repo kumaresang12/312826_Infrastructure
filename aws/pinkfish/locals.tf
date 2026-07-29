@@ -74,8 +74,6 @@ locals {
   pinkconnect_url = "https://${var.pinkconnect_hostname}"
   mcpfarm_url     = "https://${var.mcpfarm_hostname}"
 
-  admin_app_enabled = local.is_full_mode && var.enable_admin_app
-
   fargate_sizes = {
     256   = [512, 1024, 2048]
     512   = [1024, 2048, 3072, 4096]

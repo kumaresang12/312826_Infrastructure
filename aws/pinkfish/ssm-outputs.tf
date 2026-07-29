@@ -96,12 +96,6 @@ locals {
     "backup/destination_vault_arn" = var.backup_copy_destination_vault_arn
   } : {}
 
-  ssm_admin_app_outputs = local.admin_app_enabled ? {
-    "admin/instance_id"    = aws_instance.admin_app[0].id
-    "admin/private_ip"     = aws_instance.admin_app[0].private_ip
-    "admin/security_group" = aws_security_group.admin_app[0].id
-  } : {}
-
   ssm_outputs = merge(
     local.ssm_bootstrap_outputs,
     local.ssm_alb_outputs,
@@ -113,8 +107,7 @@ locals {
     local.ssm_access_log_output,
     local.ssm_waf_outputs,
     local.ssm_cloudfront_waf_output,
-    local.ssm_backup_outputs,
-    local.ssm_admin_app_outputs
+    local.ssm_backup_outputs
   )
 }
 

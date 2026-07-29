@@ -6,8 +6,8 @@ This document covers manual steps required after `tofu apply` to get the Pinkfis
 
 - AWS CLI v2 configured with appropriate profile
 - Docker (Desktop or engine) for image loading/pushing
-- VPN connected for EC2 access
-- Vendor delivery bundle (tarballs + admin-app zip) — currently v0.3.0
+- VPN connected for admin console access
+- Vendor delivery bundle (tarballs) — currently v0.3.0
 
 ### Environment variables
 
@@ -18,6 +18,20 @@ export AWS_PROFILE=<your-profile>
 export AWS_REGION=us-east-1
 export ACCOUNT_ID=$(aws sts get-caller-identity --profile "$AWS_PROFILE" --query Account --output text)
 ```
+
+---
+
+### Architecture Overview
+
+Pinkfish consists of three components:
+
+| Component | Location | Access |
+|-----------|----------|--------|
+| **pinkconnect** | ECS Fargate (per-account VPC) | Public ALB |
+| **mcpfarm** | ECS Fargate (per-account VPC) | Public ALB |
+| **Admin Console** | Hub account EC2 (`riai-docker-vm1`) | VPN only (172.16.2.99:3000) |
+
+The admin console is **centralized in the Hub account** and can manage pinkconnect/mcpfarm instances across all accounts by configuring the appropriate API URLs.
 
 ---
 
@@ -124,82 +138,78 @@ Then run `tofu apply` to pick up the new image references and deploy.
 
 ---
 
-### Admin App Setup (EC2)
+### Admin Console (Centralized in Hub)
 
-The admin app is the management plane for Pinkfish — used by SRE to deploy MCPs, create connections, and mint JWT tokens.
+The admin console is the management plane for Pinkfish — used by SRE to deploy MCPs, create connections, and mint JWT tokens.
 
-Terraform creates the EC2 with:
-- Node.js 22 installed
-- JWT keys pulled from SSM into `/opt/pinkfish-admin-app/keys/`
-- `.env` pre-configured with `API_BASE_URL` pointing to pinkconnect
-- A systemd service (`pinkfish-admin`) enabled but not started
+#### Location
 
-#### Step 1: Get the instance private IP
+| Property | Value |
+|----------|-------|
+| Account | Hub (262578989018) |
+| Instance | `riai-docker-vm1` (i-022ee8ae9a00c8647) |
+| Private IP | 172.16.2.99 |
+| URL | http://172.16.2.99:3000 |
+| Access | VPN required |
 
-```bash
-aws ssm get-parameter \
-  --name "/<environment>/riai/pinkfish/admin/private_ip" \
-  --region "$AWS_REGION" --profile "$AWS_PROFILE" \
-  --query "Parameter.Value" --output text
-```
+#### Connecting to the Admin Console
 
-Or from Terraform output:
+1. Connect to VPN
+2. Open browser: http://172.16.2.99:3000
 
-```bash
-tofu output -raw admin_app_private_ip
-```
-
-#### Step 2: SCP the admin-app zip
-
-Connect to VPN first, then:
+#### SSH Access (for maintenance)
 
 ```bash
-scp -i <path-to-key.pem> \
-  pinkfish-connections-admin-app-main.zip \
-  ec2-user@<private_ip>:/opt/pinkfish-admin-app/
+ssh -i "riai-keypair.pem" ec2-user@172.16.2.99
 ```
 
-#### Step 3: SSH in and install
+#### Configuration
 
-```bash
-ssh -i <path-to-key.pem> ec2-user@<private_ip>
+The admin console uses environment variables in `/opt/pinkfish-admin-app/.env`:
 
-cd /opt/pinkfish-admin-app
-unzip pinkfish-connections-admin-app-main.zip
-cd pinkfish-connections-admin-app-main
-npm install
+```env
+# PinkConnect API URL (change per environment)
+API_BASE_URL=https://connect.sandbox.example.com
 
-# Copy the keys and .env that user_data already placed
-cp ../keys/* keys/
-cp ../.env .
+# MCPfarm URL (auto-derived from API_BASE_URL if not set)
+# MCPFARM_BASE_URL=https://mcp.sandbox.example.com
 
-# Start the service
-sudo systemctl start pinkfish-admin
+# JWT signing
+JWT_PRIVATE_KEY_PATH=./keys/private.pem
+JWT_PROVIDER_ID=admin-user
+JWT_SELECTED_ORG=riai
+JWT_TYPE=user
+JWT_EXPIRES_IN=1h
 
-# Verify it's running
-sudo systemctl status pinkfish-admin
-curl http://localhost:3000
+PORT=3000
 ```
 
-#### Step 4: Access the admin UI
+#### Switching Between Environments
 
-From your workstation (VPN connected):
+To manage a different pinkfish deployment (e.g., Engineering instead of Sandbox):
 
-```
-http://<private_ip>:3000
-```
+1. SSH into the admin console
+2. Update `.env` with the new `API_BASE_URL`:
+   - Sandbox: `https://connect.sandbox.example.com`
+   - Engineering: `https://connect.engineering.example.com`
+3. Restart the service: `sudo systemctl restart pinkfish-admin`
 
-#### Upgrading the admin app
+**Note:** The JWT keys must match what's configured in the target pinkconnect instance.
+
+#### Upgrading the Admin App
 
 When the vendor delivers a new version:
 
 ```bash
-ssh -i <key.pem> ec2-user@<private_ip>
+ssh -i "riai-keypair.pem" ec2-user@172.16.2.99
 
 sudo systemctl stop pinkfish-admin
 cd /opt/pinkfish-admin-app
 rm -rf pinkfish-connections-admin-app-main
-# SCP new zip from workstation, then:
+
+# SCP new zip from workstation:
+# scp -i "riai-keypair.pem" pinkfish-connections-admin-app-main.zip ec2-user@172.16.2.99:/opt/pinkfish-admin-app/
+
 unzip pinkfish-connections-admin-app-main.zip
 cd pinkfish-connections-admin-app-main
 npm install
@@ -214,7 +224,7 @@ sudo systemctl start pinkfish-admin
 
 #### Deploy an MCP service (SRE)
 
-Via the admin app UI at `http://<admin_ip>:3000`:
+Via the admin app UI at http://172.16.2.99:3000:
 
 1. Navigate to the catalog
 2. Find the vendor service (e.g. Salesforce)
@@ -224,7 +234,7 @@ Via the admin app UI at `http://<admin_ip>:3000`:
 Or via API:
 
 ```bash
-curl -X POST "http://<admin_ip>:3000/api/admin/services/<service_id>/deploy" \
+curl -X POST "http://172.16.2.99:3000/api/admin/services/<service_id>/deploy" \
   -H 'x-is-admin: true' \
   -H 'content-type: application/json' \
   -d '{}'
@@ -233,7 +243,7 @@ curl -X POST "http://<admin_ip>:3000/api/admin/services/<service_id>/deploy" \
 #### Create a user connection
 
 ```bash
-curl -X POST "http://<admin_ip>:3000/api/connections/core/<service_id>" \
+curl -X POST "http://172.16.2.99:3000/api/connections/core/<service_id>" \
   -H 'content-type: application/json' \
   -d '{"name":"<connection_name>","custom_fields":{"api_key":"<vendor_key>"}}'
 ```
@@ -246,9 +256,9 @@ The response returns a `connection_id` (PCID) which Construct uses at runtime.
 
 | Issue | Fix |
 |-------|-----|
-| Admin app won't start | Check `journalctl -u pinkfish-admin -f` for errors |
+| Admin app won't start | SSH to Hub EC2, check `journalctl -u pinkfish-admin -f` |
 | `ECONNREFUSED` to pinkconnect | Verify pinkconnect ECS service is healthy: `curl https://<pinkconnect_hostname>/health/ready` |
-| Keys not found | Ensure `/opt/pinkfish-admin-app/keys/` has `private.pem` + `public.pem` from user_data |
-| Permission denied on keys | `chmod 600 keys/*.pem && chown ec2-user:ec2-user keys/*.pem` |
-| EC2 unreachable | Confirm VPN is connected and SG allows your VPN CIDR on ports 22/3000 |
+| Keys not found | Ensure `/opt/pinkfish-admin-app/keys/` has `private.pem` + `public.pem` |
+| Admin console unreachable | Confirm VPN is connected |
 | Container exits with code 1 | Check CloudWatch `/ecs/pinkconnect` — likely a missing env var or secret |
+| Wrong environment | Update `API_BASE_URL` in `.env` and restart the service |
