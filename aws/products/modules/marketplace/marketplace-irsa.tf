@@ -134,7 +134,7 @@ data "aws_iam_policy_document" "marketplace_access" {
       "s3:DeleteObject"
     ]
     resources = [
-      "arn:aws:s3:::riai-mkp-${var.environment_name}/attachments/*"
+      "arn:aws:s3:::riai-mkp-${var.environment_name}/*"
     ]
   }
 
