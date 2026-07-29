@@ -8,8 +8,8 @@
 # LiteLLM Configuration
 litellm_namespace     = "litellm"
 litellm_release_name  = "litellm"
-litellm_chart_version = "1.84.1"   # Empty to use latest
-litellm_image_tag     = "v1.84.1"
+litellm_chart_version = "1.92.0"   # Empty to use latest
+litellm_image_tag     = "v1.92.0"
 
 # Service Configuration
 litellm_service_type = "ClusterIP"
