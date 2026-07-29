@@ -61,6 +61,11 @@ enable_irsa    = true
 enable_bedrock = true
 
 # =============================================================================
+# Dynatrace OpenTelemetry (auto-enabled by workflow when DYNATRACE_API_URL is set)
+# =============================================================================
+enable_dynatrace_otel = false
+
+# =============================================================================
 # MCP Servers (defaults - override per environment)
 # =============================================================================
 # MCP secrets and servers are configured per environment to use

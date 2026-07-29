@@ -1,0 +1,394 @@
+# LiteLLM Configuration Schema
+# First runtime-effective, safety-first schema pass for LiteLLM.
+#
+# Runtime comparison currently consumes only:
+# - settings
+# - resource_rules
+#
+# Terraform references are metadata only. They help reviewers understand why a
+# rule exists, and must not affect status, severity, Secret value handling, ignore logic,
+# or compare-mode matching.
+#
+# Deployment/Service/Ingress/HPA/Pod contract checks are runtime-enforced by
+# LiteLLM-specific comparison code that emits settings-backed findings. Terraform
+# references remain reviewer metadata only.
+
+terraform_source_refs:
+  - type: terraform
+    file: aws/litellm/litellm-core.tf
+    line: 54
+    name: helm_release.litellm
+    reason: Deploys the LiteLLM Helm release into the configured namespace.
+  - type: terraform
+    file: aws/litellm/litellm-core.tf
+    line: 82
+    name: image.repository
+    reason: Helm value sets the LiteLLM image repository from a local/defaulted repository.
+  - type: terraform
+    file: aws/litellm/litellm-core.tf
+    line: 87
+    name: image.tag
+    reason: Helm value sets the LiteLLM image tag from Terraform input.
+  - type: terraform
+    file: aws/litellm/litellm-core.tf
+    line: 98
+    name: service.type
+    reason: Helm value sets NodePort when ALB integration is enabled.
+  - type: terraform
+    file: aws/litellm/litellm-core.tf
+    line: 103
+    name: service.port
+    reason: Helm value sets the LiteLLM Service port.
+  - type: terraform
+    file: aws/litellm/litellm-core.tf
+    line: 278
+    name: serviceAccount.create
+    reason: Helm ServiceAccount creation is disabled when Terraform-managed IRSA is enabled.
+  - type: terraform
+    file: aws/litellm/litellm-core.tf
+    line: 286
+    name: serviceAccount.name
+    reason: Helm value sets the service account name when one is configured.
+  - type: terraform
+    file: aws/litellm/litellm-core.tf
+    line: 292
+    name: ingress.enabled
+    reason: Helm value controls whether the LiteLLM Ingress is created.
+  - type: terraform
+    file: aws/litellm/litellm-core.tf
+    line: 300
+    name: ingress.className
+    reason: Helm value sets the LiteLLM Ingress class.
+  - type: terraform
+    file: aws/litellm/litellm-core.tf
+    line: 315
+    name: ingress.hosts[0].paths[0].path
+    reason: Helm value sets the LiteLLM Ingress path.
+  - type: terraform
+    file: aws/litellm/litellm-db-init.tf
+    line: 51
+    name: kubectl_manifest.litellm_db_init_job
+    reason: Renders the stable DB init Job from a template; current comparison runtime does not collect Jobs.
+  - type: terraform
+    file: aws/litellm/litellm-teams-keys.tf
+    line: 173
+    name: kubernetes_job.litellm_provision
+    reason: Creates the generated-name provisioning Job; current comparison runtime does not collect Jobs.
+  - type: terraform
+    file: aws/litellm/litellm-teams-keys.tf
+    line: 177
+    name: generate_name
+    reason: Provisioning Job names use the litellm-provision- generated prefix.
+  - type: terraform
+    file: aws/litellm/litellm-irsa.tf
+    line: 159
+    name: kubernetes_service_account.litellm
+    reason: Creates the Terraform-managed LiteLLM service account with IRSA annotation.
+  - type: terraform
+    file: aws/litellm/litellm-models.tf
+    line: 31
+    name: data.aws_secretsmanager_secret_version.model_secrets
+    reason: Reads model secret material for Helm env injection; schema must not expose values.
+
+settings:
+  # Raw LiteLLM config can contain provider/model configuration. Because the
+  # current runtime can compare safe-value ConfigMap bodies, this key is ignored
+  # and ConfigMap/litellm-config is resource-ignored below for stronger safety.
+  config.yaml:
+    severity: ignore
+    compare_mode: ignore
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 146
+        name: proxy_config
+        reason: Helm values can render LiteLLM model/config content into config.yaml.
+    notes: "Ignore raw LiteLLM config body; structural config validation is a future enhancement."
+
+  ca.crt:
+    severity: ignore
+    compare_mode: ignore
+    review_needed: false
+    notes: "Ignore Kubernetes-generated root CA content."
+
+  release:
+    severity: ignore
+    compare_mode: ignore
+    review_needed: false
+    notes: "Ignore Helm release payload metadata; it can include rendered sensitive values."
+
+  PGHOST:
+    severity: ignore
+    compare_mode: ignore
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-db-init.tf
+        line: 35
+        name: PGHOST
+        reason: Secret values are metadata-only, so hostname values are not available to compare.
+    notes: "Secret metadata-only: key presence only."
+
+  PGPASSWORD:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-db-init.tf
+        line: 34
+        name: PGPASSWORD
+        reason: Secret key presence only; value is never collected.
+    notes: "Secret metadata-only: key presence only."
+
+  PGPORT:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-db-init.tf
+        line: 36
+        name: PGPORT
+        reason: Secret key presence only; value is never collected.
+    notes: "Secret metadata-only: key presence only."
+
+  PGUSER:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-db-init.tf
+        line: 33
+        name: PGUSER
+        reason: Secret key presence only; value is never collected.
+    notes: "Secret metadata-only: key presence only."
+
+  litellm.deployment.image_policy:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 82
+        name: image.repository
+        reason: LiteLLM image repository can be official GHCR or a custom ECR image.
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 87
+        name: image.tag
+        reason: LiteLLM image tag is environment-configured.
+    notes: "Runtime policy allows official LiteLLM and custom ECR LiteLLM images but still surfaces image drift."
+
+  litellm.deployment.exists:
+    severity: critical
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires Deployment/litellm to exist in both environments."
+
+  litellm.deployment.ready:
+    severity: critical
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires at least one ready LiteLLM replica."
+
+  litellm.deployment.container:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires a litellm application container."
+
+  litellm.deployment.container_port:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 103
+        name: service.port
+        reason: LiteLLM service and container routing are expected on port 4000.
+    notes: "Runtime contract requires the LiteLLM container to expose port 4000/TCP."
+
+  litellm.deployment.config_mount:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 146
+        name: proxy_config
+        reason: Helm renders LiteLLM proxy config into the runtime config file.
+    notes: "Runtime contract validates only mount path metadata, never config body content."
+
+  litellm.deployment.resources:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 254
+        name: resources.requests.cpu
+        reason: Terraform sets LiteLLM resource requests and limits through Helm values.
+    notes: "Runtime contract checks resource request/limit metadata only."
+
+  litellm.service.type:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract allows ClusterIP and NodePort because routing mode is environment-specific."
+
+  litellm.service.exists:
+    severity: critical
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires Service/litellm to exist in both environments."
+
+  litellm.service.port:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 103
+        name: service.port
+        reason: LiteLLM service port is configured from Terraform.
+    notes: "Runtime contract requires Service/litellm to expose port 4000 and target the LiteLLM app port."
+
+  litellm.service.selector:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires Service/litellm selector metadata to target LiteLLM pods."
+
+  litellm.endpoint.health:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires at least one ready LiteLLM endpoint address and endpoint port 4000."
+
+  litellm.endpoint.exists:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires Endpoint/litellm metadata to be present for backend health validation."
+
+  litellm.ingress.exists:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract requires Ingress/litellm to exist when LiteLLM is expected to be ALB-routed."
+
+  litellm.ingress.class:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 300
+        name: ingress.className
+        reason: LiteLLM Helm ingress class is set from Terraform.
+    notes: "Runtime contract validates ALB ingress class metadata."
+
+  litellm.ingress.path:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 315
+        name: ingress.hosts[0].paths[0].path
+        reason: LiteLLM Helm ingress path is set from Terraform.
+    notes: "Runtime contract requires Ingress/litellm to include path '/'."
+
+  litellm.ingress.backend:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract validates backend service metadata only."
+
+  litellm.hpa.optional:
+    severity: info
+    compare_mode: exact
+    review_needed: false
+    notes: "LiteLLM HPA is optional and may differ by environment."
+
+  litellm.hpa.health:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "When LiteLLM HPA exists, runtime contract validates safe HPA health metadata."
+
+  litellm.pod.health:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Runtime contract checks active LiteLLM app pod health and ignores completed job pods."
+
+  # --- Secret/litellm-dbcredentials keys ---
+  # These keys are from the litellm-dbcredentials Kubernetes Secret.
+  # Values are never collected; these rules validate key presence only.
+  password:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Secret metadata-only: key presence only."
+
+  postgres-password:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Secret metadata-only: key presence only."
+
+  username:
+    severity: info
+    compare_mode: exact
+    review_needed: false
+    notes: "Secret metadata-only: key presence only."
+
+  # --- Secret/litellm-masterkey keys ---
+  masterkey:
+    severity: warning
+    compare_mode: exact
+    review_needed: false
+    notes: "Secret metadata-only: key presence only."
+
+resource_rules:
+  - id: ignore-litellm-config-configmap
+    kind: ConfigMap
+    name_pattern: "^litellm-config$"
+    compare_mode: ignore
+    severity: ignore
+    reason: "LiteLLM config.yaml may contain sensitive provider/model configuration; skip full ConfigMap comparison until redacted structural validation exists."
+    source_refs:
+      - type: terraform
+        file: aws/litellm/litellm-core.tf
+        line: 146
+        name: proxy_config
+        reason: Helm values can render the LiteLLM ConfigMap body.
+  - id: ignore-kube-root-ca-configmap
+    kind: ConfigMap
+    name_pattern: "^kube-root-ca\\.crt$"
+    compare_mode: ignore
+    severity: ignore
+    reason: "Kubernetes-generated root CA bundle differs per cluster."
+  - id: ignore-litellm-helm-release-secrets
+    kind: Secret
+    name_pattern: "^sh\\.helm\\.release\\.v1\\.litellm\\.v\\d+$"
+    compare_mode: ignore
+    severity: ignore
+    reason: "Helm release revision secrets are generated metadata and may contain rendered sensitive values."
+  - id: ignore-dynatrace-bootstrapper-secrets
+    kind: Secret
+    name_pattern: "^dynatrace-bootstrapper-.*$"
+    compare_mode: ignore
+    severity: ignore
+    reason: "Dynatrace bootstrapper secrets are platform-generated metadata."

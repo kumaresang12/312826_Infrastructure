@@ -63,6 +63,16 @@
       "description": "Unified Marketing Platform",
       "modules": ["foundation", "aurora", "keycloak", "litellm", "temporal", "milvus", "redis", "minio"]
     },
+    "construct": {
+      "displayName": "Construct",
+      "description": "Construct development platform",
+      "modules": ["foundation", "aurora", "keycloak"]
+    },
+    "talent_acquisition": {
+      "displayName": "Talent Acquisition",
+      "description": "Talent Acquisition Platform",
+      "modules": ["foundation", "aurora", "keycloak", "litellm"]
+    },
     "full_platform": {
       "displayName": "Full Platform",
       "description": "Complete RIAI platform with all Products",

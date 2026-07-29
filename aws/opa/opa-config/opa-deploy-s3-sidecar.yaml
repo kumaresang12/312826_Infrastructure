@@ -67,7 +67,7 @@ spec:
 
         # OPA pulls bundle from the sidecar
         - name: opa
-          image: openpolicyagent/opa:0.68.0
+          image: openpolicyagent/opa:0.68.0-static
           args:
             - "run"
             - "--server"

@@ -34,6 +34,7 @@ from canvas.canvas_backend_sanity import check_canvas_backend_health_db_endpoint
 from canvas.canvas_backend_sanity import check_canvas_backend_health_ready_endpoint as canvas_check_health_ready_endpoint  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from litellm.litellm_sanity import check_public_model_hub_info as litellm_check_public_model_hub_info  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from litellm.litellm_sanity import check_health as litellm_check_health  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from litellm.litellm_sanity import check_auth_required_endpoint_reachability as litellm_check_auth_required_endpoint_reachability  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from minio.minio_sanity import check_console as minio_check_console  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from minio.minio_sanity import check_health_cluster as minio_check_health_cluster  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from minio.minio_sanity import check_health_live as minio_check_health_live  # noqa: E402  # pylint: disable=wrong-import-position,import-error
@@ -94,6 +95,16 @@ KEYCLOAK_REALM: Final[str] = os.getenv("KEYCLOAK_REALM", "riai-sec").strip()
 LITELLM_PUBLIC_BASE_ENDPOINT: Final[str] = os.getenv(
     "LITELLM_PUBLIC_BASE_ENDPOINT",
     f"{BASE_URL}/litellm",
+).strip()
+
+LITELLM_AZURE_ANTHROPIC_PUBLIC_ENDPOINT: Final[str] = os.getenv(
+    "LITELLM_AZURE_ANTHROPIC_PUBLIC_ENDPOINT",
+    f"{LITELLM_PUBLIC_BASE_ENDPOINT}/azure-anthropic",
+).strip()
+
+LITELLM_AZURE_ANTHROPIC_FILES_PUBLIC_ENDPOINT: Final[str] = os.getenv(
+    "LITELLM_AZURE_ANTHROPIC_FILES_PUBLIC_ENDPOINT",
+    f"{LITELLM_PUBLIC_BASE_ENDPOINT}/azure-anthropic-files",
 ).strip()
 
 
@@ -750,7 +761,6 @@ def check_keycloak_authentication(
             )
             return False, None
 
-        required_audience = "integration-hub-backend-core"
         access_token = str(payload.get("access_token", ""))
 
         try:
@@ -766,6 +776,7 @@ def check_keycloak_authentication(
 
         # Validate that the access token contains the expected audience claim to ensure it's correctly issued for the intended recipient (the Integration Hub backend).
         # Deactivated for now since the token issued by Keycloak in this environment doesn't include the aud claim, but we can re-enable this check in the future once the token configuration is updated to include it.
+        # required_audience = "integration-hub-backend-core"
         # if not _jwt_has_audience(jwt_payload, required_audience):
         #     results.add_failed(
         #         FUNCTION_NAME,
@@ -850,6 +861,26 @@ def check_litellm_public_endpoints() -> None:
         component_name_friendly=COMPONENT_NAME_FRIENDLY,
         run_logger=logger,
         run_results=results,
+    )
+
+    # TC-PUB-LITELLM-003 - Endpoint: {LITELLM_PUBLIC_BASE_ENDPOINT}/azure-anthropic
+    litellm_check_auth_required_endpoint_reachability(
+        endpoint_url=LITELLM_AZURE_ANTHROPIC_PUBLIC_ENDPOINT,
+        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        component_name_friendly=f"{COMPONENT_NAME_FRIENDLY} Azure Anthropic",
+        run_logger=logger,
+        run_results=results,
+        test_case="TC-PUB-LITELLM-003",
+    )
+
+    # TC-PUB-LITELLM-004 - Endpoint: {LITELLM_PUBLIC_BASE_ENDPOINT}/azure-anthropic-files
+    litellm_check_auth_required_endpoint_reachability(
+        endpoint_url=LITELLM_AZURE_ANTHROPIC_FILES_PUBLIC_ENDPOINT,
+        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        component_name_friendly=f"{COMPONENT_NAME_FRIENDLY} Azure Anthropic Files",
+        run_logger=logger,
+        run_results=results,
+        test_case="TC-PUB-LITELLM-004",
     )
 
 

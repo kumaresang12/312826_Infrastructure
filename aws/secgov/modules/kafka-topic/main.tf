@@ -28,4 +28,5 @@ resource "kubernetes_manifest" "topic" {
       }
     }
   }
+
 }

@@ -55,3 +55,91 @@ output "keycloak_backend_client_id" {
   value       = keycloak_openid_client.enterprise_memory_backend.client_id
 }
 
+output "keycloak_backend_client_uuid" {
+  description = "Keycloak internal UUID of the Enterprise Memory Backend client"
+  value       = keycloak_openid_client.enterprise_memory_backend.id
+}
+
+# =============================================================================
+# Enterprise Memory Module Aurora Database Outputs
+# =============================================================================
+
+output "enterprisememory_db_namespace" {
+  description = "Kubernetes namespace where Enterprise Memory DB is deployed"
+  value       = kubernetes_namespace.enterprisememory_db.metadata[0].name
+}
+
+output "ssm_enterprisememory_db_user_paths" {
+  description = "SSM parameter paths for Enterprise Memory database usernames (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.enterprisememory_db_user : k => v.name }
+}
+
+output "ssm_enterprisememory_db_password_paths" {
+  description = "SSM parameter paths for Enterprise Memory database passwords (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.enterprisememory_db_password : k => v.name }
+  sensitive   = true
+}
+
+output "ssm_enterprisememory_db_name_paths" {
+  description = "SSM parameter paths for Enterprise Memory database names (by logical key)"
+  value       = { for k, v in aws_ssm_parameter.enterprisememory_db_name : k => v.name }
+}
+
+output "enterprisememory_database_names" {
+  description = "Enterprise Memory database names by logical key"
+  value       = { for k, v in local.enterprisememory_databases_resolved : k => v.database_name }
+  sensitive   = true
+}
+
+output "enterprisememory_database_host" {
+  description = "Enterprise Memory database host (Aurora endpoint)"
+  value       = var.aurora_endpoint
+  sensitive   = true
+}
+
+output "enterprisememory_database_port" {
+  description = "Enterprise Memory database port"
+  value       = var.postgresql_port
+  sensitive   = true
+}
+
+output "enterprisememory_database_users" {
+  description = "Enterprise Memory database usernames by logical key"
+  value       = { for k, v in local.enterprisememory_databases_resolved : k => v.db_user }
+  sensitive   = true
+}
+
+output "enterprisememory_database_passwords" {
+  description = "Enterprise Memory database passwords by logical key"
+  value       = { for k, v in local.enterprisememory_databases_resolved : k => v.db_password }
+  sensitive   = true
+}
+
+output "enterprisememory_database_urls" {
+  description = "Enterprise Memory database connection URLs by logical key"
+  value = {
+    for k, v in local.enterprisememory_databases_resolved :
+    k => "postgresql://${v.db_user}:${v.db_password}@${var.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
+  }
+  sensitive = true
+}
+
+output "enterprise_memory_manager_role_id" {
+  description = "Keycloak role ID for enterprise-memory-web-core manager"
+  value       = keycloak_role.enterprise_memory_manager.id
+}
+
+output "enterprise_memory_viewer_role_id" {
+  description = "Keycloak role ID for enterprise-memory-web-core viewer"
+  value       = keycloak_role.enterprise_memory_viewer.id
+}
+
+output "enterprise_memory_backend_manager_role_id" {
+  description = "Keycloak role ID for enterprise-memory-backend-core manager"
+  value       = keycloak_role.enterprise_memory_backend_manager.id
+}
+
+output "enterprise_memory_backend_viewer_role_id" {
+  description = "Keycloak role ID for enterprise-memory-backend-core viewer"
+  value       = keycloak_role.enterprise_memory_backend_viewer.id
+}

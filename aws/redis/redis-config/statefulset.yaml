@@ -1,7 +1,7 @@
 # =============================================================================
 # Redis StatefulSet
 # =============================================================================
-# Deploys Redis using official redis:7-alpine image
+# Deploys Redis using official redis:8-alpine image
 # Based on: devops/kubernetes/infrastructure/redis/statefulset.yaml
 # =============================================================================
 apiVersion: apps/v1

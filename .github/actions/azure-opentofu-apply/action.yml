@@ -1,0 +1,94 @@
+# =============================================================================
+# Azure OpenTofu Apply - Composite Action
+# =============================================================================
+# Azure equivalent of the AWS opentofu-apply action. Re-initializes the
+# azurerm backend (the runner is a fresh job that downloaded the plan
+# artifact), then applies the SAVED plan file produced by azure-opentofu-plan.
+# Applying the saved plan guarantees the apply matches exactly what was
+# reviewed (including a destroy plan when stage = destroy).
+#
+# Usage:
+#   - uses: ./.github/actions/azure-opentofu-apply
+#     with:
+#       working-directory:       'azure/foundation'
+#       application-name:        'foundation'
+#       environment:             'devops18'
+#       backend-storage-account: ${{ vars.OT_BACKEND_STORAGE_ACCOUNT_SANDBOX }}
+#       backend-container:       ${{ vars.OT_BACKEND_CONTAINER_SANDBOX }}
+#       backend-resource-group:  ${{ vars.OT_BACKEND_RG_SANDBOX }}
+# =============================================================================
+
+name: 'Azure OpenTofu Apply'
+description: 'Apply a saved OpenTofu plan against the azurerm backend'
+
+inputs:
+  working-directory:
+    description: 'Working directory containing the Terraform files + saved plan'
+    required: true
+  application-name:
+    description: 'Application name for state file naming'
+    required: true
+  environment:
+    description: 'Target environment name'
+    required: true
+  backend-storage-account:
+    description: 'Storage account for state storage'
+    required: true
+  backend-container:
+    description: 'Blob container for state'
+    required: false
+    default: 'tfstate'
+  backend-resource-group:
+    description: 'Resource group of the backend storage account'
+    required: true
+  plan-file:
+    description: 'Saved plan file to apply'
+    required: false
+    default: 'tfplan'
+
+outputs:
+  applied:
+    description: 'Whether apply was successful'
+    value: ${{ steps.apply.outputs.applied }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Fix Provider Permissions
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        if [ -d ".terraform/providers" ]; then
+          echo "=> Fixing provider permissions (lost during artifact download)..."
+          find .terraform/providers -type f -name "terraform-provider-*" -exec chmod +x {} \;
+          echo "✅ Provider permissions fixed"
+        fi
+
+    - name: OpenTofu Init
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        STATE_KEY="${{ inputs.application-name }}_${{ inputs.environment }}.tfstate"
+        echo "📦 Re-initializing azurerm backend (key ${STATE_KEY})..."
+        tofu init \
+          -backend-config="resource_group_name=${{ inputs.backend-resource-group }}" \
+          -backend-config="storage_account_name=${{ inputs.backend-storage-account }}" \
+          -backend-config="container_name=${{ inputs.backend-container }}" \
+          -backend-config="key=${STATE_KEY}" \
+          -backend-config="use_oidc=true" \
+          -backend-config="use_azuread_auth=true"
+
+    - name: OpenTofu Apply
+      id: apply
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: |
+        PLAN_FILE="${{ inputs.plan-file }}"
+        if [ ! -f "$PLAN_FILE" ]; then
+          echo "❌ Saved plan file '$PLAN_FILE' not found in $(pwd)"
+          exit 1
+        fi
+        echo "=> Applying saved plan '$PLAN_FILE'..."
+        tofu apply -auto-approve "$PLAN_FILE"
+        echo "applied=true" >> "$GITHUB_OUTPUT"
+        echo "✅ Apply completed"

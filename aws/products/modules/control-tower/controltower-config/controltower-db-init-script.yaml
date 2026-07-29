@@ -1,0 +1,62 @@
+# =============================================================================
+# Control Tower Module Aurora Database Init Script ConfigMap
+# =============================================================================
+# Contains SQL to:
+# - Create/update database user
+# - Create schema and apply grants
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: controltower-db-init-script-${resource_name}
+  namespace: ${namespace}
+  labels:
+    app: control-tower
+    component: db-init
+data:
+  init.sql: |
+    -- =============================================================================
+    -- Control Tower Database Initialization Script
+    -- =============================================================================
+
+    -- Create the application user if it doesn't exist
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = '${controltower_db_user}') THEN
+        CREATE USER ${controltower_db_user} WITH PASSWORD '${controltower_db_password}';
+        RAISE NOTICE 'User ${controltower_db_user} created successfully';
+      ELSE
+        ALTER USER ${controltower_db_user} WITH PASSWORD '${controltower_db_password}';
+        RAISE NOTICE 'User ${controltower_db_user} already exists, password updated';
+      END IF;
+    END
+    $$;
+
+    -- Grant the app role to the current admin so the admin can transfer
+    -- ownership of the schema to the app user (required by PostgreSQL).
+    GRANT ${controltower_db_user} TO CURRENT_USER;
+
+    -- Create the module schema owned by the app user.
+    -- If the schema was previously created under the admin role, the
+    -- following ALTER SCHEMA re-owners it idempotently.
+    CREATE SCHEMA IF NOT EXISTS ${controltower_db_schema} AUTHORIZATION ${controltower_db_user};
+    ALTER  SCHEMA ${controltower_db_schema} OWNER TO ${controltower_db_user};
+
+    -- Database-level access for the app user
+    GRANT CONNECT ON DATABASE ${database_name} TO ${controltower_db_user};
+
+    -- Allow the app user to create its own objects in the public schema too.
+    -- Objects created there will be owned by the app user (full DDL/DML on
+    -- those objects). Ownership of the public schema itself is left with
+    -- the DB admin (pg_database_owner / admin role).
+    GRANT USAGE, CREATE ON SCHEMA public TO ${controltower_db_user};
+
+    -- Set default search_path: unqualified references resolve to the module
+    -- schema first, then to public (needed for extension functions, etc.).
+    ALTER USER ${controltower_db_user} SET search_path TO ${controltower_db_schema}, public;
+
+    DO $$
+    BEGIN
+      RAISE NOTICE 'Control Tower DB user and grants configured successfully';
+    END
+    $$;

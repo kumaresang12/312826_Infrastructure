@@ -113,7 +113,7 @@ aws/milvus/tfvars/
    ```bash
    tofu init \
      -backend-config="bucket=devops-ot-statefiles-sandbox" \
-     -backend-config="key=milvus_devops03.tfstate" \
+     -backend-config="key=milvus_devops18.tfstate" \
      -backend-config="region=us-east-1" \
      -backend-config="encrypt=true"
    ```
@@ -122,7 +122,7 @@ aws/milvus/tfvars/
    ```bash
    tofu plan \
      -var="aws_region=us-east-1" \
-     -var="environment_name=devops03" \
+     -var="environment_name=devops18" \
      -var="environment_type=sandbox" \
      -var-file="tfvars/base.tfvars" \
      -var-file="tfvars/sandbox.tfvars"
@@ -132,7 +132,7 @@ aws/milvus/tfvars/
    ```bash
    tofu apply \
      -var="aws_region=us-east-1" \
-     -var="environment_name=devops03" \
+     -var="environment_name=devops18" \
      -var="environment_type=sandbox" \
      -var-file="tfvars/base.tfvars" \
      -var-file="tfvars/sandbox.tfvars"
@@ -145,7 +145,7 @@ aws/milvus/tfvars/
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `aws_region` | AWS region | `us-east-1` |
-| `environment_name` | Environment name (for SSM paths) | `devops03` |
+| `environment_name` | Environment name (for SSM paths) | `devops18` |
 | `environment_type` | Environment type | `sandbox` |
 
 ### Optional Variables

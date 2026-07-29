@@ -10,7 +10,7 @@ variable "aws_region" {
 # =============================================================================
 
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths and resource naming (e.g., devops03, prod01)"
+  description = "Environment name used for SSM parameter paths and resource naming (e.g., devops18, prod01)"
   type        = string
 }
 
@@ -22,7 +22,7 @@ variable "environment_type" {
 
 # Client Configuration
 variable "client_id" {
-  description = "Client identifier (e.g., devops03, pesb01)"
+  description = "Client identifier (e.g., devops18, pesb01)"
   type        = string
 }
 
@@ -48,6 +48,24 @@ variable "airid" {
   description = "Accenture AIR ID for cost allocation tagging"
   type        = string
   default     = "312826"
+}
+
+variable "subdomain_name" {
+  description = <<-EOT
+    Subdomain for external URLs (optional).
+    If empty, uses environment_name.
+    
+    Use this to decouple the external URL from the internal environment name:
+    - environment_name = "devops20"     (for SSM paths, AWS resources, tags)
+    - subdomain_name   = "devops20-bg"  (for external URLs only)
+    
+    Example: With subdomain_name="devops20-bg" and domain_name="reinventionai.accenture.com",
+    all external URLs become: https://devops20-bg.reinventionai.accenture.com
+    
+    This is typically set via GitHub Environment Variable: SUBDOMAIN_NAME
+  EOT
+  type        = string
+  default     = ""
 }
 
 # =============================================================================
@@ -459,7 +477,7 @@ variable "metrics_server_chart_version" {
 # =============================================================================
 # These variables enable dynamic URL construction using the pattern:
 #   https://{environment_name}.{domain_name}/{service}
-# Example: https://devops03.riai.accenture.com/keycloak
+# Example: https://devops18.riai.accenture.com/keycloak
 # =============================================================================
 
 variable "domain_name" {
@@ -698,133 +716,3 @@ variable "prisma_defender_install_bundle" {
   }
 }
 
-# =============================================================================
-# Dynatrace Configuration
-# =============================================================================
-# Deploys Dynatrace Operator and DynKube CR for full-stack EKS observability.
-# Requires API and data ingest tokens from Dynatrace tenant.
-# =============================================================================
-
-variable "enable_dynatrace" {
-  description = "Enable Dynatrace operator deployment (Phase 1)"
-  type        = bool
-  default     = false
-}
-
-variable "enable_dynakube" {
-  description = "Enable DynKube CR deployment (Phase 2 — requires operator to be deployed first)"
-  type        = bool
-  default     = false
-}
-
-variable "dynatrace_api_url" {
-  description = "Dynatrace tenant API URL (e.g., https://<env-id>.live.dynatrace.com/api)"
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = !var.enable_dynatrace || var.dynatrace_api_url != ""
-    error_message = "dynatrace_api_url must not be empty when enable_dynatrace is true."
-  }
-}
-
-variable "dynatrace_api_token" {
-  description = "Dynatrace API token. Passed via -var from GitHub secret DYNATRACE_API_TOKEN."
-  type        = string
-  default     = ""
-  sensitive   = true
-
-  validation {
-    condition     = !var.enable_dynatrace || var.dynatrace_api_token != ""
-    error_message = "dynatrace_api_token must not be empty when enable_dynatrace is true. Provide via -var or TF_VAR_dynatrace_api_token."
-  }
-}
-
-variable "dynatrace_data_ingest_token" {
-  description = "Dynatrace data ingest token. Passed via -var from GitHub secret DYNATRACE_DATA_INGEST_TOKEN."
-  type        = string
-  default     = ""
-  sensitive   = true
-
-  validation {
-    condition     = !var.enable_dynatrace || var.dynatrace_data_ingest_token != ""
-    error_message = "dynatrace_data_ingest_token must not be empty when enable_dynatrace is true. Provide via -var or TF_VAR_dynatrace_data_ingest_token."
-  }
-}
-
-variable "dynatrace_operator_chart_version" {
-  description = "Dynatrace Operator Helm chart version"
-  type        = string
-  default     = "1.8.1"
-}
-
-variable "dynatrace_skip_cert_check" {
-  description = "Skip TLS certificate validation for Dynatrace"
-  type        = bool
-  default     = false
-}
-
-variable "dynatrace_activegate_capabilities" {
-  description = "ActiveGate capabilities to enable"
-  type        = list(string)
-  default     = ["routing", "kubernetes-monitoring", "dynatrace-api"]
-}
-
-variable "dynatrace_activegate_resources" {
-  description = "Resource requests/limits for ActiveGate"
-  type = object({
-    requests_cpu    = string
-    requests_memory = string
-    limits_cpu      = string
-    limits_memory   = string
-  })
-  default = {
-    requests_cpu    = "500m"
-    requests_memory = "6Gi"
-    limits_cpu      = "1000m"
-    limits_memory   = "6Gi"
-  }
-}
-
-variable "dynatrace_enable_log_monitoring" {
-  description = "Enable Dynatrace log monitoring"
-  type        = bool
-  default     = true
-}
-
-variable "dynatrace_enable_metadata_enrichment" {
-  description = "Enable Dynatrace metadata enrichment"
-  type        = bool
-  default     = true
-}
-
-# =============================================================================
-# Dynatrace S3 Log Forwarder Configuration
-# =============================================================================
-# Forwards ALB access logs from S3 to Dynatrace via Lambda.
-# Requires ALB access logs to be enabled (alb_enable_access_logs = true).
-# =============================================================================
-
-variable "enable_dynatrace_s3_log_forwarder" {
-  description = "Enable Dynatrace S3 log forwarder for ALB access logs"
-  type        = bool
-  default     = false
-}
-
-variable "dynatrace_s3_forwarder_image_tag" {
-  description = "Image tag for the dynatrace-aws-s3-log-forwarder container in ECR"
-  type        = string
-  default     = "v0.6.7-x86_64"
-}
-
-variable "dynatrace_s3_forwarder_memory_size" {
-  description = "Memory size in MB for the S3 log forwarder Lambda function"
-  type        = number
-  default     = 256
-}
-
-variable "dynatrace_s3_forwarder_max_concurrency" {
-  description = "Maximum concurrent Lambda executions for the S3 log forwarder"
-  type        = number
-  default     = 10
-}

@@ -1,0 +1,68 @@
+# =============================================================================
+# Key Vault - Read Dependencies from Upstream Pipelines  (TEMPLATE)
+# =============================================================================
+# Azure twin of aws/<module>/ssm-inputs.tf. Copy into a module as
+# `kv-inputs.tf` when that module is migrated, then replace the example keys
+# with the real upstream values this module depends on.
+#
+# Pattern mirrors kv-outputs.tf.example: one Key Vault per
+# subscription/account_type, environment encoded in the secret-name prefix,
+# AWS SSM path flattened to a valid Key Vault secret name (/, _ -> -).
+#
+# Required providers: azurerm >= 4.0
+# Required variables : environment_name, client_id, key_vault_name
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Reference the shared handover Key Vault (created out-of-band).
+# -----------------------------------------------------------------------------
+data "azurerm_key_vault" "handover" {
+  name                = var.key_vault_name
+  resource_group_name = var.key_vault_resource_group_name
+}
+
+# -----------------------------------------------------------------------------
+# Secret-name builder (same flattening rule as kv-outputs.tf.example)
+# -----------------------------------------------------------------------------
+locals {
+  kv_prefix = "${var.environment_name}-${var.client_id}"
+
+  # Logical "<category>/<key>" paths this module CONSUMES (written by upstream
+  # pipelines). Mirror the names read in the AWS ssm-inputs.tf.
+  kv_input_paths = {
+    vpc_id             = "network/vpc_id"
+    vpc_cidr           = "network/vpc_cidr"
+    eks_subnet_ids     = "network/eks_subnet_ids"
+    gateway_subnet_ids = "network/gateway_subnet_ids"
+    # ... add this module's real dependencies ...
+  }
+
+  kv_input_names = {
+    for k, path in local.kv_input_paths :
+    k => replace(replace("${local.kv_prefix}-${path}", "/", "-"), "_", "-")
+  }
+}
+
+# -----------------------------------------------------------------------------
+# Read each dependency. A missing secret fails the plan here — the Key Vault
+# equivalent of the AWS `validate-environment` precheck that required SSM keys
+# exist before plan/apply.
+# -----------------------------------------------------------------------------
+data "azurerm_key_vault_secret" "inputs" {
+  for_each = local.kv_input_names
+
+  name         = each.value
+  key_vault_id = data.azurerm_key_vault.handover.id
+}
+
+# -----------------------------------------------------------------------------
+# Resolved values (mirrors the AWS ssm-inputs.tf `resolved_*` locals).
+# Comma-separated lists are split exactly like the AWS module did.
+# -----------------------------------------------------------------------------
+locals {
+  resolved_vnet_id   = data.azurerm_key_vault_secret.inputs["vpc_id"].value
+  resolved_vnet_cidr = data.azurerm_key_vault_secret.inputs["vpc_cidr"].value
+
+  resolved_eks_subnet_ids     = split(",", data.azurerm_key_vault_secret.inputs["eks_subnet_ids"].value)
+  resolved_gateway_subnet_ids = split(",", data.azurerm_key_vault_secret.inputs["gateway_subnet_ids"].value)
+}

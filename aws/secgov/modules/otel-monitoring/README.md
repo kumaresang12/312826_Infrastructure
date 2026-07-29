@@ -223,7 +223,7 @@ metadata:
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `aws_region` | string | — | AWS region |
-| `environment_name` | string | — | Environment identifier (e.g., `devops03`) |
+| `environment_name` | string | — | Environment identifier (e.g., `devops18`) |
 | `client_id` | string | — | Client identifier for tagging |
 | `eks_cluster_name` | string | — | EKS cluster name |
 | `eks_oidc_provider_arn` | string | — | EKS OIDC provider ARN for IRSA |
@@ -498,7 +498,7 @@ metadata:
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `aws_region` | string | — | AWS region |
-| `environment_name` | string | — | Environment identifier (e.g., `devops03`) |
+| `environment_name` | string | — | Environment identifier (e.g., `devops18`) |
 | `client_id` | string | — | Client identifier for tagging |
 | `eks_cluster_name` | string | — | EKS cluster name |
 | `eks_oidc_provider_arn` | string | — | EKS OIDC provider ARN for IRSA |

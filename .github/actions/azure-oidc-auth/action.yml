@@ -1,0 +1,56 @@
+# =============================================================================
+# Azure OIDC Auth - Composite Action
+# =============================================================================
+# Azure equivalent of the AWS aws-oidc-auth action. Authenticates the GitHub
+# Actions runner to Azure using OpenID Connect (federated credentials), i.e.
+# WITHOUT any long-lived client secret. The federated credentials are created
+# by azure/iam-bootstrap (step 1) for each (repo, environment) pair.
+#
+# It runs azure/login@v2 AND exports the ARM_* environment variables that the
+# azurerm provider + backend use, so subsequent `tofu` steps authenticate with
+# the same OIDC identity (ARM_USE_OIDC=true).
+#
+# Usage:
+#   - uses: ./.github/actions/azure-opentofu/azure-oidc-auth   # (path as placed)
+#     with:
+#       client-id:       ${{ vars.AZURE_CLIENT_ID }}
+#       tenant-id:       ${{ vars.AZURE_TENANT_ID }}
+#       subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+#
+# Requires job permissions: id-token: write, contents: read
+# =============================================================================
+
+name: 'Azure OIDC Auth'
+description: 'Authenticate to Azure via GitHub OIDC (federated credentials, no secret)'
+
+inputs:
+  client-id:
+    description: 'Entra ID Application (client) ID of the github-actions-deploy identity'
+    required: true
+  tenant-id:
+    description: 'Entra ID tenant ID'
+    required: true
+  subscription-id:
+    description: 'Target Azure subscription ID'
+    required: true
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Azure Login (OIDC)
+      uses: azure/login@v2
+      with:
+        client-id: ${{ inputs.client-id }}
+        tenant-id: ${{ inputs.tenant-id }}
+        subscription-id: ${{ inputs.subscription-id }}
+
+    - name: Export ARM_* environment variables for OpenTofu
+      shell: bash
+      run: |
+        # The azurerm provider + backend pick these up; ARM_USE_OIDC makes them
+        # request the GitHub OIDC token instead of using a client secret.
+        echo "ARM_USE_OIDC=true" >> "$GITHUB_ENV"
+        echo "ARM_CLIENT_ID=${{ inputs.client-id }}" >> "$GITHUB_ENV"
+        echo "ARM_TENANT_ID=${{ inputs.tenant-id }}" >> "$GITHUB_ENV"
+        echo "ARM_SUBSCRIPTION_ID=${{ inputs.subscription-id }}" >> "$GITHUB_ENV"
+        echo "✅ Azure OIDC environment configured (subscription ${{ inputs.subscription-id }})"

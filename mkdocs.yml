@@ -1,0 +1,68 @@
+site_name: RIAI Infrastructure
+site_url:  https://Accenture-NEU.github.io/312826_Infrastructure/
+
+# theme:
+#   name: material
+#   features:
+#     - navigation.sections
+#     - navigation.top
+#     - toc.integrate
+
+docs_dir: docs # this forces use symlinks for docs outside docs
+copyright: <VERSION>
+theme:
+  name: material
+  font:
+    text: Open Sans
+  palette:
+
+      # Palette toggle for light mode
+      - scheme: default
+        toggle:
+          icon: material/brightness-7
+          name: Switch to dark mode
+
+      # Palette toggle for dark mode
+      - scheme: slate
+        toggle:
+          icon: material/brightness-4
+          name: Switch to light mode
+plugins:
+  - search
+  - include-markdown
+  - git-revision-date-localized
+
+markdown_extensions:
+  - codehilite
+  - admonition
+  - pymdownx.superfences
+  - pymdownx.emoji
+
+
+
+# semi-plausible doc hierarchy
+# note that symlinks are needed for docs outside docs/ 
+nav:
+  - Home: root_readme.md
+  - Architecture:
+      - ALB Listener Priorities: ALB-LISTENER-PRIORITIES.md
+      - Subdomain Migration Analysis: SUBDOMAIN_NAME_MIGRATION_ANALYSIS.md
+      - Environment Config Architecture: environment-config-architecture.png
+  - Rightsizing:
+      - Application Rightsizing: application-rightsizing-recommendations.md
+      - DevOps Rightsizing: devops-rightsizing-recommendations.md
+      - Demo01 Overprovisioning Plan: demo01-overprovisioning-plan.md
+      - Milvus Dedicated Node Group: milvus-dedicated-node-group.md
+  - Runbooks:
+      - EKS Pod Connection: runbooks/eks-pod-connection-runbook.md
+      - EKS Runtime Diagnostics: EKS-RUNTIME-DIAGNOSTICS.md
+      - K8s Resource Rightsizing: runbooks/k8s-resource-rightsizing.md
+      - Kafka Broker Cluster ID Mismatch: runbooks/kafka-broker-cluster-id-mismatch.md
+      - Milvus Pulsar Broker OOM: runbooks/milvus-pulsar-broker-oom.md
+      - Neptune Connectivity: runbooks/neptune-connectivity-work-instruction.md
+      - Nginx Ingress Manual Scaling: runbooks/nginx-ingress-manual-scaling.md
+      - Bedrock Invocation Logging: runbooks/bedrock-invocation-logging.md
+      - CloudWatch Dashboard Monitoring: runbooks/cloudwatch-dashboard-monitoring.md
+      - LLM Observability Dashboard: runbooks/llm-observability-dashboard.md
+  - SRE Apps:
+      - SRE App Deployment: sre-app-deployment.md

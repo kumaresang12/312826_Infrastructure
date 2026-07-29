@@ -1,0 +1,194 @@
+# =============================================================================
+# GitHub Actions Workflow for Network Deployment (Azure)
+# =============================================================================
+# Azure equivalent of cli_network_aws_deployment.yml. Because the Azure network
+# is now an OpenTofu module (azure/network) — unlike the AWS CloudFormation
+# network — this follows the standard OpenTofu plan/apply pattern used by the
+# other Azure component workflows.
+#
+# Deploys the VNet + subnets + NAT Gateway + NSGs and publishes VNet/subnet IDs
+# to the handover Key Vault for downstream modules (foundation, aurora).
+# =============================================================================
+
+name: OT Network Azure Deployment
+run-name: "OT Network Azure Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops18, prod01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options: [plan, apply, destroy]
+        default: 'plan'
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        default: ''
+
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      stage:
+        description: 'Deployment Stage (plan, apply, destroy)'
+        required: true
+        type: string
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of planned changes'
+        value: ${{ jobs.opentofu-plan.outputs.plan_summary }}
+
+env:
+  TOFU_VERSION: '1.10.6'
+  APPLICATION_NAME: 'network'
+  WORKING_DIRECTORY: 'azure/network'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # ============================================
+  # JOB 1: OPENTOFU PLAN
+  # ============================================
+  opentofu-plan:
+    name: OpenTofu Plan - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: read
+    if: inputs.stage == 'plan' || inputs.stage == 'apply' || inputs.stage == 'destroy'
+    outputs:
+      plan_summary: ${{ steps.plan.outputs.plan_summary }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Authenticate to Azure (OIDC)
+        uses: ./.github/actions/azure-oidc-auth
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: OpenTofu Init
+        uses: ./.github/actions/azure-opentofu-init
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-storage-account: ${{ vars[format('OT_BACKEND_STORAGE_ACCOUNT_{0}', vars.ACCOUNT_TYPE_UPPER)] }}
+          backend-container: ${{ vars[format('OT_BACKEND_CONTAINER_{0}', vars.ACCOUNT_TYPE_UPPER)] }}
+          backend-resource-group: ${{ vars[format('OT_BACKEND_RG_{0}', vars.ACCOUNT_TYPE_UPPER)] }}
+
+      - name: Build Additional Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+          # VNet CIDR (required) from the environment variable VNET_BLOCK.
+          if [ -n "${{ vars.VNET_BLOCK }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}vnet_block=${{ vars.VNET_BLOCK }}"$'\n'
+          else
+            echo "❌ ERROR: VNET_BLOCK variable is required in environment ${{ inputs.environment }}"
+            exit 1
+          fi
+          # Optional Hub-Spoke peering wiring.
+          if [ -n "${{ vars.HUB_VIRTUAL_NETWORK_ID }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_hub_peering=true"$'\n'
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}hub_virtual_network_id=${{ vars.HUB_VIRTUAL_NETWORK_ID }}"$'\n'
+          fi
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Plan
+        id: plan
+        uses: ./.github/actions/azure-opentofu-plan
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          location: ${{ vars.LOCATION }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          key-vault-name: ${{ vars.KEY_VAULT_NAME }}
+          key-vault-resource-group: ${{ vars.KEY_VAULT_RESOURCE_GROUP_NAME }}
+          managed-by: ${{ vars.MANAGED_BY }}
+          stage: ${{ inputs.stage }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: ${{ inputs.ot_command_arguments }}
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ inputs.environment }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+          retention-days: 5
+
+  # ============================================
+  # JOB 2: OPENTOFU APPLY
+  # ============================================
+  opentofu-apply:
+    name: OpenTofu Apply - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: opentofu-plan
+    if: inputs.stage == 'apply' || inputs.stage == 'destroy'
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://portal.azure.com
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-${{ env.APPLICATION_NAME }}-${{ inputs.environment }}-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: ./.github/actions/setup-opentofu
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Authenticate to Azure (OIDC)
+        uses: ./.github/actions/azure-oidc-auth
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: OpenTofu Apply
+        uses: ./.github/actions/azure-opentofu-apply
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-storage-account: ${{ vars[format('OT_BACKEND_STORAGE_ACCOUNT_{0}', vars.ACCOUNT_TYPE_UPPER)] }}
+          backend-container: ${{ vars[format('OT_BACKEND_CONTAINER_{0}', vars.ACCOUNT_TYPE_UPPER)] }}
+          backend-resource-group: ${{ vars[format('OT_BACKEND_RG_{0}', vars.ACCOUNT_TYPE_UPPER)] }}

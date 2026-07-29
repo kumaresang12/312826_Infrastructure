@@ -23,8 +23,10 @@ output "enabled_products" {
     var.enable_canvas ? "canvas" : "",
     var.enable_canvas_ide ? "canvas-ide" : "",
     var.enable_control_tower ? "control-tower" : "",
+    var.enable_control_plane ? "control-plane" : "",
     var.enable_enterprise_memory ? "enterprise-memory" : "",
     var.enable_integration_hub ? "integration-hub" : "",
+    var.enable_tools ? "tools" : "",
     var.enable_ump ? "ump" : "",
   ])
 }
@@ -46,6 +48,7 @@ output "marketplace_keycloak_client_id" {
 output "marketplace_url" {
   description = "Marketplace application URL"
   value       = var.enable_marketplace ? module.marketplace[0].marketplace_url : null
+  sensitive   = true
 }
 
 output "marketplace_keycloak_issuer_url" {
@@ -66,6 +69,7 @@ output "canvas_enabled" {
 output "canvas_url" {
   description = "Canvas application URL"
   value       = var.enable_canvas ? module.canvas[0].canvas_url : null
+  sensitive   = true
 }
 
 output "canvas_keycloak_issuer_url" {
@@ -105,11 +109,43 @@ output "control_tower_enabled" {
 output "control_tower_url" {
   description = "Control Tower application URL"
   value       = var.enable_control_tower ? module.control_tower[0].control_tower_url : null
+  sensitive   = true
 }
 
 output "control_tower_keycloak_issuer_url" {
   description = "Keycloak OIDC issuer URL for Control Tower"
   value       = var.enable_control_tower ? module.control_tower[0].keycloak_issuer_url : null
+  sensitive   = true
+}
+
+# =============================================================================
+# Control Plane Outputs (conditional)
+# =============================================================================
+
+output "control_plane_enabled" {
+  description = "Whether Control Plane is enabled"
+  value       = var.enable_control_plane
+}
+
+output "control_plane_url" {
+  description = "Control Plane web application URL"
+  value       = var.enable_control_plane ? module.control_plane[0].control_plane_url : null
+  sensitive   = true
+}
+
+output "control_plane_keycloak_client_id" {
+  description = "Keycloak client ID for Control Plane web"
+  value       = var.enable_control_plane ? module.control_plane[0].keycloak_client_id : null
+}
+
+output "control_plane_keycloak_backend_client_id" {
+  description = "Keycloak client ID for Control Plane Backend"
+  value       = var.enable_control_plane ? module.control_plane[0].keycloak_backend_client_id : null
+}
+
+output "control_plane_keycloak_issuer_url" {
+  description = "Keycloak OIDC issuer URL for Control Plane"
+  value       = var.enable_control_plane ? module.control_plane[0].keycloak_issuer_url : null
   sensitive   = true
 }
 
@@ -125,6 +161,7 @@ output "enterprise_memory_enabled" {
 output "enterprise_memory_url" {
   description = "Enterprise Memory application URL"
   value       = var.enable_enterprise_memory ? module.enterprise_memory[0].enterprise_memory_url : null
+  sensitive   = true
 }
 
 output "enterprise_memory_keycloak_issuer_url" {
@@ -145,6 +182,7 @@ output "integration_hub_enabled" {
 output "integration_hub_url" {
   description = "Integration Hub application URL"
   value       = var.enable_integration_hub ? module.integration_hub[0].integration_hub_url : null
+  sensitive   = true
 }
 
 output "integration_hub_keycloak_issuer_url" {
@@ -165,6 +203,7 @@ output "ump_enabled" {
 output "ump_url" {
   description = "UMP application URL"
   value       = var.enable_ump ? module.ump[0].ump_url : null
+  sensitive   = true
 }
 
 output "ump_keycloak_issuer_url" {
@@ -186,5 +225,193 @@ output "keycloak_realm" {
 output "keycloak_url" {
   description = "Keycloak external URL"
   value       = local.keycloak_external_url
+  sensitive   = true
+}
+
+# =============================================================================
+# Canvas Module Aurora Database Outputs
+# =============================================================================
+
+output "canvas_db_namespace" {
+  description = "Kubernetes namespace where Canvas DB is deployed"
+  value       = var.enable_canvas ? module.canvas[0].canvas_db_namespace : null
+}
+
+output "canvas_database_names" {
+  description = "Canvas database names by logical key"
+  value       = var.enable_canvas ? module.canvas[0].ssm_canvas_db_name_paths : null
+}
+
+output "canvas_database_host" {
+  description = "Canvas database host (Aurora endpoint)"
+  value       = var.enable_canvas ? local.aurora_endpoint : null
+  sensitive   = true
+}
+
+output "canvas_database_port" {
+  description = "Canvas database port"
+  value       = var.enable_canvas ? var.postgresql_port : null
+}
+
+output "canvas_database_users" {
+  description = "SSM parameter paths for canvas database usernames"
+  value       = var.enable_canvas ? module.canvas[0].ssm_canvas_db_user_paths : null
+}
+
+output "canvas_database_passwords" {
+  description = "SSM parameter paths for canvas database passwords"
+  value       = var.enable_canvas ? module.canvas[0].ssm_canvas_db_password_paths : null
+  sensitive   = true
+}
+
+# =============================================================================
+# Control Tower Aurora Database Outputs
+# =============================================================================
+
+output "controltower_db_namespace" {
+  description = "Kubernetes namespace where Control Tower DB is deployed"
+  value       = var.enable_control_tower ? module.control_tower[0].controltower_db_namespace : null
+}
+
+output "controltower_database_names" {
+  description = "Control Tower database names by logical key"
+  value       = var.enable_control_tower ? module.control_tower[0].ssm_controltower_db_name_paths : null
+}
+
+output "controltower_database_host" {
+  description = "Control Tower database host (Aurora endpoint)"
+  value       = var.enable_control_tower ? local.aurora_endpoint : null
+  sensitive   = true
+}
+
+output "controltower_database_port" {
+  description = "Control Tower database port"
+  value       = var.enable_control_tower ? var.postgresql_port : null
+}
+
+output "controltower_database_users" {
+  description = "SSM parameter paths for Control Tower database usernames"
+  value       = var.enable_control_tower ? module.control_tower[0].ssm_controltower_db_user_paths : null
+}
+
+output "controltower_database_passwords" {
+  description = "SSM parameter paths for Control Tower database passwords"
+  value       = var.enable_control_tower ? module.control_tower[0].ssm_controltower_db_password_paths : null
+  sensitive   = true
+}
+
+#output "controltower_database_urls" {
+#  description = "Control Tower database connection URLs by logical key"
+#  value = {
+#    for k, v in var.controltower_databases :
+#    k => "postgresql://${v.db_user}:${(try(v.db_password, "") != "" ? v.db_password : random_password.tools_db_passwords[k].result)}@${local.aurora_endpoint}:${var.postgresql_port}/${v.database_name}?sslmode=${var.postgresql_ssl_mode}"
+#  }
+#  sensitive = true
+#}
+
+# =============================================================================
+# Enterprise Memory Aurora Database Outputs
+# =============================================================================
+
+output "enterprisememory_db_namespace" {
+  description = "Kubernetes namespace where Enterprise Memory DB is deployed"
+  value       = var.enable_enterprise_memory ? module.enterprise_memory[0].enterprisememory_db_namespace : null
+}
+
+output "enterprisememory_database_names" {
+  description = "Enterprise Memory database names by logical key"
+  value       = var.enable_enterprise_memory ? module.enterprise_memory[0].ssm_enterprisememory_db_name_paths : null
+}
+
+output "enterprisememory_database_host" {
+  description = "Enterprise Memory database host (Aurora endpoint)"
+  value       = var.enable_enterprise_memory ? local.aurora_endpoint : null
+  sensitive   = true
+}
+
+output "enterprisememory_database_port" {
+  description = "Enterprise Memory database port"
+  value       = var.enable_enterprise_memory ? var.postgresql_port : null
+}
+
+output "enterprisememory_database_users" {
+  description = "SSM parameter paths for Enterprise Memory database usernames"
+  value       = var.enable_enterprise_memory ? module.enterprise_memory[0].ssm_enterprisememory_db_user_paths : null
+}
+
+output "enterprisememory_database_passwords" {
+  description = "SSM parameter paths for Enterprise Memory database passwords"
+  value       = var.enable_enterprise_memory ? module.enterprise_memory[0].ssm_enterprisememory_db_password_paths : null
+  sensitive   = true
+}
+
+# =============================================================================
+# Integration Hub Aurora Database Outputs
+# =============================================================================
+
+output "integration_hub_db_namespace" {
+  description = "Kubernetes namespace where Integration Hub DB is deployed"
+  value       = var.enable_integration_hub ? module.integration_hub[0].integration_hub_db_namespace : null
+}
+output "integrationhub_database_names" {
+  description = "Integration Hub database names by logical key"
+  value       = var.enable_integration_hub ? module.integration_hub[0].ssm_integrationhub_db_name_paths : null
+}
+
+output "integrationhub_database_host" {
+  description = "Integration Hub database host (Aurora endpoint)"
+  value       = var.enable_integration_hub ? local.aurora_endpoint : null
+  sensitive   = true
+}
+
+output "integrationhub_database_port" {
+  description = "Integration Hub database port"
+  value       = var.enable_integration_hub ? var.postgresql_port : null
+}
+
+output "integrationhub_database_users" {
+  description = "SSM parameter paths for Integration Hub database usernames"
+  value       = var.enable_integration_hub ? module.integration_hub[0].ssm_integrationhub_db_user_paths : null
+}
+
+output "integrationhub_database_passwords" {
+  description = "SSM parameter paths for Integration Hub database passwords"
+  value       = var.enable_integration_hub ? module.integration_hub[0].ssm_integrationhub_db_password_paths : null
+  sensitive   = true
+}
+
+# =============================================================================
+# Tools Aurora Database Outputs
+# =============================================================================
+
+output "tools_db_namespace" {
+  description = "Kubernetes namespace where Tools DB is deployed"
+  value       = var.enable_tools ? module.tools[0].tools_db_namespace : null
+}
+
+output "tools_database_names" {
+  description = "SSM parameter paths for Tools database names"
+  value       = var.enable_tools ? module.tools[0].ssm_tools_db_name_paths : null
+}
+
+output "tools_database_host" {
+  description = "Tools database host (Aurora endpoint)"
+  value       = var.enable_tools ? module.tools[0].tools_database_host : null
+  sensitive   = true
+}
+
+output "tools_database_port" {
+  description = "Tools database port"
+  value       = var.enable_tools ? module.tools[0].tools_database_port : null
+}
+
+output "tools_database_users" {
+  description = "SSM parameter paths for Tools database usernames"
+  value       = var.enable_tools ? module.tools[0].ssm_tools_db_user_paths : null
+}
+
+output "tools_database_passwords" {
+  description = "SSM parameter paths for Tools database passwords"
+  value       = var.enable_tools ? module.tools[0].ssm_tools_db_password_paths : null
   sensitive   = true
 }

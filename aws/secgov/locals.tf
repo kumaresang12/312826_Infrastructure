@@ -14,6 +14,10 @@ locals {
   # Aurora Configuration (optional SSM override)
   aurora_endpoint = var.enable_audit && var.use_aurora_ssm ? data.aws_ssm_parameter.aurora_endpoint[0].value : var.aurora_endpoint
 
+  # OPA Management PostgreSQL DSN constructed from audit database variables
+  # Only construct if password is provided; otherwise let var.opa_mgmt_postgres_dsn override
+  opa_mgmt_postgres_dsn_constructed = var.audit_db_password != "" ? "postgresql://${var.audit_db_user}:${var.audit_db_password}@${local.aurora_endpoint}:${var.postgresql_port}/${var.audit_database_name}" : ""
+
   # Keycloak external URL — always sourced from SSM; used for outputs and SSM writes
   # so downstream consumers receive the stable ingress URL, not a CI tunnel address.
   # Condition covers both tenant setup (tenant_a realm) and secgov realm (riai-sec).
@@ -60,6 +64,47 @@ locals {
       # Must match var.kafka_topic_traces default ("otel-traces") and ADOT receiver topic.
       topic_name = var.kafka_topic_traces
       partitions = var.kafka_topic_partitions.otel_traces
+    }
+    # OPA management consumer topics (RIAI-11131)
+    "opa-create" = {
+      topic_name = "opa_create"
+      partitions = var.kafka_topic_partitions.opa_create
+    }
+    "opa-update" = {
+      topic_name = "opa_update"
+      partitions = var.kafka_topic_partitions.opa_update
+    }
+    "opa-delete" = {
+      topic_name = "opa_delete"
+      partitions = var.kafka_topic_partitions.opa_delete
+    }
+    "opa-manage-workspace" = {
+      topic_name = "opa_manage_workspace"
+      partitions = var.kafka_topic_partitions.opa_manage_workspace
+    }
+    "opa-upsert-workspace" = {
+      topic_name = "opa_upsert_workspace"
+      partitions = var.kafka_topic_partitions.opa_upsert_workspace
+    }
+    "opa-upsert-workspace-role" = {
+      topic_name = "opa_upsert_workspace_role"
+      partitions = var.kafka_topic_partitions.opa_upsert_workspace_role
+    }
+    "opa-upsert-workspace-action" = {
+      topic_name = "opa_upsert_workspace_action"
+      partitions = var.kafka_topic_partitions.opa_upsert_workspace_action
+    }
+    "opa-delete-workspace" = {
+      topic_name = "opa_delete_workspace"
+      partitions = var.kafka_topic_partitions.opa_delete_workspace
+    }
+    "opa-delete-workspace-role" = {
+      topic_name = "opa_delete_workspace_role"
+      partitions = var.kafka_topic_partitions.opa_delete_workspace_role
+    }
+    "opa-delete-workspace-action" = {
+      topic_name = "opa_delete_workspace_action"
+      partitions = var.kafka_topic_partitions.opa_delete_workspace_action
     }
   }
 

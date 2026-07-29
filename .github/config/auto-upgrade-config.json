@@ -1,0 +1,37 @@
+{
+  "_comment": "Auto Environment Upgrade Configuration - ot_auto_environment_upgrade.yml",
+  
+  "branchMapping": {
+    "dev": ["devops15"],
+    "release": [],
+    "main": []
+  },
+
+  "defaults": {
+    "deploy_network": false,
+    "deploy_foundation": true,
+    "deploy_aurora": true,
+    "require_dns_approval": false,
+    "deploy_keycloak": true,
+    "deploy_temporal": true,
+    "deploy_milvus": true,
+    "deploy_opa": true,
+    "deploy_minio": true,
+    "deploy_redis": true,
+    "deploy_litellm": true,
+    "deploy_kafka": true,
+    "deploy_secgov": true,
+    "deploy_timescaledb": true,
+    "deploy_products": true
+  },
+
+  "environmentOverrides": {
+    "_example_demo01": {
+      "deploy_network": true,
+      "deploy_products": false
+    },
+    "devops19": {
+      "deploy_kafka": false
+    }
+  }
+}

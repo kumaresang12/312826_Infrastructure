@@ -39,13 +39,9 @@ locals {
   ih_agents_log_group   = "/aws/ecs/${var.environment_name}/ih-agents"
   ih_agents_ssm_prefix  = "${local.ssm_prefix}/integration_hub/ih-agents"
 
-  # Per-env base domain for ih-agent host names. Override via var.ih_agents_base_domain;
-  # defaults to ${env}.agents.<domain_name>.
-  ih_agents_base_domain = (
-    var.ih_agents_base_domain != ""
-    ? var.ih_agents_base_domain
-    : (var.domain_name != "" ? "${var.environment_name}.agents.${var.domain_name}" : "")
-  )
+  # Per-env base domain for ih-agent host names. Passed from parent products module,
+  # which constructs it with subdomain_name (not environment_name).
+  ih_agents_base_domain = var.ih_agents_base_domain
 
   # TODO S3 bucket for ih-agent artifacts -> Shared with Canvas, cross product dependency!!
   ih_agents_artifacts_bucket = "riai-${var.environment_name}-builder-agent-artifacts"
@@ -181,12 +177,37 @@ resource "aws_iam_role_policy" "ih_agents_task_execution_secrets" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = [
-        "secretsmanager:GetSecretValue",
-      ]
-      Resource = "arn:aws:secretsmanager:${data.aws_region.ih_agents[0].name}:${local.ih_agents_account_id}:secret:${var.environment_name}-ih-agents/*"
+    Statement = [
+      {
+        Sid    = "SecretRead"
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:GetSecretValue",
+        ]
+        Resource = "arn:aws:secretsmanager:${data.aws_region.ih_agents[0].name}:${local.ih_agents_account_id}:secret:${var.environment_name}-ih-agents/*"
+      },
+      {
+        Sid    = "SSMParameterRead"
+        Effect = "Allow"
+        Action = [
+          "ssm:GetParameter",
+          "ssm:GetParameters",
+          "ssm:GetParametersByPath"
+        ]
+        Resource = "arn:aws:ssm:${data.aws_region.ih_agents[0].name}:${local.ih_agents_account_id}:parameter/*"
+      },
+      {
+        Sid    = "KMSDecryptForSecureString"
+        Effect = "Allow"
+        Action = [
+          "kms:Decrypt"
+        ]
+        Resource = "*"
+        Condition = {
+          StringEquals = {
+            "kms:ViaService" = "ssm.${data.aws_region.ih_agents[0].name}.amazonaws.com"
+          }
+        }
     }]
   })
 }

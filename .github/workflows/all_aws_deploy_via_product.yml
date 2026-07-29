@@ -34,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment (e.g., devops01, devops03, prod01)'
+        description: 'Target Environment (e.g., devops01, devops18, prod01)'
         required: true
         type: string
         default: ''
@@ -53,7 +53,7 @@ on:
       # Configure in: Settings → Environments → [env] → Variables
       # Format: Comma-separated list (e.g., "tools,connectors,canvas")
       # Available products: tools, connectors, control_tower, integration_hub,
-      #                     canvas, ent_memory, marketplace, ump, full_platform
+      #                     canvas, ent_memory, marketplace, ump, talent_acquisition, full_platform
       # -------------------------------------------------------------------------
 
 # =============================================================================
