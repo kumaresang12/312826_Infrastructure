@@ -25,7 +25,7 @@ from utilities.sanity_base import SanityBase        # noqa: E402  # pylint: disa
 # OPA REST API typically runs on port 8181/TCP
 OPA_ENDPOINT: Final[str] = os.getenv("OPA_ENDPOINT", "http://127.0.0.1:8181")
 OPA_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("OPA_CONNECTION_TIMEOUT", "15"))
-# OPA_BEARER_TOKEN: Final[str] = os.getenv("OPA_BEARER_TOKEN", "")
+OPA_BEARER_TOKEN: Final[str] = os.getenv("OPA_BEARER_TOKEN", "")
 
 # Component name for logging and results
 COMPONENT_NAME: Final[str] = "opa"
@@ -135,8 +135,8 @@ def check_policies(test_case: str = "TC-PUB-OPA-002") -> None:
 
     try:
         req = Request(policies_url, method="GET")
-        # if OPA_BEARER_TOKEN:
-        #     req.add_header("Authorization", f"Bearer {OPA_BEARER_TOKEN}")
+        if OPA_BEARER_TOKEN:
+            req.add_header("Authorization", f"Bearer {OPA_BEARER_TOKEN}")
         with urlopen(req, timeout=OPA_CONNECTION_TIMEOUT) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8")
@@ -198,8 +198,8 @@ def check_query(test_case: str = "TC-PUB-OPA-003") -> None:
 
     try:
         req = Request(query_url, method="GET")
-        # if OPA_BEARER_TOKEN:
-        #     req.add_header("Authorization", f"Bearer {OPA_BEARER_TOKEN}")
+        if OPA_BEARER_TOKEN:
+            req.add_header("Authorization", f"Bearer {OPA_BEARER_TOKEN}")
         with urlopen(req, timeout=OPA_CONNECTION_TIMEOUT) as response:
             status_code: int = response.status
             body: str = response.read().decode("utf-8")
