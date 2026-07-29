@@ -267,16 +267,26 @@ resource "aws_iam_openid_connect_provider" "eks" {
 }
 
 # EKS Node Group
-# Launch template is required to raise the IMDSv2 hop limit from 1 → 2 so that
-# pods can reach IMDS (pod → node → IMDS is 2 hops). The default of 1 blocks
-# OTel Python auto-instrumentation injected by the CloudWatch Observability
-# addon (v5+), which calls IMDS on SDK initialisation.
+# TLDR: We need hop-limit 2 but to do so in TF results in a substantial teardon
+# so we make this conditional and when off do the 'hop' instead via 
+# scripts/eks_fix_imds_hop_limit.py
+
+# Detail: The launch template raises the IMDSv2 hop limit from 1 → 2 so that pods can
+# reach IMDS (pod → node → IMDS is 2 hops). The default of 1 blocks OTel Python
+# auto-instrumentation injected by the CloudWatch Observability addon (v5+).
+#
+# Gated by var.enable_imds_hop_limit_fix (default false) because attaching a
+# launch template to an existing node group forces a full node group replacement,
+# which cascades to all Terraform-managed workloads. Apply only during a
+# maintenance window by setting enable_imds_hop_limit_fix = true in tfvars.
 #
 # Note on disk_size: Terraform does not allow disk_size on aws_eks_node_group
 # when a launch_template is attached — they are mutually exclusive. disk_size
 # must therefore be declared here in block_device_mappings instead. The value
 # (var.disk_size, 50 GiB in all environments) is unchanged.
 resource "aws_launch_template" "eks_nodes" {
+  count = var.enable_imds_hop_limit_fix ? 1 : 0
+
   name_prefix = "${var.cluster_name}-nodes-"
 
   block_device_mappings {
@@ -300,7 +310,6 @@ resource "aws_launch_template" "eks_nodes" {
     resource_type = "instance"
     tags          = merge(var.tags, { isto_containers = "aws_eks" })
   }
-
 }
 
 resource "aws_eks_node_group" "main" {
@@ -312,14 +321,18 @@ resource "aws_eks_node_group" "main" {
   capacity_type  = var.capacity_type
   instance_types = var.instance_types
   ami_type       = var.ami_type
-  # disk_size removed — must be set in the launch template when launch_template
-  # is attached (Terraform enforces mutual exclusivity).
+  # disk_size is omitted when launch_template is attached (mutually exclusive).
+  # When enable_imds_hop_limit_fix = false, disk_size reverts to the node group.
+  disk_size = var.enable_imds_hop_limit_fix ? null : var.disk_size
 
   labels = var.kubernetes_labels
 
-  launch_template {
-    id      = aws_launch_template.eks_nodes.id
-    version = aws_launch_template.eks_nodes.latest_version
+  dynamic "launch_template" {
+    for_each = var.enable_imds_hop_limit_fix ? [1] : []
+    content {
+      id      = aws_launch_template.eks_nodes[0].id
+      version = aws_launch_template.eks_nodes[0].latest_version
+    }
   }
 
   scaling_config {
@@ -332,16 +345,11 @@ resource "aws_eks_node_group" "main" {
     max_unavailable = var.max_unavailable
   }
 
-  # Ensure that IAM Role permissions are created before and deleted after EKS Node Group handling.
   depends_on = [
     aws_iam_role_policy_attachment.eks_worker_node_policy,
     aws_iam_role_policy_attachment.eks_cni_policy,
     aws_iam_role_policy_attachment.eks_container_registry_policy,
   ]
-
-  lifecycle {
-    create_before_destroy = false
-  }
 
   tags = merge(var.tags, {
     isto_containers = "aws_eks"
