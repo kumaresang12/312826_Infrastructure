@@ -54,6 +54,7 @@ locals {
     pega        = ["pega"]
     myisp       = ["myisp"]
     banking     = ["banking"]
+    fde         = ["fdedmo01"]
   }
 
   # Get environment patterns for the current account type
