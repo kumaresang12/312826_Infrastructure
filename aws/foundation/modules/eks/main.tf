@@ -267,6 +267,45 @@ resource "aws_iam_openid_connect_provider" "eks" {
 }
 
 # EKS Node Group
+# Launch template is required to raise the IMDSv2 hop limit from 1 → 2 so that
+# pods can reach IMDS (pod → node → IMDS is 2 hops). The default of 1 blocks
+# OTel Python auto-instrumentation injected by the CloudWatch Observability
+# addon (v5+), which calls IMDS on SDK initialisation.
+#
+# Note on disk_size: Terraform does not allow disk_size on aws_eks_node_group
+# when a launch_template is attached — they are mutually exclusive. disk_size
+# must therefore be declared here in block_device_mappings instead. The value
+# (var.disk_size, 50 GiB in all environments) is unchanged.
+resource "aws_launch_template" "eks_nodes" {
+  name_prefix = "${var.cluster_name}-nodes-"
+
+  block_device_mappings {
+    # /dev/xvda is the AL2023 root device; gp3 matches the existing cluster storage
+    # class (see modules/helm_addons/main.tf). Both confirmed against live infra.
+    device_name = "/dev/xvda"
+    ebs {
+      volume_size           = var.disk_size
+      volume_type           = "gp3"
+      delete_on_termination = true
+    }
+  }
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = "required"
+    http_put_response_hop_limit = 2
+  }
+
+  tag_specifications {
+    resource_type = "instance"
+    tags          = merge(var.tags, { isto_containers = "aws_eks" })
+  }
+
+  lifecycle {
+    create_before_destroy = true
+  }
+}
+
 resource "aws_eks_node_group" "main" {
   cluster_name    = aws_eks_cluster.main.name
   node_group_name = var.node_group_name != null ? var.node_group_name : "${var.cluster_name}-nodes"
@@ -276,9 +315,15 @@ resource "aws_eks_node_group" "main" {
   capacity_type  = var.capacity_type
   instance_types = var.instance_types
   ami_type       = var.ami_type
-  disk_size      = var.disk_size
+  # disk_size removed — must be set in the launch template when launch_template
+  # is attached (Terraform enforces mutual exclusivity).
 
   labels = var.kubernetes_labels
+
+  launch_template {
+    id      = aws_launch_template.eks_nodes.id
+    version = aws_launch_template.eks_nodes.latest_version
+  }
 
   scaling_config {
     desired_size = var.desired_size
