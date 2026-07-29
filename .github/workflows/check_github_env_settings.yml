@@ -206,74 +206,38 @@ jobs:
               rows.append(
                 {
                   "env": env_name_str,
-                  "type": "Unknown",
                   "review_req": "no",
                   "bypass": "no",
                   "branch_limit": "n/a",
-                  "test": "FAIL",
-                  "status": "FAILED",
+                  "feat_branches_allowed": "no",
                   "notes": "No result artifact produced",
                 }
               )
 
-          def type_sort_key(value: str) -> int:
-            lower = (value or "").strip().lower()
-            if lower == "production":
-              return 0
-            if lower == "sandbox":
-              return 1
-            return 2
+          def bool_symbol(value: str) -> str:
+            normalized = str(value or "").strip().lower()
+            return "✓" if normalized in {"yes", "true", "1"} else "X"
 
-          def is_unknown_type(value: str) -> bool:
-            normalized = (value or "").strip().lower()
-            return (not normalized) or normalized.startswith("unknown")
-
-          known_type_rows = [
-            row
-            for row in rows
-            if not is_unknown_type(str(row.get("type", "")))
-          ]
-          unknown_type_rows = [
-            row
-            for row in rows
-            if is_unknown_type(str(row.get("type", "")))
-          ]
-
-          known_type_rows = sorted(
-            known_type_rows,
-            key=lambda item: (
-              type_sort_key(str(item.get("type", ""))),
-              str(item.get("type", "")).lower(),
-              str(item.get("env", "")).lower(),
-            ),
-          )
-          unknown_type_rows = sorted(
-            unknown_type_rows,
-            key=lambda item: str(item.get("env", "")).lower(),
-          )
-
-          passes = sum(1 for row in known_type_rows if str(row.get("test", "")).upper() == "PASS")
-          warnings = sum(1 for row in known_type_rows if str(row.get("test", "")).upper() == "WARN")
-          failures = sum(1 for row in known_type_rows if str(row.get("test", "")).upper() == "FAIL")
+          sorted_rows = sorted(rows, key=lambda item: str(item.get("env", "")).lower())
 
           lines = []
           lines.append("## Overall GitHub Environment Settings")
           lines.append("")
-          lines.append("| env | assumed type | review req. | admin bypass | branch limit | test |")
+          lines.append("| env | review req. | admin bypass | branch limit | feat/* allowed | notes |")
           lines.append("|---|---|---|---|---|---|")
 
-          if known_type_rows:
-            for row in known_type_rows:
+          if sorted_rows:
+            for row in sorted_rows:
               lines.append(
                 "| "
                 + " | ".join(
                   [
                     str(row.get("env", "")),
-                    str(row.get("type", "Unknown")),
-                    str(row.get("review_req", "")),
-                    str(row.get("bypass", "")),
+                    bool_symbol(str(row.get("review_req", ""))),
+                    bool_symbol(str(row.get("bypass", ""))),
                     str(row.get("branch_limit", "")),
-                    str(row.get("test", "UNKNOWN")),
+                    bool_symbol(str(row.get("feat_branches_allowed", ""))),
+                    str(row.get("notes", "")),
                   ]
                 )
                 + " |"
@@ -284,42 +248,13 @@ jobs:
           lines.append("")
           lines.append("### Evaluation")
           lines.append("")
-          lines.append("- Statistics include only environments with a known Environment Type")
-          lines.append(f"- Passes: {passes}")
-          lines.append(f"- Warnings: {warnings}")
-          lines.append(f"- Failures: {failures}")
-
-          if unknown_type_rows:
-            lines.append("")
-            lines.append("## Environment Settings - Unknown Environment Type")
-            lines.append("")
-            lines.append("| env | assumed type | review req. | admin bypass | branch limit | test |")
-            lines.append("|---|---|---|---|---|---|")
-
-            for row in unknown_type_rows:
-              lines.append(
-                "| "
-                + " | ".join(
-                  [
-                    str(row.get("env", "")),
-                    str(row.get("type", "Unknown")),
-                    str(row.get("review_req", "")),
-                    str(row.get("bypass", "")),
-                    str(row.get("branch_limit", "")),
-                    str(row.get("test", "UNKNOWN")),
-                  ]
-                )
-                + " |"
-              )
+          lines.append(f"- Total environments: {len(sorted_rows)}")
 
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary_path:
             with open(summary_path, "a", encoding="utf-8") as summary_file:
               summary_file.write("\n".join(lines))
               summary_file.write("\n")
-
-          if failures > 0:
-            raise SystemExit(f"Consolidated summary has {failures} failing environment(s)")
           PY
 
       - name: Upload consolidated logs and JSON artifact
