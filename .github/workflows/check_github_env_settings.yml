@@ -112,6 +112,99 @@ jobs:
 
             const selectedEnvironments = [...canonicalRequested];
             const selected = selectedEnvironments.join(',');
+
+            const probeEnv = selectedEnvironments[0];
+            const endpointProbes = [
+              {
+                verb: 'GET',
+                endpoint: '/repos/{owner}/{repo}/environments',
+                call: () => github.request('GET /repos/{owner}/{repo}/environments', { owner, repo, per_page: 1, page: 1 }),
+              },
+              {
+                verb: 'GET',
+                endpoint: `/repos/{owner}/{repo}/environments/${probeEnv}`,
+                call: () => github.request('GET /repos/{owner}/{repo}/environments/{environment_name}', { owner, repo, environment_name: probeEnv }),
+              },
+              {
+                verb: 'GET',
+                endpoint: `/repos/{owner}/{repo}/environments/${probeEnv}/deployment-branch-policies`,
+                call: () => github.request('GET /repos/{owner}/{repo}/environments/{environment_name}/deployment-branch-policies', { owner, repo, environment_name: probeEnv, per_page: 1, page: 1 }),
+              },
+              {
+                verb: 'GET',
+                endpoint: `/repos/{owner}/{repo}/environments/${probeEnv}/variables`,
+                call: () => github.request('GET /repos/{owner}/{repo}/environments/{environment_name}/variables', { owner, repo, environment_name: probeEnv, per_page: 1, page: 1 }),
+              },
+              {
+                verb: 'GET',
+                endpoint: `/repos/{owner}/{repo}/environments/${probeEnv}/secrets`,
+                call: () => github.request('GET /repos/{owner}/{repo}/environments/{environment_name}/secrets', { owner, repo, environment_name: probeEnv, per_page: 1, page: 1 }),
+              },
+            ];
+
+            const friendlyStatusName = (status) => {
+              if (status >= 200 && status < 300) return 'OK';
+              if (status === 401) return 'Unauthorized';
+              if (status === 403) return 'Forbidden';
+              if (status === 404) return 'Not Found';
+              if (status === 429) return 'Too Many Requests';
+              if (status >= 500) return 'Server Error';
+              return 'Error';
+            };
+
+            const probeResults = [];
+            for (const probe of endpointProbes) {
+              try {
+                const response = await probe.call();
+                const status = Number(response?.status || 200);
+                probeResults.push({
+                  verb: probe.verb,
+                  endpoint: probe.endpoint,
+                  status,
+                  friendly: friendlyStatusName(status),
+                  accessible: status >= 200 && status < 300,
+                });
+              } catch (err) {
+                const status = Number(err?.status || 0);
+                probeResults.push({
+                  verb: probe.verb,
+                  endpoint: probe.endpoint,
+                  status: status || 'n/a',
+                  friendly: status ? friendlyStatusName(status) : String(err?.message || 'Request failed'),
+                  accessible: false,
+                });
+              }
+            }
+
+            const summaryLines = [];
+            summaryLines.push('## Validate Target Environments');
+            summaryLines.push('');
+            summaryLines.push(`- Configured environments found: ${configuredEnvironments.length}`);
+            summaryLines.push(`- Requested environments selected for analysis: ${selectedEnvironments.length}`);
+            summaryLines.push(`- API probe environment: ${probeEnv}`);
+            summaryLines.push('');
+            summaryLines.push('### API Accessibility (single probe per endpoint)');
+            summaryLines.push('');
+            summaryLines.push('| HTTP Verb | Endpoint | HTTP code / friendly name | Accessible |');
+            summaryLines.push('|---|---|---|:---:|');
+            for (const result of probeResults) {
+              summaryLines.push(
+                `| ${result.verb} | ${result.endpoint} | ${result.status} / ${result.friendly} | ${result.accessible ? '✓' : 'X'} |`
+              );
+            }
+
+            const fs = require('fs');
+            const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+            if (summaryPath) {
+              fs.appendFileSync(summaryPath, `${summaryLines.join('\n')}\n`, { encoding: 'utf8' });
+            }
+
+            core.startGroup('API accessibility probe results');
+            for (const line of summaryLines) {
+              core.info(line);
+            }
+            core.endGroup();
+
             core.setOutput('selected_environments', selected);
             core.setOutput('selected_environments_json', JSON.stringify(selectedEnvironments));
             core.notice(`Validated environments: ${selected}`);
@@ -206,25 +299,35 @@ jobs:
               rows.append(
                 {
                   "env": env_name_str,
-                  "review_req": "no",
-                  "bypass": "no",
+                  "review_req": "none",
+                  "bypass": "none",
                   "branch_limit": "n/a",
-                  "feat_branches_allowed": "no",
+                  "feat_branches_allowed": "none",
+                  "retrieved": False,
                   "notes": "No result artifact produced",
                 }
               )
 
           def bool_symbol(value: str) -> str:
             normalized = str(value or "").strip().lower()
+            if normalized in {"none", "n/a", "na", "unknown", "unavailable", ""}:
+              return "?"
             return "✓" if normalized in {"yes", "true", "1"} else "X"
 
+          def bool_value(value: object) -> bool:
+            if isinstance(value, bool):
+              return value
+            return str(value or "").strip().lower() in {"yes", "true", "1"}
+
           sorted_rows = sorted(rows, key=lambda item: str(item.get("env", "")).lower())
+          failed_retrievals = sum(1 for row in sorted_rows if not bool_value(row.get("retrieved", True)))
+          successful_retrievals = len(sorted_rows) - failed_retrievals
 
           lines = []
           lines.append("## Overall GitHub Environment Settings")
           lines.append("")
           lines.append("| env | review req. | admin bypass | branch limit | feat/* allowed | notes |")
-          lines.append("|---|---|---|---|---|---|")
+          lines.append("|---|:---:|:---:|---|:---:|---|")
 
           if sorted_rows:
             for row in sorted_rows:
@@ -249,6 +352,8 @@ jobs:
           lines.append("### Evaluation")
           lines.append("")
           lines.append(f"- Total environments: {len(sorted_rows)}")
+          lines.append(f"- Successfully retrieved: {successful_retrievals}")
+          lines.append(f"- Failed retrievals: {failed_retrievals}")
 
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary_path:

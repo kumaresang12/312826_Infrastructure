@@ -33,10 +33,11 @@ class EnvironmentAssessment:
     """Captured GitHub environment settings for a single environment."""
 
     env: str
-    required_reviewers_enabled: bool
-    admin_bypass_enabled: bool
+    required_reviewers_enabled: bool | None
+    admin_bypass_enabled: bool | None
     branch_limit_display: str
-    feat_branches_allowed: bool
+    feat_branches_allowed: bool | None
+    retrieved: bool
     notes: str
 
 
@@ -206,13 +207,17 @@ def _extract_branch_policy(environment_payload: dict[str, Any], branch_names: li
     return ("all branches/tags", True)
 
 
-def _format_bool_as_yes_no(value: bool) -> str:
-    """Render bool as yes/no for markdown and JSON rows."""
+def _format_bool_as_yes_no(value: bool | None) -> str:
+    """Render tri-state bool as yes/no/none for JSON rows."""
+    if value is None:
+        return "none"
     return "yes" if value else "no"
 
 
-def _format_bool_as_symbol(value: bool) -> str:
-    """Render bool as symbols for markdown summary tables."""
+def _format_bool_as_symbol(value: bool | None) -> str:
+    """Render tri-state bool as symbols for markdown summary tables."""
+    if value is None:
+        return "?"
     return "✓" if value else "X"
 
 
@@ -235,7 +240,7 @@ def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
 
     sorted_rows = sorted(rows, key=lambda row: row.env.lower())
     lines.append("| env | review req. | admin bypass | branch limit | feat/* allowed | notes |")
-    lines.append("|---|---|---|---|---|---|")
+    lines.append("|---|:---:|:---:|---|:---:|---|")
     for row in sorted_rows:
         lines.append(
             "| "
@@ -266,6 +271,7 @@ def _rows_as_json_data(rows: list[EnvironmentAssessment]) -> list[dict[str, str 
                 "bypass": _format_bool_as_yes_no(row.admin_bypass_enabled),
                 "branch_limit": row.branch_limit_display,
                 "feat_branches_allowed": _format_bool_as_yes_no(row.feat_branches_allowed),
+                "retrieved": row.retrieved,
                 "notes": row.notes,
             }
         )
@@ -301,21 +307,69 @@ def _should_write_step_summary() -> bool:
     return value not in {"0", "false", "no", "off"}
 
 
+def _is_permission_error(exc: RuntimeError) -> bool:
+    """Return True when the GitHub API error indicates permission denial."""
+    message = str(exc).lower()
+    return "(403)" in message or "resource not accessible by integration" in message
+
+
+def _is_simulated_failure_for_env(env_name: str) -> bool:
+    """Return True when retrieval failure simulation is enabled for devops18."""
+    simulate_enabled = _normalized_bool(os.getenv("SIMULATE_ENVIRONMENT_FAILURE_DEVOPS18", "true"))
+    return simulate_enabled and (env_name or "").strip().lower() == "devops18"
+
+
 def _evaluate_environment(client: GitHubApiClient, env_name: str) -> EnvironmentAssessment:
     """Retrieve one environment and return its settings snapshot."""
-    payload = client.get_environment(env_name)
+    if _is_simulated_failure_for_env(env_name):
+        return EnvironmentAssessment(
+            env=env_name,
+            required_reviewers_enabled=None,
+            admin_bypass_enabled=None,
+            branch_limit_display="unavailable",
+            feat_branches_allowed=None,
+            retrieved=False,
+            notes="Simulated retrieval failure for testing",
+        )
 
-    notes = "Settings retrieved"
+    try:
+        payload = client.get_environment(env_name)
+    except RuntimeError as exc:
+        if _is_permission_error(exc):
+            return EnvironmentAssessment(
+                env=env_name,
+                required_reviewers_enabled=None,
+                admin_bypass_enabled=None,
+                branch_limit_display="unavailable",
+                feat_branches_allowed=None,
+                retrieved=False,
+                notes="Permission denied retrieving environment settings",
+            )
+        raise
+
+    notes_parts: list[str] = []
 
     required_reviewers_enabled = _extract_required_reviewers_enabled(payload)
     admin_bypass_enabled = _normalized_bool(payload.get("can_admins_bypass", False))
 
     branch_policy = payload.get("deployment_branch_policy")
     branch_names: list[str] = []
+    branch_limit_display, feat_branches_allowed = ("all branches/tags", True)
     if isinstance(branch_policy, dict) and _normalized_bool(branch_policy.get("custom_branch_policies", False)):
-        branch_names = client.get_deployment_branch_policies(env_name)
+        try:
+            branch_names = client.get_deployment_branch_policies(env_name)
+            branch_limit_display, feat_branches_allowed = _extract_branch_policy(payload, branch_names)
+        except RuntimeError as exc:
+            if _is_permission_error(exc):
+                branch_limit_display = "custom policies (unavailable: permission denied)"
+                feat_branches_allowed = None
+                notes_parts.append("Permission denied retrieving deployment branch policies")
+            else:
+                raise
+    else:
+        branch_limit_display, feat_branches_allowed = _extract_branch_policy(payload, branch_names)
 
-    branch_limit_display, feat_branches_allowed = _extract_branch_policy(payload, branch_names)
+    notes = "; ".join(notes_parts)
 
     return EnvironmentAssessment(
         env=env_name,
@@ -323,6 +377,7 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str) -> Environment
         admin_bypass_enabled=admin_bypass_enabled,
         branch_limit_display=branch_limit_display,
         feat_branches_allowed=feat_branches_allowed,
+        retrieved=True,
         notes=notes,
     )
 
