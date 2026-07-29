@@ -16,7 +16,7 @@ output "documentdb" {
     endpoint        = aws_docdb_cluster.this.endpoint
     reader_endpoint = aws_docdb_cluster.this.reader_endpoint
     port            = aws_docdb_cluster.this.port
-    secret_arn      = var.docdb_manage_master_user_password ? try(aws_docdb_cluster.this.master_user_secret[0].secret_arn, null) : null
+    secret_arn      = null
   }
 }
 

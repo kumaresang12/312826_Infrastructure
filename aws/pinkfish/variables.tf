@@ -7,7 +7,6 @@ variable "aws_region" {
 variable "expected_aws_account_id" {
   description = "AWS account that may own this root."
   type        = string
-  default     = "787673060237"
   validation {
     condition     = can(regex("^[0-9]{12}$", var.expected_aws_account_id))
     error_message = "expected_aws_account_id must be a 12-digit account ID."
@@ -359,7 +358,7 @@ variable "pinkconnect_secret_store_prefix" {
 
 variable "pinkconnect_usage_tracking_enabled" {
   type    = bool
-  default = true
+  default = false
 }
 
 variable "mcpfarm_rate_limiter_backend" {
@@ -420,13 +419,7 @@ variable "docdb_database_name" {
 
 variable "docdb_master_username" {
   type    = string
-  default = "pinkconnectadmin"
-}
-
-variable "docdb_manage_master_user_password" {
-  description = "Use AWS-managed Secrets Manager credentials. Set false only while importing a legacy cluster; no plaintext fallback is accepted."
-  type        = bool
-  default     = true
+  default = "pinkconnect"
 }
 
 variable "docdb_engine_version" {
@@ -455,12 +448,12 @@ variable "docdb_backup_retention_days" {
 
 variable "docdb_preferred_backup_window" {
   type    = string
-  default = "03:00-04:00"
+  default = "07:00-08:00"
 }
 
 variable "docdb_preferred_maintenance_window" {
   type    = string
-  default = "sun:04:00-sun:05:00"
+  default = "sun:09:00-sun:10:00"
 }
 
 variable "docdb_deletion_protection" {
@@ -585,3 +578,5 @@ variable "docdb_freeable_memory_threshold_bytes" {
   type    = number
   default = 536870912
 }
+
+

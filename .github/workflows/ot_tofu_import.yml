@@ -120,7 +120,6 @@ jobs:
         working-directory: ${{ steps.aws-vars.outputs.working_dir }}
         env:
           PRODUCTS_INSTALLED: ${{ vars.PRODUCTS_INSTALLED }}
-          PINKFISH_MCPFARM_DOMAIN_ALIASES_JSON: ${{ vars.PINKFISH_MCPFARM_DOMAIN_ALIASES_JSON }}
         run: |
           ENV_TYPE="${{ vars.ENVIRONMENT_TYPE }}"
 
@@ -153,20 +152,20 @@ jobs:
           if [ "${{ inputs.module }}" == "pinkfish" ]; then
             ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}"
             ACCOUNT_LOWER="$(echo "${{ steps.aws-vars.outputs.account_name_upper }}" | tr '[:upper:]' '[:lower:]')"
-            SSM_ENV_NAME="${{ vars.PINKFISH_ENVIRONMENT_NAME || '' }}"
-            [ -z "$SSM_ENV_NAME" ] && SSM_ENV_NAME="$ACCOUNT_LOWER"
+
+            # ALB certificate: repo-level AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN (required for HTTPS listeners)
+            ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+            if [ -z "$ALB_CERT_ARN" ]; then
+              echo "::error::AWS_${{ steps.aws-vars.outputs.account_name_upper }}_ALB_CERTIFICATE_ARN is not configured"
+              exit 1
+            fi
+
             VAR_ARGS+=(
               -var="deployment_mode=full"
               -var="expected_aws_account_id=${ACCOUNT_ID}"
-              -var="environment_name=${SSM_ENV_NAME}"
-              -var="route53_zone_id=${{ vars.PINKFISH_ROUTE53_HOSTED_ZONE_ID }}"
-              -var="pinkconnect_hostname=${{ vars.PINKFISH_PINKCONNECT_DOMAIN }}"
-              -var="pinkconnect_origin_hostname=${{ vars.PINKFISH_PINKCONNECT_ORIGIN_DOMAIN }}"
-              -var="mcpfarm_hostname=${{ vars.PINKFISH_MCPFARM_DOMAIN }}"
-              -var="regional_certificate_arn=${{ vars.PINKFISH_ALB_CERTIFICATE_ARN }}"
+              -var="environment_name=${ACCOUNT_LOWER}"
+              -var="regional_certificate_arn=${ALB_CERT_ARN}"
             )
-            [ -n "${{ vars.PINKFISH_CLOUDFRONT_CERTIFICATE_ARN }}" ] && VAR_ARGS+=(-var="cloudfront_certificate_arn=${{ vars.PINKFISH_CLOUDFRONT_CERTIFICATE_ARN }}")
-            [ -n "${PINKFISH_MCPFARM_DOMAIN_ALIASES_JSON}" ] && VAR_ARGS+=("-var=mcpfarm_aliases=${PINKFISH_MCPFARM_DOMAIN_ALIASES_JSON}")
           fi
 
           # Products-specific variables

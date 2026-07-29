@@ -20,10 +20,6 @@ docdb_instance_count           = 1
 docdb_deletion_protection      = false
 docdb_backup_retention_days    = 7
 
-# Preserve the current unmanaged credential mode during import. Enabling
-# AWS-managed credentials is a separate, coordinated rotation.
-docdb_manage_master_user_password = false
-
 pinkconnect_hostname = "pinkfish-sandbox.riai-le.accenture.com"
 mcpfarm_hostname     = "mcp-pinkfish-sandbox.riai-le.accenture.com"
 mcpfarm_aliases      = ["mcp.pinkfish-sandbox.riai-le.accenture.com"]
@@ -49,3 +45,4 @@ mcpfarm = {
   health_path    = "/"
   health_matcher = "200-499"
 }
+

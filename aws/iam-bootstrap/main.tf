@@ -43,17 +43,17 @@ locals {
   # via GitHub Environment protection rules, not IAM trust policy.
 
   environment_patterns = {
-    production  = ["prod01"]
-    staging     = ["uat01", "demo01", "demo02", "demo03", "perf01", "sec01", "train", "umpdemo", "uat02", "perf02", "demo04"]
-    engineering = ["dev01", "dev02", "test01", "umpdev*", "test02"]    
-    sandbox     = ["devops*", "umpsbx*", "sbeng*", "taksbx01", "tltsbx01", "rtrsbx01"]
-    adobe       = ["adobe"]
-    adgp        = ["adgp"]
-    sap         = ["sap"]
-    oracle      = ["oracle"]
-    pega        = ["pega"]
-    myisp       = ["myisp"]
-    banking     = ["banking"]
+    production  = ["prod01", "pinkfish-approval"]
+    staging     = ["uat01", "demo01", "demo02", "demo03", "perf01", "sec01", "train", "umpdemo", "uat02", "perf02", "demo04", "pinkfish-approval"]
+    engineering = ["dev01", "dev02", "test01", "umpdev*", "test02", "pinkfish-approval"]    
+    sandbox     = ["devops*", "umpsbx*", "sbeng*", "taksbx01", "tltsbx01", "rtrsbx01", "pinkfish-approval"]
+    adobe       = ["adobe", "pinkfish-approval"]
+    adgp        = ["adgp", "pinkfish-approval"]
+    sap         = ["sap", "pinkfish-approval"]
+    oracle      = ["oracle", "pinkfish-approval"]
+    pega        = ["pega", "pinkfish-approval"]
+    myisp       = ["myisp", "pinkfish-approval"]
+    banking     = ["banking", "pinkfish-approval"]
   }
 
   # Get environment patterns for the current account type
@@ -503,8 +503,15 @@ data "aws_iam_policy_document" "ecr_access" {
       "ecr:ListImages",
       "ecr:DescribeImages",
       "ecr:TagResource",
-      "ecr:SetRepositoryPolicy",
+      "ecr:ListTagsForResource",
+      "ecr:DeleteRepository",
+      "ecr:GetLifecyclePolicy",
+      "ecr:PutLifecyclePolicy",
+      "ecr:DeleteLifecyclePolicy",
+      "ecr:StartImageScan",
+      "ecr:DescribeImageScanFindings",
       "ecr:GetRepositoryPolicy",
+      "ecr:SetRepositoryPolicy",
       "ecr:DeleteRepositoryPolicy"
     ]
     resources = ["*"]
@@ -1424,6 +1431,16 @@ data "aws_iam_policy_document" "elb_autoscaling_access" {
       resources = ["*"]
     }
   }
+
+  dynamic "statement" {
+    for_each = var.enable_autoscaling_access ? [1] : []
+    content {
+      sid       = "ApplicationAutoScalingAccess"
+      effect    = "Allow"
+      actions   = ["application-autoscaling:*"]
+      resources = ["*"]
+    }
+  }
 }
 
 resource "aws_iam_role_policy" "elb_autoscaling_access" {
@@ -1507,10 +1524,18 @@ data "aws_iam_policy_document" "ec2_launch_template_access" {
       "ec2:GetLaunchTemplateData",
       "ec2:ModifyLaunchTemplate",
       "ec2:RunInstances",
+      "ec2:TerminateInstances",
+      "ec2:StartInstances",
+      "ec2:StopInstances",
       "ec2:DescribeInstances",
+      "ec2:DescribeInstanceAttribute",
+      "ec2:DescribeInstanceStatus",
+      "ec2:ModifyInstanceAttribute",
       "ec2:DescribeInstanceTypes",
       "ec2:DescribeImages",
-      "ec2:DescribeKeyPairs"
+      "ec2:DescribeKeyPairs",
+      "ec2:DescribeVolumes",
+      "ec2:DescribeInstanceCreditSpecifications"
     ]
     resources = ["*"]
   }

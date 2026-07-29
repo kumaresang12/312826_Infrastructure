@@ -33,11 +33,11 @@ locals {
   services = local.is_full_mode ? {
     pinkconnect = merge(var.pinkconnect, {
       name  = local.service_names.pinkconnect
-      image = "${local.pinkconnect_image_uri}@${local.pinkconnect_digest}"
+      image = local.pinkconnect_image_uri
     })
     mcpfarm = merge(var.mcpfarm, {
       name  = local.service_names.mcpfarm
-      image = "${local.mcpfarm_image_uri}@${local.mcpfarm_digest}"
+      image = local.mcpfarm_image_uri
     })
   } : {}
 

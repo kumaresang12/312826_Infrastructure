@@ -281,7 +281,8 @@ resource "aws_ecs_service" "this" {
     aws_lb_listener.https,
     aws_ecs_cluster_capacity_providers.this,
     aws_iam_role_policy_attachment.execution,
-    aws_iam_role_policy.runtime_parameters
+    aws_iam_role_policy.runtime_parameters,
+    aws_ssm_parameter.runtime_secret
   ]
 }
 
