@@ -65,7 +65,7 @@ resource "keycloak_openid_client" "secgov_backend_core" {
   valid_redirect_uris = [
     "http://localhost:8080/auth/callback",
     "${var.environment_base_url}/*",
-    "${var.environment_base_url}/auth/callback"
+    "${var.environment_base_url}/api/opa-management/auth/callback"
   ]
 
   # Restrict token claims to explicitly mapped scopes only.
