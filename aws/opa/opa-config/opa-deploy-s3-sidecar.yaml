@@ -53,7 +53,7 @@ spec:
               echo "data-migration: done."
           volumeMounts:
             - name: opa-s3-persistence
-              mountPath: /var/opa/data
+              mountPath: /var/opa
 
       containers:
         # Sidecar: sync bundle from S3 + serve it locally
@@ -171,7 +171,7 @@ spec:
               mountPath: /config
               readOnly: true
             - name: opa-s3-persistence
-              mountPath: /var/opa/data
+              mountPath: /var/opa
 
         # Sidecar: mirror OPA Data API state back to individual JSON files on
         # the S3-mounted volume. OPA's native disk store (BadgerDB) cannot run
@@ -295,4 +295,4 @@ spec:
               memory: "128Mi"
           volumeMounts:
             - name: opa-s3-persistence
-              mountPath: /var/opa/data
+              mountPath: /var/opa
