@@ -239,8 +239,8 @@ def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
         return "\n".join(lines)
 
     sorted_rows = sorted(rows, key=lambda row: row.env.lower())
-    lines.append("| env | review req. | admin bypass | branch limit | feat/* allowed | notes |")
-    lines.append("|---|:---:|:---:|---|:---:|---|")
+    lines.append("| env | review req. | admin bypass | feat/* allowed | branch limit | notes |")
+    lines.append("|---|:---:|:---:|:---:|---|---|")
     for row in sorted_rows:
         lines.append(
             "| "
@@ -249,8 +249,8 @@ def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
                     row.env,
                     _format_bool_as_symbol(row.required_reviewers_enabled),
                     _format_bool_as_symbol(row.admin_bypass_enabled),
-                    row.branch_limit_display,
                     _format_bool_as_symbol(row.feat_branches_allowed),
+                    row.branch_limit_display,
                     row.notes,
                 ]
             )

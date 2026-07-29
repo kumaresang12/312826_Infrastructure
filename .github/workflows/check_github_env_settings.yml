@@ -346,8 +346,8 @@ jobs:
           lines = []
           lines.append("## Overall GitHub Environment Settings")
           lines.append("")
-          lines.append("| env | review req. | admin bypass | branch limit | feat/* allowed | notes |")
-          lines.append("|---|:---:|:---:|---|:---:|---|")
+          lines.append("| env | review req. | admin bypass | feat/* allowed | branch limit | notes |")
+          lines.append("|---|:---:|:---:|:---:|---|---|")
 
           if sorted_rows:
             for row in sorted_rows:
@@ -358,8 +358,8 @@ jobs:
                     str(row.get("env", "")),
                     bool_symbol(str(row.get("review_req", ""))),
                     bool_symbol(str(row.get("bypass", ""))),
-                    str(row.get("branch_limit", "")),
                     bool_symbol(str(row.get("feat_branches_allowed", ""))),
+                    str(row.get("branch_limit", "")),
                     str(row.get("notes", "")),
                   ]
                 )
