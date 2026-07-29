@@ -164,31 +164,8 @@ jobs:
       - name: Check for Custom LiteLLM Image
         id: custom-image
         run: |
-          # Check if custom image SSM parameters exist at account level
-          # These are set by the build_litellm_image.yml workflow
-          CUSTOM_REPO=$(aws ssm get-parameter \
-            --name "/riai/litellm/custom_image_repository" \
-            --region "${{ vars.AWS_REGION }}" \
-            --query "Parameter.Value" \
-            --output text 2>/dev/null || echo "")
-          
-          CUSTOM_TAG=$(aws ssm get-parameter \
-            --name "/riai/litellm/custom_image_tag" \
-            --region "${{ vars.AWS_REGION }}" \
-            --query "Parameter.Value" \
-            --output text 2>/dev/null || echo "")
-          
-          if [ -n "$CUSTOM_REPO" ] && [ -n "$CUSTOM_TAG" ]; then
-            echo "✅ Custom LiteLLM image found in SSM"
-            echo "   Repository: $CUSTOM_REPO"
-            echo "   Tag: $CUSTOM_TAG"
-            echo "use_custom_image=true" >> $GITHUB_OUTPUT
-            echo "repository=$CUSTOM_REPO" >> $GITHUB_OUTPUT
-            echo "tag=$CUSTOM_TAG" >> $GITHUB_OUTPUT
-          else
-            echo "ℹ️ No custom LiteLLM image found in SSM, using official image"
-            echo "use_custom_image=false" >> $GITHUB_OUTPUT
-          fi
+          echo "ℹ️ No custom LiteLLM image found in SSM, using official image"
+          echo "use_custom_image=false" >> $GITHUB_OUTPUT
 
       - name: Build Additional Variables
         id: vars
@@ -309,31 +286,8 @@ jobs:
       - name: Check for Custom LiteLLM Image
         id: custom-image
         run: |
-          # Check if custom image SSM parameters exist at account level
-          # These are set by the build_litellm_image.yml workflow
-          CUSTOM_REPO=$(aws ssm get-parameter \
-            --name "/riai/litellm/custom_image_repository" \
-            --region "${{ vars.AWS_REGION }}" \
-            --query "Parameter.Value" \
-            --output text 2>/dev/null || echo "")
-          
-          CUSTOM_TAG=$(aws ssm get-parameter \
-            --name "/riai/litellm/custom_image_tag" \
-            --region "${{ vars.AWS_REGION }}" \
-            --query "Parameter.Value" \
-            --output text 2>/dev/null || echo "")
-          
-          if [ -n "$CUSTOM_REPO" ] && [ -n "$CUSTOM_TAG" ]; then
-            echo "✅ Custom LiteLLM image found in SSM"
-            echo "   Repository: $CUSTOM_REPO"
-            echo "   Tag: $CUSTOM_TAG"
-            echo "use_custom_image=true" >> $GITHUB_OUTPUT
-            echo "repository=$CUSTOM_REPO" >> $GITHUB_OUTPUT
-            echo "tag=$CUSTOM_TAG" >> $GITHUB_OUTPUT
-          else
-            echo "ℹ️ No custom LiteLLM image found in SSM, using official image"
-            echo "use_custom_image=false" >> $GITHUB_OUTPUT
-          fi
+          echo "ℹ️ No custom LiteLLM image found in SSM, using official image"
+          echo "use_custom_image=false" >> $GITHUB_OUTPUT
 
       - name: Build Additional Variables
         id: vars
