@@ -33,6 +33,7 @@ on:
           - PEGA
           - SAP
           - BANKING
+          - FDE
         default: 'SANDBOX'
       aws_region:
         description: 'AWS Region'
