@@ -315,7 +315,7 @@ def _is_permission_error(exc: RuntimeError) -> bool:
 
 def _is_simulated_failure_for_env(env_name: str) -> bool:
     """Return True when retrieval failure simulation is enabled for devops18."""
-    simulate_enabled = _normalized_bool(os.getenv("SIMULATE_ENVIRONMENT_FAILURE_DEVOPS18", "true"))
+    simulate_enabled = _normalized_bool(os.getenv("SIMULATE_ENVIRONMENT_FAILURE_DEVOPS18", "false"))
     return simulate_enabled and (env_name or "").strip().lower() == "devops18"
 
 
