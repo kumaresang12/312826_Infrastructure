@@ -29,7 +29,10 @@ TEMPORAL_NAMESPACE: Final[str] = os.getenv("TEMPORAL_NAMESPACE", "default")
 TEMPORAL_K8S_NAMESPACE: Final[str] = os.getenv("TEMPORAL_K8S_NAMESPACE", "temporal")
 TEMPORAL_FRONTEND_SERVICE: Final[str] = os.getenv("TEMPORAL_FRONTEND_SERVICE", "temporal-frontend")
 TEMPORAL_ADMINTOOLS_DEPLOYMENT: Final[str] = os.getenv("TEMPORAL_ADMINTOOLS_DEPLOYMENT", "temporal-admintools")
-TEMPORAL_GRPC_ADDRESS: Final[str] = os.getenv("TEMPORAL_GRPC_ADDRESS", "temporal-frontend.temporal:7233")
+TEMPORAL_GRPC_ADDRESS: Final[str] = os.getenv(
+    "TEMPORAL_GRPC_ADDRESS",
+    f"{TEMPORAL_FRONTEND_SERVICE}.{TEMPORAL_K8S_NAMESPACE}:7233",
+)
 TEMPORAL_ACCEPTED_NAMESPACE_STATES: Final[set[str]] = {
     "registered",
     "normal",

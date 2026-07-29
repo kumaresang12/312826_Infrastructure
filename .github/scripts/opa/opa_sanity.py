@@ -61,11 +61,11 @@ def _record_unauthenticated_skip(function_name: str, endpoint: str, status_code:
 
 def _parse_http_status_from_text(text: str) -> int | None:
     """Extract an HTTP status code from mixed wget/curl output."""
-    match = re.search(r"HTTP/\d(?:\.\d)?\s+(\d{3})", text)
-    if not match:
+    matches = re.findall(r"HTTP/\d(?:\.\d)?\s+(\d{3})", text)
+    if not matches:
         return None
     try:
-        return int(match.group(1))
+        return int(matches[-1])
     except ValueError:
         return None
 
@@ -306,10 +306,13 @@ def check_incluster_api_probes(test_case: str = "TC-PUB-OPA-003") -> None:
                 no_http_client_containers.append(container_name)
                 continue
 
+            auth_header = f"Authorization: Bearer {OPA_BEARER_TOKEN}" if OPA_BEARER_TOKEN else ""
             if http_client == "wget":
-                probe_cmd = f"wget -S -O - --timeout={OPA_CONNECTION_TIMEOUT} --tries=1 '{endpoint}' 2>&1"
+                header_flag = f"--header='{auth_header}' " if auth_header else ""
+                probe_cmd = f"wget -S -O - {header_flag}--timeout={OPA_CONNECTION_TIMEOUT} --tries=1 '{endpoint}' 2>&1"
             else:
-                probe_cmd = f"curl -sS -i --max-time {OPA_CONNECTION_TIMEOUT} '{endpoint}'"
+                header_flag = f"-H '{auth_header}' " if auth_header else ""
+                probe_cmd = f"curl -sS -i {header_flag}--max-time {OPA_CONNECTION_TIMEOUT} '{endpoint}'"
 
             result = _base.k8s.kubectl(
                 "exec",
@@ -324,6 +327,7 @@ def check_incluster_api_probes(test_case: str = "TC-PUB-OPA-003") -> None:
                 probe_cmd,
                 check=False,
                 timeout=45,
+                log_command=not bool(OPA_BEARER_TOKEN),
             )
 
             combined_output = ((result.stdout or "") + "\n" + (result.stderr or "")).strip()
