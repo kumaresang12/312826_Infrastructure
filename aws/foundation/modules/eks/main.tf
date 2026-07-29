@@ -301,9 +301,6 @@ resource "aws_launch_template" "eks_nodes" {
     tags          = merge(var.tags, { isto_containers = "aws_eks" })
   }
 
-  lifecycle {
-    create_before_destroy = true
-  }
 }
 
 resource "aws_eks_node_group" "main" {
