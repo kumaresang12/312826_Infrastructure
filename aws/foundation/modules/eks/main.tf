@@ -339,6 +339,10 @@ resource "aws_eks_node_group" "main" {
     aws_iam_role_policy_attachment.eks_container_registry_policy,
   ]
 
+  lifecycle {
+    create_before_destroy = false
+  }
+
   tags = merge(var.tags, {
     isto_containers = "aws_eks"
   })
