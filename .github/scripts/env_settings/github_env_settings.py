@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """GitHub Environment settings overview collector.
 
-This script validates selected GitHub Environment names and retrieves settings
-via API for reporting in markdown and JSON outputs.
+This script validates selected GitHub Environment names and retrieves selected
+environment protection settings via GitHub REST API for markdown and JSON
+reporting.
 """
 
 from __future__ import annotations
@@ -30,7 +31,16 @@ results: TestResult = _base.results
 
 @dataclass(frozen=True)
 class EnvironmentAssessment:
-    """Captured GitHub environment settings for a single environment."""
+    """Captured GitHub environment settings for a single environment.
+
+    Field semantics:
+        required_reviewers_enabled/admin_bypass_enabled/feat_branches_allowed:
+            True/False when known, None when unavailable (for example due to
+            permission restrictions).
+        retrieved:
+            False when the environment-level retrieval failed and fallback
+            values were emitted for reporting.
+    """
 
     env: str
     required_reviewers_enabled: bool | None
@@ -153,7 +163,14 @@ class GitHubApiClient:
 
 
 def _normalized_bool(value: Any) -> bool:
-    """Normalize loose bool-like values into strict booleans."""
+    """Normalize loose bool-like values into strict booleans.
+
+    Args:
+        value: Input value to normalize.
+
+    Returns:
+        Normalized boolean value.
+    """
     if isinstance(value, bool):
         return value
     if isinstance(value, str):
@@ -162,7 +179,14 @@ def _normalized_bool(value: Any) -> bool:
 
 
 def _extract_required_reviewers_enabled(environment_payload: dict[str, Any]) -> bool:
-    """Return True if required reviewers are configured with at least one reviewer."""
+    """Return True when required reviewers are configured.
+
+    Args:
+        environment_payload: Environment object returned by the GitHub API.
+
+    Returns:
+        True if a required_reviewers rule exists and has at least one reviewer.
+    """
     protection_rules = environment_payload.get("protection_rules", [])
     if not isinstance(protection_rules, list):
         return False
@@ -182,6 +206,10 @@ def _extract_required_reviewers_enabled(environment_payload: dict[str, Any]) -> 
 
 def _extract_branch_policy(environment_payload: dict[str, Any], branch_names: list[str]) -> tuple[str, bool]:
     """Build branch policy display text and whether feat/* is effectively allowed.
+
+    Args:
+        environment_payload: Environment object returned by the GitHub API.
+        branch_names: Custom branch policy names from the dedicated policy API.
 
     Returns:
         Tuple of (display_text, feat_allowed).
@@ -208,14 +236,28 @@ def _extract_branch_policy(environment_payload: dict[str, Any], branch_names: li
 
 
 def _format_bool_as_yes_no(value: bool | None) -> str:
-    """Render tri-state bool as yes/no/none for JSON rows."""
+    """Render tri-state bool as yes/no/none for JSON rows.
+
+    Args:
+        value: Tri-state boolean value.
+
+    Returns:
+        "yes", "no", or "none".
+    """
     if value is None:
         return "none"
     return "yes" if value else "no"
 
 
 def _format_bool_as_symbol(value: bool | None) -> str:
-    """Render tri-state bool as symbols for markdown summary tables."""
+    """Render tri-state bool as symbols for markdown summary tables.
+
+    Args:
+        value: Tri-state boolean value.
+
+    Returns:
+        "✓" for True, "X" for False, or "?" for None.
+    """
     if value is None:
         return "?"
     return "✓" if value else "X"
@@ -261,7 +303,15 @@ def _build_markdown_summary(rows: list[EnvironmentAssessment]) -> str:
 
 
 def _rows_as_json_data(rows: list[EnvironmentAssessment]) -> list[dict[str, str | bool]]:
-    """Serialize row objects into compact JSON-friendly dictionaries."""
+    """Serialize row objects into JSON-friendly dictionaries.
+
+    Args:
+        rows: Environment settings rows.
+
+    Returns:
+        Alphabetically sorted rows containing display fields and the explicit
+        retrieval flag.
+    """
     serialized: list[dict[str, str | bool]] = []
     for row in sorted(rows, key=lambda item: item.env.lower()):
         serialized.append(
@@ -308,19 +358,45 @@ def _should_write_step_summary() -> bool:
 
 
 def _is_permission_error(exc: RuntimeError) -> bool:
-    """Return True when the GitHub API error indicates permission denial."""
+    """Return True when a RuntimeError message indicates permission denial.
+
+    Args:
+        exc: RuntimeError raised by API helper calls.
+
+    Returns:
+        True for known 403/permission-denied patterns.
+    """
     message = str(exc).lower()
     return "(403)" in message or "resource not accessible by integration" in message
 
 
 def _is_simulated_failure_for_env(env_name: str) -> bool:
-    """Return True when retrieval failure simulation is enabled for devops18."""
+    """Return True when retrieval simulation is enabled for devops18.
+
+    Args:
+        env_name: Environment name currently being evaluated.
+
+    Returns:
+        True if SIMULATE_ENVIRONMENT_FAILURE_DEVOPS18 is enabled and the
+        current environment is devops18.
+    """
     simulate_enabled = _normalized_bool(os.getenv("SIMULATE_ENVIRONMENT_FAILURE_DEVOPS18", "false"))
     return simulate_enabled and (env_name or "").strip().lower() == "devops18"
 
 
 def _evaluate_environment(client: GitHubApiClient, env_name: str) -> EnvironmentAssessment:
-    """Retrieve one environment and return its settings snapshot."""
+    """Retrieve one environment and return a normalized settings snapshot.
+
+    Args:
+        client: GitHub API client wrapper.
+        env_name: Environment name to evaluate.
+
+    Returns:
+        EnvironmentAssessment row with tri-state fields and retrieval flag.
+
+    Raises:
+        RuntimeError: For non-permission API failures.
+    """
     if _is_simulated_failure_for_env(env_name):
         return EnvironmentAssessment(
             env=env_name,
@@ -383,7 +459,15 @@ def _evaluate_environment(client: GitHubApiClient, env_name: str) -> Environment
 
 
 def _record_result(row: EnvironmentAssessment) -> None:
-    """Record successful retrieval for return-code aggregation."""
+    """Record row result for shared TestResult aggregation.
+
+    Args:
+        row: Evaluated environment row.
+
+    Notes:
+        This function currently records all evaluated rows as passed; retrieval
+        status is communicated in output fields and summary statistics.
+    """
     check_name = f"Environment settings retrieval ({row.env})"
     results.add_passed(check_name, row.notes, test_case="settings")
 
