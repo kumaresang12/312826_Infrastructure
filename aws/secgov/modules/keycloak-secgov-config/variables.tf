@@ -15,3 +15,13 @@ variable "secgov_backend_core_client_id" {
   type        = string
   default     = "sec-gov-control-plane-backend-core"
 }
+
+variable "environment_base_url" {
+  description = "Base external URL for SecGov redirect URIs"
+  type        = string
+
+  validation {
+    condition     = trimspace(var.environment_base_url) != ""
+    error_message = "environment_base_url must be a non-empty URL for secgov backend core redirect URIs."
+  }
+}

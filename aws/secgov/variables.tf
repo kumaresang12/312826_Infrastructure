@@ -1078,7 +1078,7 @@ variable "otel_xray_log_correlation" {
 variable "enable_opa_management" {
   description = "Enable OPA Management SSM parameters. Set true in environments where the OPA Management service is deployed."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "opa_management_log_level" {
@@ -1221,7 +1221,7 @@ variable "opa_mgmt_github_target_branch" {
 variable "opa_mgmt_github_app_id" {
   description = "GitHub App ID for OPA Management authentication (GITHUB_APP_ID)"
   type        = string
-  default     = ""
+  default     = "4004795"
 }
 
 variable "opa_mgmt_github_app_installation_id" {
@@ -1289,7 +1289,7 @@ variable "opa_mgmt_keycloak_scopes" {
 variable "opa_mgmt_keycloak_idp_hint" {
   description = "Keycloak IDP hint to skip login screen — set to ESO alias if applicable (KEYCLOAK_IDP_HINT)"
   type        = string
-  default     = ""
+  default     = "accenture-oidc"
 }
 
 variable "opa_mgmt_keycloak_frontend_url" {

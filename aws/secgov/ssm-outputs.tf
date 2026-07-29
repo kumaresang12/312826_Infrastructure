@@ -1550,7 +1550,7 @@ resource "aws_ssm_parameter" "opa_mgmt_keycloak_redirect_uri" {
 
   name        = "${local.ssm_prefix}/opa-management/keycloak_redirect_uri"
   type        = "String"
-  value       = var.opa_mgmt_keycloak_redirect_uri
+  value       = "${trimsuffix(local.environment_base_url, "/")}/api/opa-management/auth/callback"
   description = "OIDC redirect URI for OPA Management login (KEYCLOAK_REDIRECT_URI)"
   overwrite   = true
 
@@ -1586,7 +1586,7 @@ resource "aws_ssm_parameter" "opa_mgmt_keycloak_frontend_url" {
 
   name        = "${local.ssm_prefix}/opa-management/keycloak_frontend_url"
   type        = "String"
-  value       = var.opa_mgmt_keycloak_frontend_url
+  value       = "${trimsuffix(local.environment_base_url, "/")}/opa-management/"
   description = "Frontend URL for post-login redirect (KEYCLOAK_FRONTEND_URL)"
   overwrite   = true
 

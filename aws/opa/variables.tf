@@ -159,3 +159,25 @@ variable "opa_limits_memory" {
   type        = string
   default     = "384Mi"
 }
+
+# =============================================================================
+# OPA Management Application (ALB Ingress)
+# =============================================================================
+
+variable "enable_opa_management" {
+  description = "Whether to create ALB listener rules for OPA Management app"
+  type        = bool
+  default     = true
+}
+
+variable "opa_management_api_priority" {
+  description = "ALB listener rule priority for OPA Management backend API"
+  type        = number
+  default     = 140
+}
+
+variable "opa_management_web_priority" {
+  description = "ALB listener rule priority for OPA Management frontend web"
+  type        = number
+  default     = 141
+}

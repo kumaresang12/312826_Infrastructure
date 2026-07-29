@@ -56,13 +56,17 @@ resource "keycloak_openid_client" "secgov_backend_core" {
 
   # Direct Access Grants (Resource Owner Password) enabled to support
   # interactive login scenarios. Standard and implicit flows remain disabled.
-  standard_flow_enabled        = false
+  standard_flow_enabled        = true
   implicit_flow_enabled        = false
   direct_access_grants_enabled = true
   service_accounts_enabled     = true
 
-  # Redirect URIs must be empty when standard and implicit flows are disabled.
-  valid_redirect_uris = []
+  # Redirect URIs aligned with product web clients for callback and silent renew.
+  valid_redirect_uris = [
+    "http://localhost:8080/auth/callback",
+    "${var.environment_base_url}/*",
+    "${var.environment_base_url}/api/opa-management/auth/callback"
+  ]
 
   # Restrict token claims to explicitly mapped scopes only.
   full_scope_allowed = false
