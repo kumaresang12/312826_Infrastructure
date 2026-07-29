@@ -123,13 +123,14 @@ spec:
             # data-persistence sidecar so OPA reloads updated JSON files
             # without requiring a pod restart.
             - "--watch"
-            # Load the S3-mounted data directory at startup as a positional
-            # argument. Each JSON file (e.g. v1/tenants/riai-sec/product_rules/
-            # canvas.json) is loaded into the OPA data document at its
-            # corresponding path. These paths are mutable at runtime via the
-            # Data API; the data-persistence sidecar writes updates back to
-            # the same files on the S3 mount.
-            - "/var/opa/data"
+            # Load the S3 mount root at startup as a positional argument.
+            # The mount contains a data/ subdirectory (prefix opa/data/ in S3),
+            # so OPA indexes "data" as the top-level key. JSON files at e.g.
+            # data/v1/tenants/riai-sec/product_rules/canvas.json are reachable
+            # at /v1/data/data/v1/tenants/riai-sec/product_rules/canvas.
+            # These paths are mutable at runtime via the Data API; the
+            # data-persistence sidecar writes updates back to the same files.
+            - "/var/opa"
           #   - "--authentication=token"
           #   - "--authorization=basic"
           # env:
@@ -202,7 +203,7 @@ spec:
             - name: SNAPSHOT_INTERVAL_SECONDS
               value: "${persist_interval_seconds}"
             - name: DATA_DIR
-              value: "/var/opa/data"
+              value: "/var/opa"
             # Comma-separated top-level OPA data keys owned by the bundle
             # (matches the bundle manifest's roots field). These paths are
             # managed exclusively by the 312826_OPA_Policies pipeline and
