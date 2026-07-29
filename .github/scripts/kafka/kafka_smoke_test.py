@@ -69,6 +69,7 @@ _base: SanityBase = SanityBase(
 )
 ENVIRONMENT_TYPE: Final[str] = _base.ENVIRONMENT_TYPE
 IS_PRODUCTION: Final[bool] = _base.is_production()
+CAN_RUN_MUTATING_LIFECYCLE_CHECKS: Final[bool] = _base.can_run_mutating_lifecycle_checks()
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
@@ -127,6 +128,8 @@ def _log_test_config() -> None:
         f"Environment: {ENVIRONMENT_NAME or '(not set)'}",
         f"Environment type: {ENVIRONMENT_TYPE or '(not set)'}",
         f"Production mode: {IS_PRODUCTION}",
+        f"Mutating lifecycle checks enabled: {_base.MUTATING_LIFECYCLE_CHECKS}",
+        f"Mutating lifecycle checks runnable: {CAN_RUN_MUTATING_LIFECYCLE_CHECKS}",
         f"Region: {REGION_NAME or '(not set)'}",
         f"Namespace: {_state.get('namespace') or '(not resolved)'}",
         f"Bootstrap: {_state.get('bootstrap') or '(not resolved)'}",
@@ -308,10 +311,13 @@ def _detect_and_setup_sasl() -> None:
 
     logger.debug("SASL mechanism: %s", sasl_mechanism)
 
-    # Step 3.1 "IS_PRODUCTION": We must stay read-only: do not create KafkaUser resources.
+    # Step 3.1 Mutating mode: create a dedicated ephemeral KafkaUser with smoke-test ACLs.
+    if CAN_RUN_MUTATING_LIFECYCLE_CHECKS:
+        logger.info("Mutating lifecycle checks enabled: creating ephemeral KafkaUser for SASL authentication")
+    # Step 3.2 Read-only mode gate: do not create KafkaUser resources.
     # Use an existing KafkaUser if one can be found with a readable password secret, otherwise log an error and skip SASL tests.
-    if IS_PRODUCTION:
-        logger.info("Production mode detected: trying to reuse an existing KafkaUser for SASL authentication")
+    else:
+        logger.info("Mutating lifecycle checks are disabled; trying to reuse an existing KafkaUser for SASL authentication")
 
         try:
             users_result = k8s.kubectl(
@@ -321,7 +327,7 @@ def _detect_and_setup_sasl() -> None:
                 check=False,
             )
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
-            logger.error("SASL is REQUIRED but KafkaUser discovery failed in production: %s", exc)
+            logger.error("SASL is REQUIRED but KafkaUser discovery failed in read-only mode: %s", exc)
             return
 
         user_lines = (users_result.stdout or "").splitlines()
@@ -329,7 +335,7 @@ def _detect_and_setup_sasl() -> None:
         if users_result.returncode != 0 or not candidates:
             logger.error(
                 "SASL is REQUIRED but no existing KafkaUser was found in namespace '%s'. "
-                "Production mode does not allow creating a new user.",
+                "Read-only mode does not allow creating a new user.",
                 namespace,
             )
             return
@@ -404,13 +410,13 @@ def _detect_and_setup_sasl() -> None:
         _state["command_config_path"] = props_path
         _state["sasl_user_created"] = False
         logger.debug(
-            "SASL client config written to %s using existing KafkaUser '%s' (production read-only mode)",
+            "SASL client config written to %s using existing KafkaUser '%s' (read-only mode)",
             props_path,
             chosen_user,
         )
         return
 
-    # Step 3.2 "NOT IS_PRODUCTION": Create a dedicated ephemeral KafkaUser with smoke-test ACLs
+    # Step 3.2 Mutating mode enabled: Create a dedicated ephemeral KafkaUser with smoke-test ACLs
     # This avoids relying on any pre-existing users and ensures the test has the necessary permissions.
     # This is only done if SASL is required, since without SASL we can just use the unauthenticated access for testing.
     # The user will be cleaned up at the end of the test run.
@@ -1779,7 +1785,7 @@ def kafka_sanity_main() -> None:
         ("Bootstrap Connectivity", check_bootstrap_connectivity, "TC-PRIVATE-KAFKA-006"),
     ]
 
-    # Mutating checks (topic/user creation and TopicOperator path), non-production only.
+    # Mutating checks (topic/user creation and TopicOperator path), requires global enable + non-production.
     mutation_steps = [
         ("Topic Creation (CLI)", check_topic_creation_cli, "TC-PRIVATE-KAFKA-007"),
         ("Produce Message (CLI)", check_produce_message_cli, "TC-PRIVATE-KAFKA-008"),
@@ -1800,22 +1806,23 @@ def kafka_sanity_main() -> None:
                     results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed", None, test_case=skip_tc)
                 return
 
-        if IS_PRODUCTION:
+        if CAN_RUN_MUTATING_LIFECYCLE_CHECKS:
+            for step_name, step_fn, step_tc in mutation_steps:
+                if not step_fn(test_case=step_tc):
+                    remaining = mutation_steps[mutation_steps.index((step_name, step_fn, step_tc)) + 1:]
+                    for skip_name, _, skip_tc in remaining:
+                        results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed", None, test_case=skip_tc)
+                    break
+        else:
+            skip_reason = _base.mutating_lifecycle_skip_reason()
             for skip_name, _, skip_tc in mutation_steps:
                 results.add_skipped(
                     skip_name,
-                    "Skipped in production mode (read-only): only connectivity checks TC-PRIVATE-KAFKA-001..006 are executed",
+                    skip_reason,
                     None,
                     test_case=skip_tc,
                 )
             return
-
-        for step_name, step_fn, step_tc in mutation_steps:
-            if not step_fn(test_case=step_tc):
-                remaining = mutation_steps[mutation_steps.index((step_name, step_fn, step_tc)) + 1:]
-                for skip_name, _, skip_tc in remaining:
-                    results.add_skipped(skip_name, f"Skipped because prerequisite step '{step_name}' failed", None, test_case=skip_tc)
-                break
 
     finally:
         if _state.get("preflight_failed"):

@@ -78,7 +78,7 @@ resource "keycloak_custom_identity_provider_mapper" "riai_default_group_mapper" 
   identity_provider_mapper = "oidc-advanced-group-idp-mapper"
 
   extra_config = {
-    syncMode                 = "IMPORT"
+    syncMode                 = "FORCE"
     "are.claim.values.regex" = "false"
     group                    = "/riai-default-group"
     claims = jsonencode([{ key = "roles", value = var.oidc_access_claim_value }])

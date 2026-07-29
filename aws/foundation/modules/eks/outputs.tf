@@ -122,3 +122,8 @@ output "node_group_autoscaling_group_name" {
   value       = aws_eks_node_group.main.resources[0].autoscaling_groups[0].name
 }
 
+output "s3_csi_driver_iam_role_arn" {
+  description = "ARN of IAM role for Mountpoint for Amazon S3 CSI Driver"
+  value       = var.enable_s3_csi_driver ? aws_iam_role.s3_csi_driver[0].arn : null
+}
+

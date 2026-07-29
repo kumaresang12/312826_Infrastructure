@@ -42,7 +42,7 @@ COMPONENT_NAME: Final[str] = "timescaledb"
 
 # Initialise shared base (logging, results, env context)
 _base: SanityBase = SanityBase(COMPONENT_NAME, f"{TIMESCALEDB_HOST}:{TIMESCALEDB_PORT}")
-IS_PRODUCTION: Final[bool] = _base.is_production()
+CAN_RUN_MUTATING_LIFECYCLE_CHECKS: Final[bool] = _base.can_run_mutating_lifecycle_checks()
 COMPONENT_NAME_FRIENDLY: Final[str] = _base.component_name_friendly
 logger = _base.logger
 results = _base.results
@@ -316,7 +316,17 @@ def check_db_write_read_cleanup(test_case: str = "TC-PRIVATE-TIMESCALEDB-004") -
     connection = None
     cursor = None
 
-    logger.info("===> Running %s write/read/cleanup check <===", COMPONENT_NAME_FRIENDLY)
+    logger.info(
+        "===> [%s] Running %s write/read/cleanup check at %s:%d/%s (schema=%s, table=%s, key=%s) <===",
+        test_case,
+        COMPONENT_NAME_FRIENDLY,
+        TIMESCALEDB_HOST,
+        TIMESCALEDB_PORT,
+        TIMESCALEDB_DB_NAME,
+        schema_name,
+        table_name,
+        key_value,
+    )
 
     try:
         connection = psycopg2.connect(
@@ -426,16 +436,16 @@ def timescaledb_sanity_main() -> None:
     # Step 3: Full DB connection (skipped if no credentials)
     check_db_connection()
 
-    # Step 4: Reversible DB mutation check (non-production only)
-    if IS_PRODUCTION:
+    # Step 4: Reversible DB mutation check (requires global enable + non-production)
+    if CAN_RUN_MUTATING_LIFECYCLE_CHECKS:
+        check_db_write_read_cleanup()
+    else:
         results.add_skipped(
             "Schema/Table Lifecycle Check",
-            "Skipped in production mode (read-only): only non-mutating TimescaleDB checks are executed",
+            _base.mutating_lifecycle_skip_reason(),
             None,
             test_case="TC-PRIVATE-TIMESCALEDB-004",
         )
-    else:
-        check_db_write_read_cleanup()
 
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
