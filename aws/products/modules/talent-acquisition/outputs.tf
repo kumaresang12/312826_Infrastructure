@@ -81,3 +81,24 @@ output "s3_bucket_arn" {
   description = "S3 bucket ARN for Talent Acquisition object storage"
   value       = aws_s3_bucket.talent_acquisition.arn
 }
+
+# Keycloak role ID outputs (used by cross-products for riai_default_group_roles)
+output "talent_acquisition_manager_role_id" {
+  description = "Keycloak role ID for talent-acquisition web manager"
+  value       = keycloak_role.talent_acquisition_manager.id
+}
+
+output "talent_acquisition_viewer_role_id" {
+  description = "Keycloak role ID for talent-acquisition web viewer"
+  value       = keycloak_role.talent_acquisition_viewer.id
+}
+
+output "talent_acquisition_backend_manager_role_id" {
+  description = "Keycloak role ID for talent-acquisition backend manager"
+  value       = keycloak_role.talent_acquisition_backend_manager.id
+}
+
+output "talent_acquisition_backend_viewer_role_id" {
+  description = "Keycloak role ID for talent-acquisition backend viewer"
+  value       = keycloak_role.talent_acquisition_backend_viewer.id
+}
