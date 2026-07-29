@@ -65,7 +65,19 @@ locals {
       topic_name = var.kafka_topic_traces
       partitions = var.kafka_topic_partitions.otel_traces
     }
-    # OPA workspace management topics (RIAI-11131)
+    # OPA management consumer topics (RIAI-11131)
+    "opa-create" = {
+      topic_name = "opa_create"
+      partitions = var.kafka_topic_partitions.opa_create
+    }
+    "opa-update" = {
+      topic_name = "opa_update"
+      partitions = var.kafka_topic_partitions.opa_update
+    }
+    "opa-delete" = {
+      topic_name = "opa_delete"
+      partitions = var.kafka_topic_partitions.opa_delete
+    }
     "opa-manage-workspace" = {
       topic_name = "opa_manage_workspace"
       partitions = var.kafka_topic_partitions.opa_manage_workspace
