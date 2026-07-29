@@ -1783,3 +1783,41 @@ resource "aws_ssm_parameter" "opa_mgmt_replicas" {
 
   tags = local.common_tags
 }
+
+# ── Kafka Signal Topics (OPA Management backend) ─────────────────────────────
+
+resource "aws_ssm_parameter" "opa_mgmt_kafka_signal_create" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/kafka_signal_create"
+  type        = "String"
+  value       = var.opa_mgmt_kafka_signal_create
+  description = "Kafka topic name for OPA policy create signals (KAFKA_SIGNAL_CREATE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_kafka_signal_update" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/kafka_signal_update"
+  type        = "String"
+  value       = var.opa_mgmt_kafka_signal_update
+  description = "Kafka topic name for OPA policy update signals (KAFKA_SIGNAL_UPDATE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_kafka_signal_manage_workspace" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/kafka_signal_manage_workspace"
+  type        = "String"
+  value       = var.opa_mgmt_kafka_signal_manage_workspace
+  description = "Kafka topic name for OPA workspace management signals (KAFKA_SIGNAL_MANAGE_WORKSPACE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}

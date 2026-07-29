@@ -216,6 +216,12 @@ variable "enable_cloudwatch_observability" {
   default     = false
 }
 
+variable "enable_s3_csi_driver" {
+  description = "Enable Mountpoint for Amazon S3 CSI Driver add-on (required for S3-backed PersistentVolumes)"
+  type        = bool
+  default     = false
+}
+
 variable "addons_versions" {
   description = "Map of add-on versions. Always pin versions explicitly - using latest can break app pods (e.g., CloudWatch Observability OTel injection)"
   type        = map(string)
