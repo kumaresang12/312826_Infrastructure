@@ -400,6 +400,12 @@ variable "pulsarv3_enabled" {
   default     = false
 }
 
+variable "force_pulsar_init" {
+  description = "Enables pulsarv3 BookKeeper cluster initialization job on every apply. The job is idempotent — it checks if ZooKeeper is already initialized before acting. Defaults to true in base.tfvars."
+  type        = bool
+  default     = false
+}
+
 variable "streaming_node_replicas" {
   description = "Number of streaming node replicas"
   type        = number

@@ -478,6 +478,11 @@ resource "helm_release" "milvus" {
     value = tostring(var.pulsarv3_enabled)
   }
 
+  set {
+    name  = "pulsarv3.initialize"
+    value = tostring(var.force_pulsar_init)
+  }
+
   # =============================================================================
   # Streaming Node Configuration
   # =============================================================================
