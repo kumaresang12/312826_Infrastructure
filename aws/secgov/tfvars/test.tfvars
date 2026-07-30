@@ -10,7 +10,7 @@ environment_type = "test"
 create_namespace = true
 
 # Enable automatic tenant_a Keycloak setup (realm + clients + users + roles).
-# Cascaded from sandbox (devops17) after successful validation.
+# Enabled for test to support tenant-aware integration testing (also update README/variables guidance if this is now expected).
 # The Keycloak pipeline must be applied first so that
 # /{env}/riai/keycloak/external_url exists in SSM.
 # Requires secrets: KEYCLOAK_ADMIN_PASSWORD, TENANT_USERS_PASSWORD
