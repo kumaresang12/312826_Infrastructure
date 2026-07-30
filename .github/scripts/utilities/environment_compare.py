@@ -4977,6 +4977,170 @@ def generate_schema_template(
     return {"settings": settings}
 
 
+def _extract_hcl_braced_body(text: str, opening_brace: int) -> tuple[str, int]:
+    """Return a braced HCL body's text and the index after its closing brace.
+
+    This deliberately supports only structural brace matching. Quoted strings
+    and HCL comments are skipped so braces inside either do not affect nesting.
+    """
+    if opening_brace >= len(text) or text[opening_brace] != "{":
+        raise ValueError("Expected an opening brace")
+
+    depth = 0
+    index = opening_brace
+    in_string = False
+    escaped = False
+    line_comment = False
+    block_comment = False
+
+    while index < len(text):
+        char = text[index]
+        next_char = text[index + 1] if index + 1 < len(text) else ""
+
+        if line_comment:
+            if char == "\n":
+                line_comment = False
+            index += 1
+            continue
+
+        if block_comment:
+            if char == "*" and next_char == "/":
+                block_comment = False
+                index += 2
+            else:
+                index += 1
+            continue
+
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            index += 1
+            continue
+
+        if char == '"':
+            in_string = True
+        elif char == "#":
+            line_comment = True
+        elif char == "/" and next_char == "/":
+            line_comment = True
+            index += 1
+        elif char == "/" and next_char == "*":
+            block_comment = True
+            index += 1
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return text[opening_brace + 1:index], index + 1
+
+        index += 1
+
+    raise ValueError("Unterminated HCL object")
+
+
+def extract_tfvars_object_map(
+    tfvars_paths: list[str | Path],
+    variable_name: str,
+    allowed_fields: set[str],
+) -> dict[str, dict[str, str]]:
+    """Extract a map of flat string objects from ordered tfvars files.
+
+    The files are evaluated in Terraform variable-file precedence order: when
+    a later file declares ``variable_name``, its whole map replaces the earlier
+    value. Only explicitly allow-listed string fields are returned, which keeps
+    callers from accidentally extracting passwords or other secret values.
+
+    This is intentionally a narrow extension of the existing metadata-only
+    Terraform source scanner, not a general HCL evaluator.
+    """
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", variable_name):
+        raise ValueError(f"Invalid Terraform variable name: {variable_name!r}")
+    if not allowed_fields or any(
+        not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]*", field)
+        for field in allowed_fields
+    ):
+        raise ValueError("allowed_fields must contain valid Terraform identifiers")
+
+    variable_pattern = re.compile(
+        rf"(?m)^\s*{re.escape(variable_name)}\s*=\s*(\{{)"
+    )
+    entry_pattern = re.compile(
+        r'(?m)^\s*(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_-]*))\s*=\s*(\{)'
+    )
+    field_pattern = re.compile(
+        r'(?m)^\s*([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*"((?:\\.|[^"\\])*)"'
+    )
+
+    extracted: dict[str, dict[str, str]] = {}
+    found_value = False
+
+    for raw_path in tfvars_paths:
+        path = Path(raw_path)
+        if not path.is_file():
+            continue
+
+        text = path.read_text(encoding="utf-8")
+        matches = list(variable_pattern.finditer(text))
+        if not matches:
+            continue
+
+        # Duplicate variable assignments in one tfvars file are invalid HCL;
+        # use the last one here so diagnostics still reflect normal precedence.
+        variable_match = matches[-1]
+        map_body, _ = _extract_hcl_braced_body(text, variable_match.start(1))
+        current: dict[str, dict[str, str]] = {}
+        position = 0
+
+        while True:
+            entry_match = entry_pattern.search(map_body, position)
+            if entry_match is None:
+                break
+
+            entry_name = entry_match.group(1) or entry_match.group(2)
+            entry_body, entry_end = _extract_hcl_braced_body(
+                map_body, entry_match.start(3)
+            )
+            fields: dict[str, str] = {}
+            for field_match in field_pattern.finditer(entry_body):
+                field_name = field_match.group(1)
+                if field_name in allowed_fields:
+                    fields[field_name] = json.loads(
+                        f'"{field_match.group(2)}"'
+                    )
+            current[entry_name] = fields
+            position = entry_end
+
+        extracted = current
+        found_value = True
+
+    return extracted if found_value else {}
+
+
+def resolve_tfvars_files(
+    component_dir: str | Path,
+    *,
+    environment_type: str = "",
+    environment_name: str = "",
+) -> list[Path]:
+    """Return existing tfvars files in the repository's deployment order."""
+    tfvars_dir = Path(component_dir) / "tfvars"
+    candidates = [tfvars_dir / "base.tfvars"]
+
+    for value in (environment_type, environment_name):
+        safe_value = value.strip()
+        if safe_value and re.fullmatch(r"[A-Za-z0-9_-]+", safe_value):
+            candidate = tfvars_dir / f"{safe_value}.tfvars"
+            if candidate not in candidates:
+                candidates.append(candidate)
+
+    return [path for path in candidates if path.is_file()]
+
+
 def collect_terraform_alignment_context(
     component: str, *,
     terraform_root: str = "",

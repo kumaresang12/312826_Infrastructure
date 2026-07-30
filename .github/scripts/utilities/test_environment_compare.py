@@ -11,6 +11,7 @@ import os
 import csv
 import inspect
 import unittest.mock
+from pathlib import Path
 
 # Ensure the utilities module is importable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -7153,3 +7154,45 @@ def test_opa_schema_template_and_prompts_are_safe():
     assert {item["compare_mode"] for item in template["settings"].values()} >= {"exact", "template", "pattern", "policy", "ignore"}
     prompts = open(".github/config-schemas/create-schema.prompt.md", encoding="utf-8").read() + open(".github/config-schemas/update-schema.prompt.md", encoding="utf-8").read()
     assert "Secret" in prompts and "live snapshot" in prompts
+
+
+def test_extract_tfvars_object_map_uses_precedence_and_field_allowlist():
+    fixture_root = (
+        Path(__file__).resolve().parent / "fixtures" / "tfvars-precedence"
+    )
+    base = fixture_root / "tfvars" / "base.tfvars"
+    override = fixture_root / "tfvars" / "development.tfvars"
+
+    extracted = ec.extract_tfvars_object_map(
+        [base, override],
+        "example_databases",
+        {"database_name", "db_user", "db_schema"},
+    )
+
+    assert extracted == {
+        "override-entry": {
+            "database_name": "override_db",
+            "db_user": "override_role",
+            "db_schema": "override_schema",
+        }
+    }
+    assert "never-return-this" not in repr(extracted)
+
+
+def test_resolve_tfvars_files_matches_deployment_order():
+    fixture_root = (
+        Path(__file__).resolve().parent / "fixtures" / "tfvars-precedence"
+    )
+    tfvars_dir = fixture_root / "tfvars"
+
+    resolved = ec.resolve_tfvars_files(
+        fixture_root,
+        environment_type="development",
+        environment_name="demo01",
+    )
+
+    assert resolved == [
+        tfvars_dir / "base.tfvars",
+        tfvars_dir / "development.tfvars",
+        tfvars_dir / "demo01.tfvars",
+    ]

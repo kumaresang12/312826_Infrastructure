@@ -545,6 +545,7 @@ jobs:
           AURORA_DB_NAME: "postgres"
           AURORA_DB_NAME_LITELLM: "litellm"
           AURORA_CHECK_LITELLM_DB: ${{ inputs.check_litellm }}
+          AURORA_CHECK_ENTERPRISE_MEMORY_DB: ${{ inputs.check_enterprise_memory }}
         run: |
           START_TIME=$(date +%s)
           echo "Running aurora_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"

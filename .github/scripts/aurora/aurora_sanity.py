@@ -11,11 +11,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 # Standard-library imports
 import os                                        # noqa: E402  # pylint: disable=wrong-import-position
+import re                                        # noqa: E402  # pylint: disable=wrong-import-position
 import socket                                    # noqa: E402  # pylint: disable=wrong-import-position
 import struct                                    # noqa: E402  # pylint: disable=wrong-import-position
 import uuid                                      # noqa: E402  # pylint: disable=wrong-import-position
 from time import perf_counter                    # noqa: E402  # pylint: disable=wrong-import-position
-from typing import Final                         # noqa: E402  # pylint: disable=wrong-import-position
+from typing import Any, Final                    # noqa: E402  # pylint: disable=wrong-import-position
 
 # psycopg2 is the standard PostgreSQL adapter for Python, compatible with AWS Aurora PostgreSQL
 import psycopg2                                      # noqa: E402  # pylint: disable=wrong-import-position
@@ -25,6 +26,10 @@ from psycopg2 import sql                             # noqa: E402  # pylint: dis
 # Local imports (resolved via sys.path above)
 from utilities.utility import mask_sensitive_data   # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
 from utilities.sanity_base import SanityBase        # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+from utilities.environment_compare import (         # noqa: E402  # pylint: disable=wrong-import-position disable=import-error
+    extract_tfvars_object_map,
+    resolve_tfvars_files,
+)
 
 # Placeholder value to indicate that a password was not provided in the environment variables
 PASSWORD_NOT_PROVIDED_PLACEHOLDER: Final[str] = "--AuroraDbPasswordNotProvided--"
@@ -35,9 +40,22 @@ AURORA_PORT: Final[int] = int(os.getenv("AURORA_PORT", "5432"))
 AURORA_DB_NAME: Final[str] = os.getenv("AURORA_DB_NAME", os.getenv("AURORA_DATABASE_NAME", "postgres"))
 AURORA_DB_NAME_LITELLM: Final[str] = os.getenv("AURORA_DB_NAME_LITELLM", "litellm")
 AURORA_CHECK_LITELLM_DB: Final[bool] = os.getenv("AURORA_CHECK_LITELLM_DB", "false").strip().lower() == "true"
+AURORA_CHECK_ENTERPRISE_MEMORY_DB: Final[bool] = (
+    os.getenv("AURORA_CHECK_ENTERPRISE_MEMORY_DB", "false").strip().lower() == "true"
+)
 AURORA_USER: Final[str] = os.getenv("AURORA_USER", "")
 AURORA_PASSWORD: Final[str] = os.getenv("AURORA_PASSWORD", PASSWORD_NOT_PROVIDED_PLACEHOLDER)
 AURORA_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("AURORA_CONNECTION_TIMEOUT", "15"))
+
+REPOSITORY_ROOT: Final[Path] = Path(__file__).resolve().parents[3]
+PRODUCTS_TERRAFORM_DIR: Final[Path] = REPOSITORY_ROOT / "aws" / "products"
+ENTERPRISE_MEMORY_DB_INIT_TEMPLATE: Final[Path] = (
+    PRODUCTS_TERRAFORM_DIR
+    / "modules"
+    / "enterprise-memory"
+    / "enterprisememory-config"
+    / "enterprisememory-db-init-script.yaml"
+)
 
 # Component name for logging and results
 COMPONENT_NAME: Final[str] = "aurora"
@@ -407,6 +425,485 @@ def check_select_privileges(db_name: str = AURORA_DB_NAME, test_case: str = "TC-
             connection.close()
 
 
+def _extract_enterprise_memory_permissions(
+    init_script_path: Path,
+) -> tuple[tuple[str, ...], dict[str, tuple[str, ...]]]:
+    """Extract non-sensitive database/schema grant expectations from the Terraform template."""
+    script = init_script_path.read_text(encoding="utf-8")
+    database_grant_pattern = re.compile(
+        r"GRANT\s+([A-Z][A-Z,\s]*?)\s+ON\s+DATABASE\s+\$\{database_name\}"
+        r"\s+TO\s+\$\{enterprisememory_db_user\}\s*;",
+        re.IGNORECASE,
+    )
+    schema_grant_pattern = re.compile(
+        r"GRANT\s+([A-Z][A-Z,\s]*?)\s+ON\s+SCHEMA\s+"
+        r"([A-Za-z0-9_.${}-]+)\s+TO\s+\$\{enterprisememory_db_user\}\s*;",
+        re.IGNORECASE,
+    )
+
+    database_privileges: set[str] = set()
+    for match in database_grant_pattern.finditer(script):
+        database_privileges.update(
+            privilege.strip().upper()
+            for privilege in match.group(1).split(",")
+            if privilege.strip()
+        )
+
+    schema_privileges: dict[str, tuple[str, ...]] = {}
+    for match in schema_grant_pattern.finditer(script):
+        schema_ref = match.group(2)
+        privileges = {
+            privilege.strip().upper()
+            for privilege in match.group(1).split(",")
+            if privilege.strip()
+        }
+        privileges.update(schema_privileges.get(schema_ref, ()))
+        schema_privileges[schema_ref] = tuple(sorted(privileges))
+
+    schema_owner_declared = bool(re.search(
+        r"(?:CREATE\s+SCHEMA\b[^;]*\bAUTHORIZATION|ALTER\s+SCHEMA\b[^;]*\bOWNER\s+TO)"
+        r"\s+\$\{enterprisememory_db_user\}",
+        script,
+        re.IGNORECASE,
+    ))
+
+    if not database_privileges:
+        raise ValueError(
+            f"No Enterprise Memory database grants found in {init_script_path}"
+        )
+    if not schema_privileges:
+        raise ValueError(
+            f"No Enterprise Memory schema grants found in {init_script_path}"
+        )
+    if not schema_owner_declared:
+        raise ValueError(
+            f"No Enterprise Memory schema ownership declaration found in {init_script_path}"
+        )
+
+    return tuple(sorted(database_privileges)), schema_privileges
+
+
+def load_enterprise_memory_database_contract(
+    tfvars_paths: list[str | Path] | None = None,
+    init_script_path: Path = ENTERPRISE_MEMORY_DB_INIT_TEMPLATE,
+) -> list[dict[str, Any]]:
+    """Load the effective, non-sensitive Enterprise Memory DB contract from Terraform."""
+    effective_tfvars = (
+        tfvars_paths
+        if tfvars_paths is not None
+        else resolve_tfvars_files(
+            PRODUCTS_TERRAFORM_DIR,
+            environment_type=_base.ENVIRONMENT_TYPE,
+            environment_name=_base.ENVIRONMENT_NAME,
+        )
+    )
+    database_definitions = extract_tfvars_object_map(
+        effective_tfvars,
+        "enterprisememory_databases",
+        {"database_name", "db_user", "db_schema"},
+    )
+    if not database_definitions:
+        raise ValueError(
+            "Terraform variable 'enterprisememory_databases' was not found or is empty"
+        )
+
+    database_privileges, schema_privileges = (
+        _extract_enterprise_memory_permissions(init_script_path)
+    )
+    required_fields = {"database_name", "db_user", "db_schema"}
+    contracts: list[dict[str, Any]] = []
+
+    for logical_name, definition in sorted(database_definitions.items()):
+        missing_fields = sorted(required_fields - definition.keys())
+        if missing_fields:
+            raise ValueError(
+                f"Enterprise Memory database '{logical_name}' is missing Terraform fields: "
+                f"{', '.join(missing_fields)}"
+            )
+        contracts.append({
+            "logical_name": logical_name,
+            "database_name": definition["database_name"],
+            "role_name": definition["db_user"],
+            "schema_name": definition["db_schema"],
+            "database_privileges": database_privileges,
+            "schema_privileges": schema_privileges,
+        })
+
+    return contracts
+
+
+def _record_contract_result(
+    *,
+    check_name: str,
+    expected: Any,
+    actual: Any,
+    passed: bool,
+    test_case: str,
+    started_at: float,
+) -> None:
+    """Record one expected-versus-actual Enterprise Memory contract result."""
+    details = f"expected={expected!r}; actual={actual!r}"
+    response_time_ms = int((perf_counter() - started_at) * 1000)
+    if passed:
+        results.add_passed(
+            check_name, details, response_time_ms, test_case=test_case
+        )
+    else:
+        results.add_failed(
+            check_name, details, response_time_ms, test_case=test_case
+        )
+
+
+def _resolved_schema_name(schema_ref: str, contract: dict[str, Any]) -> str:
+    """Resolve Terraform's schema placeholder for one database contract."""
+    if schema_ref == "${enterprisememory_db_schema}":
+        return contract["schema_name"]
+    return schema_ref
+
+
+def _record_unavailable_contract_checks(
+    contract: dict[str, Any],
+    reason: str,
+    *,
+    include_schema: bool = True,
+) -> None:
+    """Record dependent schema/grant checks that cannot be queried."""
+    database_name = contract["database_name"]
+    schema_name = contract["schema_name"]
+    checks = []
+    if include_schema:
+        checks.extend([
+            (
+                f"Enterprise Memory Schema '{database_name}.{schema_name}'",
+                {"exists": True, "schema": schema_name},
+                "TC-PRIVATE-AURORA-007D",
+            ),
+            (
+                f"Enterprise Memory Schema Owner '{database_name}.{schema_name}'",
+                contract["role_name"],
+                "TC-PRIVATE-AURORA-007E",
+            ),
+        ])
+    checks.append(
+        (
+            f"Enterprise Memory Database Grants '{database_name}'",
+            list(contract["database_privileges"]),
+            "TC-PRIVATE-AURORA-007F",
+        )
+    )
+    checks.extend(
+        (
+            f"Enterprise Memory Schema Grants "
+            f"'{database_name}.{_resolved_schema_name(schema_ref, contract)}'",
+            list(privileges),
+            "TC-PRIVATE-AURORA-007G",
+        )
+        for schema_ref, privileges in contract["schema_privileges"].items()
+    )
+    for check_name, expected, sub_test_case in checks:
+        _record_contract_result(
+            check_name=check_name,
+            expected=expected,
+            actual=reason,
+            passed=False,
+            test_case=sub_test_case,
+            started_at=perf_counter(),
+        )
+
+
+def _check_privilege_set(
+    cursor: Any,
+    *,
+    query: str,
+    subject_params: tuple[str, str],
+    expected: tuple[str, ...],
+    check_name: str,
+    test_case: str,
+) -> bool:
+    """Query and report a Terraform-declared database or schema privilege set."""
+    started_at = perf_counter()
+    actual: list[str] = []
+    for privilege in expected:
+        cursor.execute(query, (*subject_params, privilege))
+        row = cursor.fetchone()
+        if row and row[0]:
+            actual.append(privilege)
+    passed = actual == list(expected)
+    _record_contract_result(
+        check_name=check_name,
+        expected=list(expected),
+        actual=actual,
+        passed=passed,
+        test_case=test_case,
+        started_at=started_at,
+    )
+    return passed
+
+
+def _check_enterprise_memory_schema_and_grants(
+    contract: dict[str, Any],
+    role_exists: bool,
+) -> bool:
+    """Check one existing database's schema, ownership, and grants read-only."""
+    database_name = contract["database_name"]
+    role_name = contract["role_name"]
+    schema_name = contract["schema_name"]
+    connection = None
+    passed = True
+
+    try:
+        connection = psycopg2.connect(
+            host=AURORA_HOST,
+            port=AURORA_PORT,
+            dbname=database_name,
+            user=AURORA_USER,
+            password=AURORA_PASSWORD,
+            connect_timeout=AURORA_CONNECTION_TIMEOUT,
+            sslmode="require",
+        )
+        connection.set_session(readonly=True, autocommit=True)
+
+        with connection.cursor() as cursor:
+            started_at = perf_counter()
+            cursor.execute(
+                """
+                SELECT owner.rolname
+                FROM pg_namespace AS namespace
+                LEFT JOIN pg_roles AS owner ON owner.oid = namespace.nspowner
+                WHERE namespace.nspname = %s;
+                """,
+                (schema_name,),
+            )
+            row = cursor.fetchone()
+            actual_owner = row[0] if row else None
+            schema_exists = row is not None
+            _record_contract_result(
+                check_name=f"Enterprise Memory Schema '{database_name}.{schema_name}'",
+                expected={"exists": True, "schema": schema_name},
+                actual={"exists": schema_exists, "schema": schema_name},
+                passed=schema_exists,
+                test_case="TC-PRIVATE-AURORA-007D",
+                started_at=started_at,
+            )
+            _record_contract_result(
+                check_name=(
+                    f"Enterprise Memory Schema Owner '{database_name}.{schema_name}'"
+                ),
+                expected=role_name,
+                actual=actual_owner,
+                passed=actual_owner == role_name,
+                test_case="TC-PRIVATE-AURORA-007E",
+                started_at=started_at,
+            )
+            passed = schema_exists and actual_owner == role_name
+
+            if not role_exists:
+                _record_unavailable_contract_checks(
+                    contract,
+                    "not evaluated because expected role is absent",
+                    include_schema=False,
+                )
+                return False
+
+            passed = _check_privilege_set(
+                cursor,
+                query="SELECT has_database_privilege(%s, %s, %s);",
+                subject_params=(role_name, database_name),
+                expected=contract["database_privileges"],
+                check_name=f"Enterprise Memory Database Grants '{database_name}'",
+                test_case="TC-PRIVATE-AURORA-007F",
+            ) and passed
+
+            for schema_ref, privileges in contract["schema_privileges"].items():
+                resolved_schema = _resolved_schema_name(schema_ref, contract)
+                passed = _check_privilege_set(
+                    cursor,
+                    query="SELECT has_schema_privilege(%s, %s, %s);",
+                    subject_params=(role_name, resolved_schema),
+                    expected=privileges,
+                    check_name=(
+                        f"Enterprise Memory Schema Grants "
+                        f"'{database_name}.{resolved_schema}'"
+                    ),
+                    test_case="TC-PRIVATE-AURORA-007G",
+                ) and passed
+        return passed
+
+    except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as error:
+        error_msg = mask_sensitive_data(str(error))
+        logger.error(
+            "--> Enterprise Memory contract validation failed for database '%s': %s",
+            database_name,
+            error_msg,
+        )
+        logger.debug("Traceback details:", exc_info=True)
+        results.add_failed(
+            f"Enterprise Memory Contract Introspection '{database_name}'",
+            (
+                f"expected=read-only access to database '{database_name}'; "
+                f"actual={type(error).__name__}: {error_msg}"
+            ),
+            None,
+            test_case="TC-PRIVATE-AURORA-007",
+        )
+        return False
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def check_enterprise_memory_database_contract(
+    test_case: str = "TC-PRIVATE-AURORA-007",
+) -> None:
+    """Validate the Terraform-declared Enterprise Memory DB contract read-only."""
+    function_name: Final[str] = "Enterprise Memory Terraform DB Contract - overall"
+    request_started_at = perf_counter()
+
+    try:
+        contracts = load_enterprise_memory_database_contract()
+    except (OSError, ValueError, TypeError) as error:
+        error_msg = mask_sensitive_data(str(error))
+        results.add_failed(
+            function_name,
+            f"expected=valid Terraform DB contract; actual={type(error).__name__}: {error_msg}",
+            None,
+            test_case=test_case,
+        )
+        return
+
+    summary = [
+        {
+            "database": contract["database_name"],
+            "schema": contract["schema_name"],
+            "role": contract["role_name"],
+        }
+        for contract in contracts
+    ]
+    _record_contract_result(
+        check_name="Enterprise Memory Terraform Contract",
+        expected="non-empty valid contract",
+        actual=summary,
+        passed=True,
+        test_case="TC-PRIVATE-AURORA-007A",
+        started_at=request_started_at,
+    )
+
+    if not AURORA_USER or AURORA_PASSWORD == PASSWORD_NOT_PROVIDED_PLACEHOLDER:
+        results.add_skipped(
+            function_name,
+            (
+                f"expected_contracts={summary!r}; actual=not checked because "
+                "AURORA_USER / AURORA_PASSWORD not set"
+            ),
+            None,
+            test_case=test_case,
+        )
+        return
+
+    connection = None
+    passed = True
+    try:
+        connection = psycopg2.connect(
+            host=AURORA_HOST,
+            port=AURORA_PORT,
+            dbname=AURORA_DB_NAME,
+            user=AURORA_USER,
+            password=AURORA_PASSWORD,
+            connect_timeout=AURORA_CONNECTION_TIMEOUT,
+            sslmode="require",
+        )
+        connection.set_session(readonly=True, autocommit=True)
+
+        with connection.cursor() as cursor:
+            for contract in contracts:
+                database_name = contract["database_name"]
+                role_name = contract["role_name"]
+                started_at = perf_counter()
+                cursor.execute(
+                    """
+                    SELECT
+                      EXISTS (SELECT 1 FROM pg_database WHERE datname = %s),
+                      EXISTS (SELECT 1 FROM pg_roles WHERE rolname = %s);
+                    """,
+                    (database_name, role_name),
+                )
+                row = cursor.fetchone()
+                database_exists = bool(row and row[0])
+                role_exists = bool(row and row[1])
+
+                for check_name, expected, actual, exists, sub_test_case in [
+                    (
+                        f"Enterprise Memory Database '{database_name}'",
+                        {"exists": True, "database": database_name},
+                        {"exists": database_exists, "database": database_name},
+                        database_exists,
+                        "TC-PRIVATE-AURORA-007B",
+                    ),
+                    (
+                        f"Enterprise Memory Role '{role_name}'",
+                        {"exists": True, "role": role_name},
+                        {"exists": role_exists, "role": role_name},
+                        role_exists,
+                        "TC-PRIVATE-AURORA-007C",
+                    ),
+                ]:
+                    _record_contract_result(
+                        check_name=check_name,
+                        expected=expected,
+                        actual=actual,
+                        passed=exists,
+                        test_case=sub_test_case,
+                        started_at=started_at,
+                    )
+                passed = database_exists and role_exists and passed
+
+                if database_exists:
+                    passed = _check_enterprise_memory_schema_and_grants(
+                        contract, role_exists
+                    ) and passed
+                else:
+                    _record_unavailable_contract_checks(
+                        contract,
+                        "not evaluated because expected database is absent",
+                    )
+
+    except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as error:
+        error_msg = mask_sensitive_data(str(error))
+        results.add_failed(
+            function_name,
+            (
+                f"expected=read-only catalog access at "
+                f"{AURORA_HOST}:{AURORA_PORT}/{AURORA_DB_NAME}; "
+                f"actual={type(error).__name__}: {error_msg}"
+            ),
+            None,
+            test_case=test_case,
+        )
+        return
+    finally:
+        if connection is not None:
+            connection.close()
+
+    details = (
+        f"expected=all {len(contracts)} Terraform-declared contract(s) satisfied; "
+        f"actual={'all contracts satisfied' if passed else 'one or more mismatches'}"
+    )
+    if passed:
+        results.add_passed(
+            function_name,
+            details,
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
+    else:
+        results.add_failed(
+            function_name,
+            details,
+            int((perf_counter() - request_started_at) * 1000),
+            test_case=test_case,
+        )
+
+
 def check_schema_table_data_workflow(db_name: str = AURORA_DB_NAME, test_case: str = "TC-PRIVATE-AURORA-006") -> None:
     """Run reversible database/schema/table/data lifecycle checks with cleanup.
 
@@ -698,6 +1195,8 @@ def aurora_sanity_main() -> None:
         4. Full DB connection and query check for AURORA_DB_NAME_LITELLM (requires credentials, only when AURORA_CHECK_LITELLM_DB=true)
         5. Read-only privilege introspection block (4 sub-tests + overall summary)
         6. Reversible schema/table/data lifecycle block (non-production only)
+        7. Read-only Enterprise Memory Terraform database contract validation
+           (only when AURORA_CHECK_ENTERPRISE_MEMORY_DB=true)
 
     Returns:
         TestResult object containing the results of all sanity checks.
@@ -744,10 +1243,23 @@ def aurora_sanity_main() -> None:
             test_case="TC-PRIVATE-AURORA-006",
         )
 
+    # Step 7: Read-only Enterprise Memory database contract checks (only when selected)
+    if AURORA_CHECK_ENTERPRISE_MEMORY_DB:
+        check_enterprise_memory_database_contract(test_case="TC-PRIVATE-AURORA-007")
+    else:
+        results.add_skipped(
+            "Enterprise Memory Terraform DB Contract - overall",
+            (
+                "skipped because AURORA_CHECK_ENTERPRISE_MEMORY_DB=false "
+                "(Enterprise Memory component not selected)"
+            ),
+            None,
+            test_case="TC-PRIVATE-AURORA-007",
+        )
+
     # Print all results and return appropriate exit code based on overall success
     results.print_results()
 
 
 if __name__ == "__main__":
     sys.exit(_base.execute(aurora_sanity_main))
-    

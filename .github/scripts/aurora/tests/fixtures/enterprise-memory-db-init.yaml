@@ -1,0 +1,8 @@
+data:
+  init.sql: |
+    CREATE SCHEMA IF NOT EXISTS ${enterprisememory_db_schema}
+      AUTHORIZATION ${enterprisememory_db_user};
+    GRANT CONNECT ON DATABASE ${database_name}
+      TO ${enterprisememory_db_user};
+    GRANT USAGE, CREATE ON SCHEMA public
+      TO ${enterprisememory_db_user};
