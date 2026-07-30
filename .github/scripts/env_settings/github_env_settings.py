@@ -465,10 +465,14 @@ def _record_result(row: EnvironmentAssessment) -> None:
         row: Evaluated environment row.
 
     Notes:
-        This function currently records all evaluated rows as passed; retrieval
-        status is communicated in output fields and summary statistics.
+        Unretrieved rows are recorded as warnings so return codes can reflect
+        partial data-collection outcomes.
     """
     check_name = f"Environment settings retrieval ({row.env})"
+    if not row.retrieved:
+        details = row.notes or "Environment settings could not be retrieved"
+        results.add_warned(check_name, details, test_case="settings")
+        return
     results.add_passed(check_name, row.notes, test_case="settings")
 
 
@@ -478,13 +482,13 @@ def main() -> int:
     Critical code path:
     1) Validate required runtime inputs (token, repo, selected environments).
     2) Retrieve settings for each environment via _evaluate_environment().
-    3) Record successful retrievals for return-code semantics.
+    3) Record per-environment outcome for return-code semantics.
     4) Build markdown summary and write optional JSON output.
     5) Append summary to GITHUB_STEP_SUMMARY and return aggregated exit code.
 
     Returns:
         Process exit code from TestResult aggregation:
-        0 for pass, 1 for failure.
+        0 for pass, 2 for warning-only, 1 for failure.
     """
     logger.info("=" * 80)
     logger.info("Component: %s | Test: GitHub Environment Settings Overview", _base.component_name_friendly)

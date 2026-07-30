@@ -16,7 +16,8 @@ on:
         default: "account_hub, azdevops01, azdevops02, azdevops03, copilot, dns-approval, github-pages, iam-bootstrap-approval, pinkfish-approval, pinkfish-engineering"
 
 permissions:
-  read-all
+  contents: read
+  actions: read
 jobs:
   # Show normalized inputs so operators can verify what the run will process.
   intro:
