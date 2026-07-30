@@ -331,7 +331,7 @@ resource "aws_eks_node_group" "main" {
     for_each = var.enable_imds_hop_limit_fix ? [1] : []
     content {
       id      = aws_launch_template.eks_nodes[0].id
-      version = aws_launch_template.eks_nodes[0].latest_version
+      version = tostring(aws_launch_template.eks_nodes[0].latest_version)
     }
   }
 
