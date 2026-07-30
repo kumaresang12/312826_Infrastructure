@@ -5,14 +5,20 @@ on:
   workflow_dispatch:
     inputs:
       environments:
-        description: "Target environments: 'all', single environment [devops18], or comma-separated list [demo01, demo02]."
+        description: "Target env names: 'all', single env [devops18], or comma-separated list [demo01, demo02]."
         required: true
         type: string
         default: "devops18, sbeng01, adgp, devops01"
+      ignored_environments:
+        description: "Comma-separated env names to exclude."
+        required: false
+        type: string
+        default: "account_hub, azdevops01, azdevops02, azdevops03, copilot, dns-approval, github-pages, iam-bootstrap-approval, pinkfish-approval, pinkfish-engineering"
 
 permissions:
   read-all
 jobs:
+  # Show normalized inputs so operators can verify what the run will process.
   intro:
     name: Introduction
     runs-on: ubuntu-latest
@@ -22,6 +28,7 @@ jobs:
           echo "This workflow validates the provided GitHub environment names."
           echo "Triggered from branch: ${{ github.ref_name }}"
           echo "Input environments: ${{ inputs.environments }}"
+          echo "Ignored environments: ${{ inputs.ignored_environments }}"
 
   validate-environments:
     name: Validate target environments
@@ -38,15 +45,18 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
+            // Read user inputs from workflow_dispatch.
             const owner = context.repo.owner;
             const repo = context.repo.repo;
             const raw = (context.payload.inputs?.environments || '').trim();
+            const rawIgnored = (context.payload.inputs?.ignored_environments || '').trim();
 
             if (!raw) {
               core.setFailed('Input "environments" must not be empty. Use "all" or provide environment names.');
               return;
             }
 
+            // Retrieve all configured GitHub Environments (paginated).
             const configuredEnvironments = [];
             for (let page = 1; ; page += 1) {
               const response = await github.rest.repos.getAllEnvironments({
@@ -73,6 +83,9 @@ jobs:
               configuredEnvironments.map((name) => [name.toLowerCase(), name])
             );
 
+            // Expand requested environments:
+            // - "all" => all configured environments
+            // - otherwise parse comma-separated input and dedupe
             let requestedEnvironments;
             if (raw.toLowerCase() === 'all') {
               requestedEnvironments = [...configuredEnvironments];
@@ -110,9 +123,54 @@ jobs:
               (name) => canonicalByLower.get(name.toLowerCase())
             );
 
-            const selectedEnvironments = [...canonicalRequested];
+            // Parse blacklist input and validate names against configured environments.
+            const ignoredEnvironmentsInput = [
+              ...new Set(
+                rawIgnored
+                  .split(',')
+                  .map((value) => value.trim())
+                  .filter(Boolean)
+              ),
+            ];
+
+            const invalidIgnoredEnvironments = ignoredEnvironmentsInput.filter(
+              (name) => !canonicalByLower.has(name.toLowerCase())
+            );
+
+            if (invalidIgnoredEnvironments.length > 0) {
+              core.setFailed(
+                [
+                  `Invalid ignored environment name(s): ${invalidIgnoredEnvironments.join(', ')}`,
+                  `Configured environments: ${configuredEnvironments.join(', ')}`,
+                ].join('\n')
+              );
+              return;
+            }
+
+            const canonicalIgnoredSet = new Set(
+              ignoredEnvironmentsInput.map((name) => canonicalByLower.get(name.toLowerCase()))
+            );
+
+            // Apply blacklist after requested environments are resolved.
+            const requestedBeforeBlacklist = [...canonicalRequested];
+            const blacklistedInRequested = requestedBeforeBlacklist.filter((name) => canonicalIgnoredSet.has(name));
+
+            const selectedEnvironments = requestedBeforeBlacklist.filter((name) => !canonicalIgnoredSet.has(name));
+
+            if (selectedEnvironments.length === 0) {
+              core.setFailed(
+                [
+                  'No environments remain after applying ignored environments list.',
+                  `Requested before blacklist: ${requestedBeforeBlacklist.length}`,
+                  `Ignored in request: ${blacklistedInRequested.length}`,
+                ].join('\n')
+              );
+              return;
+            }
+
             const selected = selectedEnvironments.join(',');
 
+            // Probe API accessibility once per endpoint using the first selected environment.
             const probeEnv = selectedEnvironments[0];
             const endpointProbes = [
               {
@@ -154,6 +212,7 @@ jobs:
             const probeResults = [];
             for (const probe of endpointProbes) {
               try {
+                // Success path: capture status and mark endpoint accessible.
                 const response = await probe.call();
                 const status = Number(response?.status || 200);
                 probeResults.push({
@@ -165,6 +224,7 @@ jobs:
                   accessible: status >= 200 && status < 300,
                 });
               } catch (err) {
+                // Failure path: normalize HTTP status/friendly text for reporting.
                 const status = Number(err?.status || 0);
                 probeResults.push({
                   verb: probe.verb,
@@ -181,7 +241,9 @@ jobs:
             summaryLines.push('## Validate Target Environments');
             summaryLines.push('');
             summaryLines.push(`- Configured environments found: ${configuredEnvironments.length}`);
-            summaryLines.push(`- Requested environments selected for analysis: ${selectedEnvironments.length}`);
+            summaryLines.push(`- Requested environments selected for analysis: ${requestedBeforeBlacklist.length}`);
+            summaryLines.push(`- Environments blacklisted: ${blacklistedInRequested.length} (${blacklistedInRequested.length > 0 ? blacklistedInRequested.join(', ') : 'none'})`);
+            summaryLines.push(`- Selected for analysis: ${selectedEnvironments.length}`);
             summaryLines.push(`- API probe environment: ${probeEnv}`);
             summaryLines.push('');
             summaryLines.push('### API Accessibility (single probe per endpoint)');
@@ -194,6 +256,7 @@ jobs:
               );
             }
 
+            // Mandatory endpoints gate the rest of the workflow.
             const failedMandatoryProbes = probeResults.filter(
               (result) => result.mandatory && !result.accessible
             );
@@ -218,6 +281,7 @@ jobs:
             core.endGroup();
 
             if (failedMandatoryProbes.length > 0) {
+              // Fail fast with explicit endpoint/status details.
               const details = failedMandatoryProbes
                 .map((result) => `${result.verb} ${result.endpoint} -> ${result.status} / ${result.friendly}`)
                 .join('; ');
@@ -225,10 +289,12 @@ jobs:
               return;
             }
 
+            // Pass filtered environment list to downstream matrix jobs.
             core.setOutput('selected_environments', selected);
             core.setOutput('selected_environments_json', JSON.stringify(selectedEnvironments));
             core.notice(`Validated environments: ${selected}`);
 
+  # Run settings retrieval once per selected environment and publish per-env artifacts.
   check-settings:
     name: Check environment settings
     runs-on: ubuntu-latest
@@ -256,17 +322,20 @@ jobs:
           ENV_SETTINGS_JSON_OUTPUT: .github/scripts/__logs__/github_env_settings_${{ matrix.environment }}.json
           ENV_SETTINGS_WRITE_STEP_SUMMARY: "false"
         run: |
+          # Keep control over exit handling so warning-only runs can continue.
           set +e
           python .github/scripts/env_settings/github_env_settings.py
           EXIT_CODE=$?
           set -e
 
+          # Exit code 2 means warning-only; keep workflow green and continue matrix.
           if [ "$EXIT_CODE" -eq 2 ]; then
             echo "warning=true" >> $GITHUB_OUTPUT
             echo "Environment settings check produced warnings only; continuing with success."
             exit 0
           fi
 
+          # Any other non-zero exit remains a hard failure for this matrix entry.
           exit $EXIT_CODE
 
       - name: Upload environment logs and JSON artifact
@@ -278,6 +347,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+  # Merge per-environment artifacts into one consolidated summary table.
   overall-summary:
     name: Overall environment settings summary
     runs-on: ubuntu-latest
@@ -299,10 +369,12 @@ jobs:
           import os
           from pathlib import Path
 
+          # Read selected env list emitted by validate-environments.
           selected = json.loads(os.environ.get("SELECTED_ENVIRONMENTS_JSON", "[]") or "[]")
           results_dir = Path("env-settings-artifacts")
           rows = []
 
+          # Merge all per-environment JSON rows from downloaded artifacts.
           if results_dir.exists():
             for file_path in sorted(results_dir.rglob("github_env_settings_*.json")):
               with file_path.open("r", encoding="utf-8") as f:
@@ -312,6 +384,7 @@ jobs:
               elif isinstance(payload, list):
                 rows.extend(item for item in payload if isinstance(item, dict))
 
+          # Ensure every selected environment has one row in the final table.
           existing_envs = {str(row.get("env", "")).strip() for row in rows}
           for env_name in selected:
             env_name_str = str(env_name).strip()
@@ -328,6 +401,7 @@ jobs:
                 }
               )
 
+          # Shared render helpers for tri-state booleans and retrieval flag parsing.
           def bool_symbol(value: str) -> str:
             normalized = str(value or "").strip().lower()
             if normalized in {"none", "n/a", "na", "unknown", "unavailable", ""}:
@@ -339,10 +413,12 @@ jobs:
               return value
             return str(value or "").strip().lower() in {"yes", "true", "1"}
 
+          # Sort rows once and derive retrieval statistics.
           sorted_rows = sorted(rows, key=lambda item: str(item.get("env", "")).lower())
           failed_retrievals = sum(1 for row in sorted_rows if not bool_value(row.get("retrieved", True)))
           successful_retrievals = len(sorted_rows) - failed_retrievals
 
+          # Build markdown summary table and evaluation counters.
           lines = []
           lines.append("## Overall GitHub Environment Settings")
           lines.append("")
@@ -375,6 +451,7 @@ jobs:
           lines.append(f"- Successfully retrieved: {successful_retrievals}")
           lines.append(f"- Failed retrievals: {failed_retrievals}")
 
+          # Append summary block to GitHub step summary for run-level visibility.
           summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
           if summary_path:
             with open(summary_path, "a", encoding="utf-8") as summary_file:
