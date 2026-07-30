@@ -1,7 +1,0 @@
-app/.venv
-app/__pycache__
-app/.streamlit/secrets.toml
-app/*.pyc
-.git
-.gitignore
-README.md
