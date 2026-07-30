@@ -59,6 +59,9 @@ postgresql_ssl_mode   = "require"
 db_init_image           = "postgres:15-alpine"
 db_init_job_ttl_seconds = 300
 
+# Granular Environment Access
+keycloak_default_group_mode = "permissive" # permissive | restricted
+
 # Multi-database definition for Canvas
 canvas_databases = {
   canvas_backend = {

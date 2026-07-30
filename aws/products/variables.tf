@@ -25,7 +25,7 @@ variable "environment_type" {
 variable "keycloak_default_group_mode" {
   description = "Controls role assignment for riai-default-group. 'permissive' assigns all product client roles (for dev/test envs); 'restricted' leaves the group empty (for demo/client envs, where admins assign roles manually). Set via GitHub environment variable KEYCLOAK_DEFAULT_GROUP_MODE."
   type        = string
-  default     = "restricted"
+  default     = "permissive"
 
   validation {
     condition     = contains(["permissive", "restricted"], var.keycloak_default_group_mode)
