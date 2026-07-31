@@ -71,6 +71,8 @@ litellm_model_secrets = {
   AZURE_FOUNDRY_OPENAI_ENDPOINT = { secret_name = "riai/prod/azure-foundry-openai-eastus2", secret_key = "endpoint" }
   AZURE_FOUNDRY_API_KEY = { secret_name = "riai/prod/azure-foundry", secret_key = "api_key" }
   AZURE_FOUNDRY_ENDPOINT = { secret_name = "riai/prod/azure-foundry", secret_key = "endpoint" }
+  AZURE_FOUNDRY_API_KEY_EUS2 = { secret_name = "riai/prod/azure-foundry-eastus2", secret_key = "api_key" }
+  AZURE_FOUNDRY_ENDPOINT_EUS2 = { secret_name = "riai/prod/azure-foundry-eastus2", secret_key = "endpoint" }
   VERTEX_AI_TYPE = { secret_name = "riai/prod/gcp-vertex", secret_key = "type" }
   VERTEX_AI_PROJECT_ID = { secret_name = "riai/prod/gcp-vertex", secret_key = "project_id" }
   VERTEX_AI_PRIVATE_KEY_ID = { secret_name = "riai/prod/gcp-vertex", secret_key = "private_key_id" }
@@ -88,6 +90,18 @@ litellm_model_secrets = {
 # Model Configuration - production set
 # =============================================================================
 litellm_model_list = [
+  {
+    model_name = "azure-whisper"
+    litellm_params = {
+      model       = "azure/azure-whisper"
+      api_key     = "os.environ/AZURE_FOUNDRY_API_KEY_EUS2"
+      api_base    = "os.environ/AZURE_FOUNDRY_ENDPOINT_EUS2"
+      api_version = "2024-02-15-preview"
+    model_info = {
+      mode = "audio_transcription"
+    }
+    }
+  }, 
   {
     model_name = "gpt-5.2"
     litellm_params = {
