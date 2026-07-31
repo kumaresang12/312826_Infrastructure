@@ -71,7 +71,7 @@ LITELLM_COMPLEXITY_TEST_MAX_TOKENS: Final[int] = int(os.getenv("LITELLM_COMPLEXI
 LITELLM_AUDIO_EXPECTED_TEXT_DEFAULT: Final[str] = os.getenv("LITELLM_AUDIO_EXPECTED_TEXT_DEFAULT", "good day").strip()
 LITELLM_AUDIO_TEST_FILE: Final[str] = os.getenv(
     "LITELLM_AUDIO_TEST_FILE",
-    str(Path(__file__).resolve().parent / "test_content" / "test_audio.mp3"),
+    str(Path(__file__).resolve().parent / "test_content" / "test_audio_content_(Hello).mp3"),
 )
 
 # LiteLLM PostgreSQL backend (port 5432)
