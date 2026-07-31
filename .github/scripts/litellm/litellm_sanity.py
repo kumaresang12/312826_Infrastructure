@@ -68,7 +68,7 @@ LITELLM_CHAT_MAX_TOKENS_DEFAULT: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TO
 LITELLM_CHAT_MAX_TOKENS_GPT5: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_GPT5", "8"))
 LITELLM_COMPLEXITY_ROUTER_MODEL: Final[str] = os.getenv("LITELLM_COMPLEXITY_ROUTER_MODEL", "auto")
 LITELLM_COMPLEXITY_TEST_MAX_TOKENS: Final[int] = int(os.getenv("LITELLM_COMPLEXITY_TEST_MAX_TOKENS", "1024"))
-LITELLM_AUDIO_EXPECTED_TEXT: Final[str] = os.getenv("LITELLM_AUDIO_EXPECTED_TEXT", "hello").strip()
+LITELLM_AUDIO_EXPECTED_TEXT_DEFAULT: Final[str] = os.getenv("LITELLM_AUDIO_EXPECTED_TEXT_DEFAULT", "good day").strip()
 LITELLM_AUDIO_TEST_FILE: Final[str] = os.getenv(
     "LITELLM_AUDIO_TEST_FILE",
     str(Path(__file__).resolve().parent / "test_content" / "test_audio.mp3"),
@@ -1405,6 +1405,25 @@ def _extract_transcription_text(payload: dict) -> str:
     return ""
 
 
+def _extract_expected_audio_text_from_filename(audio_file_path: Path) -> str:
+    """Extract expected transcript text from test audio filename.
+
+    Expected pattern:
+        test_audio_content_(<expected text>).mp3
+
+    When no pattern match is found, falls back to
+    LITELLM_AUDIO_EXPECTED_TEXT_DEFAULT.
+    """
+    filename = audio_file_path.name
+    pattern = r"^test_audio_content_\((.*?)\)(?:\.[^.]+)+$"
+    match = re.match(pattern, filename, flags=re.IGNORECASE)
+    if match:
+        extracted = match.group(1).strip()
+        if extracted:
+            return extracted
+    return LITELLM_AUDIO_EXPECTED_TEXT_DEFAULT
+
+
 def _check_chat_completion(
     model_name: str,
     litellm_endpoint: str,
@@ -2099,6 +2118,7 @@ def _check_audio_completion(
 
     boundary = f"----litellm-audio-{int(perf_counter() * 1000)}"
     filename = audio_file_path.name
+    expected_audio_text = _extract_expected_audio_text_from_filename(audio_file_path)
 
     body_prefix = (
         f"--{boundary}\r\n"
@@ -2129,7 +2149,7 @@ def _check_audio_completion(
         len(payload),
         "audio/mpeg",
         timeout_seconds,
-        LITELLM_AUDIO_EXPECTED_TEXT,
+        expected_audio_text,
     )
 
     for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
@@ -2184,7 +2204,7 @@ def _check_audio_completion(
                 )
                 return
 
-            expected = _normalize_transcript_text(LITELLM_AUDIO_EXPECTED_TEXT)
+            expected = _normalize_transcript_text(expected_audio_text)
             actual = _normalize_transcript_text(transcript)
             run_logger.debug(
                 "Audio transcription expectation check: expected_normalized='%s'; actual_normalized='%s'",
@@ -2196,7 +2216,7 @@ def _check_audio_completion(
                     function_name,
                     (
                         f"endpoint={transcriptions_url}; transcript='{mask_sensitive_data(transcript)[:120]}' "
-                        f"did not contain expected text '{LITELLM_AUDIO_EXPECTED_TEXT}'"
+                        f"did not contain expected text '{expected_audio_text}'"
                     ),
                     response_time_ms,
                     test_case=test_case,

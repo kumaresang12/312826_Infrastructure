@@ -16,7 +16,7 @@ SPEECH_TEXT = "Hello"
 LANGUAGE_CODE = "en"
 
 # Output audio filename written in the test_content folder.
-OUTPUT_FILENAME = "test_audio.mp3"
+OUTPUT_FILENAME = f"test_audio_content_({SPEECH_TEXT}).mp3"
 
 # Folder where generated test audio is stored.
 OUTPUT_DIR = Path(__file__).resolve().parent / "test_content"
