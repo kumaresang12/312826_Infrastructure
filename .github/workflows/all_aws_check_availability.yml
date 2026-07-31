@@ -271,6 +271,28 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v6
 
+      - name: Checkout Enterprise Memory application contract
+        id: enterprise-memory-app-contract
+        if: inputs.check_aurora == true && inputs.check_enterprise_memory == true
+        uses: actions/checkout@v6
+        with:
+          repository: Accenture-NEU/312826_Enterprise-Memory
+          ref: dev
+          token: ${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}
+          path: .sanity-contracts/enterprise-memory
+          persist-credentials: false
+
+      - name: Checkout Enterprise Memory Cognee application contract
+        id: enterprise-memory-cognee-app-contract
+        if: inputs.check_aurora == true && inputs.check_enterprise_memory == true
+        uses: actions/checkout@v6
+        with:
+          repository: Accenture-NEU/312826_Enterprise-Memory-Cognee
+          ref: dev
+          token: ${{ secrets.RIAI_CICD_CROSS_REPO_TOKEN_312826 }}
+          path: .sanity-contracts/enterprise-memory-cognee
+          persist-credentials: false
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -546,6 +568,9 @@ jobs:
           AURORA_DB_NAME_LITELLM: "litellm"
           AURORA_CHECK_LITELLM_DB: ${{ inputs.check_litellm }}
           AURORA_CHECK_ENTERPRISE_MEMORY_DB: ${{ inputs.check_enterprise_memory }}
+          AURORA_CHECK_ENTERPRISE_MEMORY_APP_CONTRACT: ${{ inputs.check_enterprise_memory }}
+          ENTERPRISE_MEMORY_APP_REPOSITORY: ${{ github.workspace }}/.sanity-contracts/enterprise-memory
+          ENTERPRISE_MEMORY_COGNEE_REPOSITORY: ${{ github.workspace }}/.sanity-contracts/enterprise-memory-cognee
         run: |
           START_TIME=$(date +%s)
           echo "Running aurora_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"

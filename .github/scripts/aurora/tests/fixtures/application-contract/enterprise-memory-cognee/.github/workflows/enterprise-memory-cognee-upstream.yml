@@ -1,0 +1,2 @@
+ssm-parameters: |
+  POSTGRES_USER=/riai/aurora/master_username

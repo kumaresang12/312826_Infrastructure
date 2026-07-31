@@ -67,6 +67,11 @@ class _FakeCursor:
             self._row = (self.responses["database_exists"],)
         elif "FROM pg_roles WHERE rolname" in rendered_query:
             self._row = (self.responses["role_exists"],)
+        elif "SELECT nspname FROM pg_namespace" in rendered_query:
+            schema_exists = self.responses.get("application_schemas", {}).get(
+                params[0], True
+            )
+            self._row = (params[0],) if schema_exists else None
         elif "FROM pg_namespace" in rendered_query:
             owner = self.responses.get("schema_owner")
             self._row = (owner,) if owner is not None else None
@@ -124,6 +129,22 @@ def _prepare(module, monkeypatch):
         "load_enterprise_memory_database_contract",
         lambda: _contract(),
     )
+    monkeypatch.setattr(
+        module,
+        "AURORA_CHECK_ENTERPRISE_MEMORY_APP_CONTRACT",
+        True,
+    )
+    monkeypatch.setattr(
+        module,
+        "load_enterprise_memory_application_contract",
+        lambda: [{
+            "application": "memory",
+            "database_name": "memory_db",
+            "database_reference": None,
+            "role_reference": None,
+            "schema_names": ("app_schema",),
+        }],
+    )
 
 
 def _checks(module):
@@ -160,6 +181,97 @@ def test_repository_enterprise_memory_contract_is_extractable_and_non_sensitive(
         for contract in contracts
     )
     assert "password" not in repr(contracts).lower()
+
+
+def test_application_contract_loader_reads_database_and_schemas_without_secrets():
+    module = _load_module()
+    fixture_root = (
+        Path(__file__).resolve().parent / "fixtures" / "application-contract"
+    )
+
+    contracts = module.load_enterprise_memory_application_contract(
+        fixture_root / "enterprise-memory",
+        fixture_root / "enterprise-memory-cognee",
+    )
+
+    assert contracts == [
+        {
+            "application": "enterprise-memory",
+            "database_name": None,
+            "database_reference": "ssm:///${ENVIRONMENT}/riai/aurora/database_name",
+            "role_reference": "ssm:///${ENVIRONMENT}/riai/aurora/master_username",
+            "schema_names": ("public",),
+        },
+        {
+            "application": "enterprise-memory-cognee",
+            "database_name": "cognee",
+            "database_reference": None,
+            "role_reference": "/riai/aurora/master_username",
+            "schema_names": ("em", "policy"),
+        },
+    ]
+    assert "password" not in repr(contracts).lower()
+
+
+def test_application_contract_mismatch_is_reported():
+    module = _load_module()
+    resolved, mismatches = module._resolve_application_contract(
+        _contract(),
+        [{
+            "application": "memory-app",
+            "database_name": "different_db",
+            "schema_names": ("app_schema",),
+        }],
+    )
+
+    assert resolved == []
+    assert "application database 'different_db' is not declared" in mismatches[0]
+    assert "declared=['memory_db']" in mismatches[0]
+
+
+def test_application_master_and_generic_database_wiring_are_reported():
+    module = _load_module()
+    terraform_contracts = [
+        {
+            **_contract()[0],
+            "logical_name": "enterprisememory",
+            "database_name": "enterprisememory",
+            "role_name": "enterprisememory_user",
+        },
+        {
+            **_contract()[0],
+            "logical_name": "cognee",
+            "database_name": "cognee",
+            "role_name": "cognee_user",
+        },
+    ]
+    application_contracts = [
+        {
+            "application": "enterprise-memory",
+            "database_name": None,
+            "database_reference": "ssm:///${ENVIRONMENT}/riai/aurora/database_name",
+            "role_reference": "ssm:///${ENVIRONMENT}/riai/aurora/master_username",
+            "schema_names": ("public",),
+        },
+        {
+            "application": "enterprise-memory-cognee",
+            "database_name": "cognee",
+            "database_reference": None,
+            "role_reference": "/riai/aurora/master_username",
+            "schema_names": ("em", "policy"),
+        },
+    ]
+
+    resolved, mismatches = module._resolve_application_contract(
+        terraform_contracts,
+        application_contracts,
+    )
+
+    assert len(resolved) == 2
+    assert len(mismatches) == 3
+    assert any("generic reference" in mismatch for mismatch in mismatches)
+    assert any("'enterprisememory_user'" in mismatch for mismatch in mismatches)
+    assert any("'cognee_user'" in mismatch for mismatch in mismatches)
 
 
 def test_read_only_contract_validation_reports_expected_and_actual(monkeypatch):
@@ -230,6 +342,35 @@ def test_missing_schema_grant_reports_expected_actual_mismatch(monkeypatch):
     assert grant_check["status"] == "FAILED"
     assert "expected=['CREATE', 'USAGE']" in grant_check["details"]
     assert "actual=['USAGE']" in grant_check["details"]
+
+
+def test_missing_application_schema_reports_expected_actual_mismatch(monkeypatch):
+    module = _load_module()
+    _prepare(module, monkeypatch)
+    responses = {
+        "database_exists": True,
+        "role_exists": True,
+        "schema_owner": "memory_role",
+        "database_grants": {"CONNECT": True},
+        "schema_grants": {("public", "CREATE"): True, ("public", "USAGE"): True},
+        "application_schemas": {"app_schema": False},
+    }
+    monkeypatch.setattr(
+        module.psycopg2,
+        "connect",
+        lambda **kwargs: _FakeConnection(kwargs["dbname"], responses),
+    )
+
+    module.check_enterprise_memory_database_contract()
+
+    payload = module.results.to_dict()
+    assert payload["overall_status"] == "FAILED"
+    schema_check = next(
+        check for check in _checks(module)
+        if "Application Schema 'memory_db.app_schema'" in check["check_name"]
+    )
+    assert schema_check["status"] == "FAILED"
+    assert "'exists': False" in schema_check["details"]
 
 
 def test_missing_database_fails_dependent_contract_results(monkeypatch):

@@ -43,6 +43,11 @@ AURORA_CHECK_LITELLM_DB: Final[bool] = os.getenv("AURORA_CHECK_LITELLM_DB", "fal
 AURORA_CHECK_ENTERPRISE_MEMORY_DB: Final[bool] = (
     os.getenv("AURORA_CHECK_ENTERPRISE_MEMORY_DB", "false").strip().lower() == "true"
 )
+AURORA_CHECK_ENTERPRISE_MEMORY_APP_CONTRACT: Final[bool] = (
+    os.getenv("AURORA_CHECK_ENTERPRISE_MEMORY_APP_CONTRACT", "false")
+    .strip()
+    .lower() == "true"
+)
 AURORA_USER: Final[str] = os.getenv("AURORA_USER", "")
 AURORA_PASSWORD: Final[str] = os.getenv("AURORA_PASSWORD", PASSWORD_NOT_PROVIDED_PLACEHOLDER)
 AURORA_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("AURORA_CONNECTION_TIMEOUT", "15"))
@@ -55,6 +60,12 @@ ENTERPRISE_MEMORY_DB_INIT_TEMPLATE: Final[Path] = (
     / "enterprise-memory"
     / "enterprisememory-config"
     / "enterprisememory-db-init-script.yaml"
+)
+ENTERPRISE_MEMORY_APP_REPOSITORY: Final[str] = os.getenv(
+    "ENTERPRISE_MEMORY_APP_REPOSITORY", ""
+)
+ENTERPRISE_MEMORY_COGNEE_REPOSITORY: Final[str] = os.getenv(
+    "ENTERPRISE_MEMORY_COGNEE_REPOSITORY", ""
 )
 
 # Component name for logging and results
@@ -532,6 +543,230 @@ def load_enterprise_memory_database_contract(
     return contracts
 
 
+def _extract_application_yaml_value(path: Path, key: str) -> str:
+    """Extract one non-sensitive scalar from an application YAML manifest."""
+    content = path.read_text(encoding="utf-8")
+    match = re.search(
+        rf"^\s*{re.escape(key)}\s*:\s*['\"]?([^'\"\s]+)['\"]?\s*$",
+        content,
+        re.MULTILINE,
+    )
+    if not match:
+        raise ValueError(f"Application contract key '{key}' was not found in {path}")
+    return match.group(1)
+
+
+def _extract_application_dsn_database(path: Path, key: str) -> str:
+    """Extract only the database name from a PostgreSQL DSN without exposing credentials."""
+    content = path.read_text(encoding="utf-8")
+    match = re.search(
+        rf"^\s*{re.escape(key)}\s*:\s*['\"]?postgresql://[^\s'\"]+/"
+        r"([A-Za-z0-9_]+)(?:\?[^\s'\"]*)?['\"]?\s*$",
+        content,
+        re.MULTILINE,
+    )
+    if not match:
+        raise ValueError(
+            f"Application PostgreSQL database reference '{key}' was not found in {path}"
+        )
+    return match.group(1)
+
+
+def _extract_workflow_parameter(path: Path, key: str) -> str:
+    """Extract a non-sensitive SSM parameter reference from a workflow."""
+    content = path.read_text(encoding="utf-8")
+    match = re.search(
+        rf"^\s*{re.escape(key)}\s*=\s*([^\s]+)\s*$",
+        content,
+        re.MULTILINE,
+    )
+    if not match:
+        raise ValueError(f"Workflow parameter '{key}' was not found in {path}")
+    return match.group(1)
+
+
+def load_enterprise_memory_application_contract(
+    enterprise_memory_repository: str | Path | None = None,
+    cognee_repository: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    """Load non-sensitive database/schema expectations from the application repositories."""
+    enterprise_memory_root = Path(
+        enterprise_memory_repository or ENTERPRISE_MEMORY_APP_REPOSITORY
+    )
+    cognee_root = Path(
+        cognee_repository or ENTERPRISE_MEMORY_COGNEE_REPOSITORY
+    )
+    if not enterprise_memory_repository and not ENTERPRISE_MEMORY_APP_REPOSITORY:
+        raise ValueError("ENTERPRISE_MEMORY_APP_REPOSITORY is not configured")
+    if not cognee_repository and not ENTERPRISE_MEMORY_COGNEE_REPOSITORY:
+        raise ValueError("ENTERPRISE_MEMORY_COGNEE_REPOSITORY is not configured")
+
+    main_repository_source = (
+        enterprise_memory_root
+        / "src"
+        / "reinvention_ai_enterprise_memory"
+        / "repositories"
+        / "ingestion_repository.py"
+    )
+    main_source = main_repository_source.read_text(encoding="utf-8")
+    main_schemas = sorted(set(re.findall(
+        r"table_schema\s*=\s*['\"]([A-Za-z0-9_]+)['\"]",
+        main_source,
+    )))
+    if not main_schemas:
+        raise ValueError(
+            f"No PostgreSQL schema expectation was found in {main_repository_source}"
+        )
+
+    main_deploy_values = enterprise_memory_root / "deploy" / "values.yaml"
+
+    cognee_database = _extract_application_yaml_value(
+        cognee_root / "k8s" / "cognee-upstream" / "secret.yaml",
+        "DB_NAME",
+    )
+    em_database = _extract_application_dsn_database(
+        cognee_root / "Cognee-Enterprise-Memory" / "k8s" / "secret.yaml",
+        "EM_DB_DSN",
+    )
+    policy_database = _extract_application_dsn_database(
+        cognee_root / "Policy-Service" / "k8s" / "base" / "secret.yaml",
+        "POLICY_DB_DSN",
+    )
+    if len({cognee_database, em_database, policy_database}) != 1:
+        raise ValueError(
+            "Cognee application manifests reference different PostgreSQL databases"
+        )
+
+    cognee_workflows = [
+        cognee_root / ".github" / "workflows" / workflow_name
+        for workflow_name in (
+            "enterprise-memory-cognee-ui.yml",
+            "enterprise-memory-cognee-upstream.yml",
+            "policy-service.yml",
+        )
+    ]
+    cognee_role_references = {
+        _extract_workflow_parameter(path, "POSTGRES_USER")
+        for path in cognee_workflows
+    }
+    if len(cognee_role_references) != 1:
+        raise ValueError(
+            "Cognee application workflows reference different PostgreSQL users"
+        )
+
+    return [
+        {
+            "application": "enterprise-memory",
+            "database_name": None,
+            "database_reference": _extract_application_yaml_value(
+                main_deploy_values, "POSTGRES_DB"
+            ),
+            "role_reference": _extract_application_yaml_value(
+                main_deploy_values, "POSTGRES_USER"
+            ),
+            "schema_names": tuple(main_schemas),
+        },
+        {
+            "application": "enterprise-memory-cognee",
+            "database_name": cognee_database,
+            "database_reference": None,
+            "role_reference": next(iter(cognee_role_references)),
+            "schema_names": (
+                _extract_application_yaml_value(
+                    cognee_root
+                    / "Cognee-Enterprise-Memory"
+                    / "k8s"
+                    / "configmap.yaml",
+                    "EM_DB_SCHEMA",
+                ),
+                _extract_application_yaml_value(
+                    cognee_root
+                    / "Policy-Service"
+                    / "k8s"
+                    / "base"
+                    / "configmap.yaml",
+                    "POLICY_DB_SCHEMA",
+                ),
+            ),
+        },
+    ]
+
+
+def _resolve_application_contract(
+    terraform_contracts: list[dict[str, Any]],
+    application_contracts: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Resolve app expectations against Terraform without duplicating Terraform values."""
+    terraform_by_database_name = {
+        contract["database_name"]: contract for contract in terraform_contracts
+    }
+    terraform_by_normalized_logical_name = {
+        re.sub(r"[^a-z0-9]", "", contract["logical_name"].lower()): contract
+        for contract in terraform_contracts
+    }
+    resolved: list[dict[str, Any]] = []
+    mismatches: list[str] = []
+
+    for application_contract in application_contracts:
+        configured_database = application_contract["database_name"]
+        normalized_application = re.sub(
+            r"[^a-z0-9]", "", application_contract["application"].lower()
+        )
+        terraform_contract = (
+            terraform_by_database_name.get(configured_database)
+            if configured_database
+            else terraform_by_normalized_logical_name.get(normalized_application)
+        )
+        if terraform_contract is None:
+            if configured_database:
+                mismatches.append(
+                    f"{application_contract['application']}: application database "
+                    f"'{configured_database}' is not declared by Terraform; "
+                    f"declared={sorted(terraform_by_database_name)}"
+                )
+            else:
+                mismatches.append(
+                    f"{application_contract['application']}: no matching Terraform "
+                    "database is declared"
+                )
+            continue
+
+        terraform_database = terraform_contract["database_name"]
+        if configured_database and configured_database != terraform_database:
+            mismatches.append(
+                f"{application_contract['application']}: application database "
+                f"'{configured_database}' does not match Terraform database "
+                f"'{terraform_database}'"
+            )
+            continue
+
+        database_reference = application_contract.get("database_reference")
+        if not configured_database and database_reference:
+            mismatches.append(
+                f"{application_contract['application']}: application database is "
+                f"resolved from generic reference '{database_reference}' instead of "
+                f"the Terraform database '{terraform_database}'"
+            )
+
+        role_reference = application_contract.get("role_reference")
+        if role_reference and role_reference.rstrip("/").endswith(
+            "/aurora/master_username"
+        ):
+            mismatches.append(
+                f"{application_contract['application']}: application uses Aurora "
+                f"master user reference instead of Terraform role "
+                f"'{terraform_contract['role_name']}'"
+            )
+
+        resolved.append({
+            "application": application_contract["application"],
+            "database_name": terraform_database,
+            "schema_names": tuple(sorted(set(application_contract["schema_names"]))),
+        })
+
+    return resolved, mismatches
+
+
 def _record_contract_result(
     *,
     check_name: str,
@@ -643,6 +878,7 @@ def _check_privilege_set(
 def _check_enterprise_memory_schema_and_grants(
     contract: dict[str, Any],
     role_exists: bool,
+    application_schemas: tuple[tuple[str, str], ...] = (),
 ) -> bool:
     """Check one existing database's schema, ownership, and grants read-only."""
     database_name = contract["database_name"]
@@ -696,6 +932,29 @@ def _check_enterprise_memory_schema_and_grants(
                 started_at=started_at,
             )
             passed = schema_exists and actual_owner == role_name
+
+            for application, application_schema in application_schemas:
+                app_schema_started_at = perf_counter()
+                cursor.execute(
+                    "SELECT nspname FROM pg_namespace WHERE nspname = %s;",
+                    (application_schema,),
+                )
+                application_schema_exists = cursor.fetchone() is not None
+                _record_contract_result(
+                    check_name=(
+                        f"Enterprise Memory Application Schema "
+                        f"'{database_name}.{application_schema}' ({application})"
+                    ),
+                    expected={"exists": True, "schema": application_schema},
+                    actual={
+                        "exists": application_schema_exists,
+                        "schema": application_schema,
+                    },
+                    passed=application_schema_exists,
+                    test_case="TC-PRIVATE-AURORA-007I",
+                    started_at=app_schema_started_at,
+                )
+                passed = application_schema_exists and passed
 
             if not role_exists:
                 _record_unavailable_contract_checks(
@@ -755,17 +1014,28 @@ def _check_enterprise_memory_schema_and_grants(
 def check_enterprise_memory_database_contract(
     test_case: str = "TC-PRIVATE-AURORA-007",
 ) -> None:
-    """Validate the Terraform-declared Enterprise Memory DB contract read-only."""
-    function_name: Final[str] = "Enterprise Memory Terraform DB Contract - overall"
+    """Validate the Terraform and optional application DB contracts read-only."""
+    function_name: Final[str] = "Enterprise Memory Database Contract - overall"
     request_started_at = perf_counter()
 
     try:
         contracts = load_enterprise_memory_database_contract()
+        application_contracts = (
+            load_enterprise_memory_application_contract()
+            if AURORA_CHECK_ENTERPRISE_MEMORY_APP_CONTRACT
+            else []
+        )
+        resolved_application_contracts, application_mismatches = (
+            _resolve_application_contract(contracts, application_contracts)
+        )
     except (OSError, ValueError, TypeError) as error:
         error_msg = mask_sensitive_data(str(error))
         results.add_failed(
             function_name,
-            f"expected=valid Terraform DB contract; actual={type(error).__name__}: {error_msg}",
+            (
+                "expected=valid Terraform and enabled application DB contracts; "
+                f"actual={type(error).__name__}: {error_msg}"
+            ),
             None,
             test_case=test_case,
         )
@@ -788,6 +1058,24 @@ def check_enterprise_memory_database_contract(
         started_at=request_started_at,
     )
 
+    application_summary = [
+        {
+            "application": contract["application"],
+            "database": contract["database_name"],
+            "schemas": list(contract["schema_names"]),
+        }
+        for contract in resolved_application_contracts
+    ]
+    if AURORA_CHECK_ENTERPRISE_MEMORY_APP_CONTRACT:
+        _record_contract_result(
+            check_name="Enterprise Memory Application Contract",
+            expected="application database references match Terraform",
+            actual=(application_mismatches or application_summary),
+            passed=not application_mismatches,
+            test_case="TC-PRIVATE-AURORA-007H",
+            started_at=request_started_at,
+        )
+
     if not AURORA_USER or AURORA_PASSWORD == PASSWORD_NOT_PROVIDED_PLACEHOLDER:
         results.add_skipped(
             function_name,
@@ -801,7 +1089,14 @@ def check_enterprise_memory_database_contract(
         return
 
     connection = None
-    passed = True
+    passed = not application_mismatches
+    application_schemas_by_database: dict[str, list[tuple[str, str]]] = {}
+    for application_contract in resolved_application_contracts:
+        database_name = application_contract["database_name"]
+        application_schemas_by_database.setdefault(database_name, []).extend(
+            (application_contract["application"], schema_name)
+            for schema_name in application_contract["schema_names"]
+        )
     try:
         connection = psycopg2.connect(
             host=AURORA_HOST,
@@ -859,13 +1154,29 @@ def check_enterprise_memory_database_contract(
 
                 if database_exists:
                     passed = _check_enterprise_memory_schema_and_grants(
-                        contract, role_exists
+                        contract,
+                        role_exists,
+                        tuple(application_schemas_by_database.get(database_name, ())),
                     ) and passed
                 else:
                     _record_unavailable_contract_checks(
                         contract,
                         "not evaluated because expected database is absent",
                     )
+                    for application, application_schema in (
+                        application_schemas_by_database.get(database_name, ())
+                    ):
+                        _record_contract_result(
+                            check_name=(
+                                f"Enterprise Memory Application Schema "
+                                f"'{database_name}.{application_schema}' ({application})"
+                            ),
+                            expected={"exists": True, "schema": application_schema},
+                            actual="not evaluated because expected database is absent",
+                            passed=False,
+                            test_case="TC-PRIVATE-AURORA-007I",
+                            started_at=perf_counter(),
+                        )
 
     except (OperationalError, DatabaseError, ConnectionError, TimeoutError, ValueError, TypeError) as error:
         error_msg = mask_sensitive_data(str(error))
@@ -885,7 +1196,8 @@ def check_enterprise_memory_database_contract(
             connection.close()
 
     details = (
-        f"expected=all {len(contracts)} Terraform-declared contract(s) satisfied; "
+        f"expected=all {len(contracts)} Terraform contract(s) and "
+        f"{len(resolved_application_contracts)} application contract(s) satisfied; "
         f"actual={'all contracts satisfied' if passed else 'one or more mismatches'}"
     )
     if passed:
@@ -1195,7 +1507,7 @@ def aurora_sanity_main() -> None:
         4. Full DB connection and query check for AURORA_DB_NAME_LITELLM (requires credentials, only when AURORA_CHECK_LITELLM_DB=true)
         5. Read-only privilege introspection block (4 sub-tests + overall summary)
         6. Reversible schema/table/data lifecycle block (non-production only)
-        7. Read-only Enterprise Memory Terraform database contract validation
+        7. Read-only Enterprise Memory Terraform/application database contract validation
            (only when AURORA_CHECK_ENTERPRISE_MEMORY_DB=true)
 
     Returns:
@@ -1243,7 +1555,7 @@ def aurora_sanity_main() -> None:
             test_case="TC-PRIVATE-AURORA-006",
         )
 
-    # Step 7: Read-only Enterprise Memory database contract checks (only when selected)
+    # Step 7: Read-only Enterprise Memory Terraform/application contract checks
     if AURORA_CHECK_ENTERPRISE_MEMORY_DB:
         check_enterprise_memory_database_contract(test_case="TC-PRIVATE-AURORA-007")
     else:
