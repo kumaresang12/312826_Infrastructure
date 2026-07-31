@@ -1435,6 +1435,12 @@ def _check_chat_completion(
 
     run_logger.info("===> Checking %s chat completions at %s (model=%s) <===", component_name_friendly, chat_url, model_name)
     run_logger.debug("Using chat payload for model '%s': max_tokens=%s", model_name, max_tokens)
+    run_logger.debug(
+        "Chat request prepared: payload_size_bytes=%d; timeout_s=%d; endpoint=%s",
+        len(payload),
+        timeout_seconds,
+        chat_url,
+    )
 
     for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
         request_started_at: float = perf_counter()
@@ -1443,13 +1449,27 @@ def _check_chat_completion(
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {litellm_api_key}",
             }
+            run_logger.debug(
+                "Chat request attempt %d/%d: endpoint=%s; model=%s",
+                attempt,
+                LITELLM_MODEL_CHECK_MAX_RETRIES,
+                chat_url,
+                model_name,
+            )
             req = Request(chat_url, data=payload, headers=headers, method="POST")
             with urlopen(req, timeout=timeout_seconds) as response:
                 status_code: int = response.status
                 body: str = response.read().decode("utf-8")
 
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.debug(
+                "Chat response received: status=%d; response_time_ms=%d; body_preview=%s",
+                status_code,
+                response_time_ms,
+                mask_sensitive_data(body)[:240],
+            )
+
             if status_code != 200:
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_logger.warning(
                     "--> %s chat completions check for model '%s' returned HTTP %d; recording as warning",
                     component_name_friendly,
@@ -1468,6 +1488,10 @@ def _check_chat_completion(
             choices: list = data.get("choices", [])
             used_model: str = data.get("model", "unknown")
             usage: dict = data.get("usage", {})
+            run_logger.debug(
+                "Chat response parsed payload: keys=%s",
+                sorted(str(key) for key in data.keys()),
+            )
             run_logger.debug(
                 "%s /v1/chat/completions responded — requested model=%s, http status=%d, returned model=%s, choices=%d, usage=%s",
                 component_name_friendly,
@@ -1488,7 +1512,6 @@ def _check_chat_completion(
                 )
                 return
 
-            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             warning_threshold_ms = LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
             if response_time_ms >= warning_threshold_ms:
                 run_results.add_warned(
@@ -1568,6 +1591,12 @@ def _check_embedding_completion(
     payload: bytes = json.dumps(request_payload).encode("utf-8")
 
     run_logger.info("===> Checking %s embeddings at %s (model=%s) <===", component_name_friendly, embeddings_url, model_name)
+    run_logger.debug(
+        "Embeddings request prepared: payload_size_bytes=%d; timeout_s=%d; endpoint=%s",
+        len(payload),
+        timeout_seconds,
+        embeddings_url,
+    )
 
     for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
         request_started_at: float = perf_counter()
@@ -1576,13 +1605,27 @@ def _check_embedding_completion(
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {litellm_api_key}",
             }
+            run_logger.debug(
+                "Embeddings request attempt %d/%d: endpoint=%s; model=%s",
+                attempt,
+                LITELLM_MODEL_CHECK_MAX_RETRIES,
+                embeddings_url,
+                model_name,
+            )
             req = Request(embeddings_url, data=payload, headers=headers, method="POST")
             with urlopen(req, timeout=timeout_seconds) as response:
                 status_code: int = response.status
                 body: str = response.read().decode("utf-8")
 
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.debug(
+                "Embeddings response received: status=%d; response_time_ms=%d; body_preview=%s",
+                status_code,
+                response_time_ms,
+                mask_sensitive_data(body)[:240],
+            )
+
             if status_code != 200:
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_logger.warning(
                     "--> %s embeddings check for model '%s' returned HTTP %d; recording as warning",
                     component_name_friendly,
@@ -1599,8 +1642,12 @@ def _check_embedding_completion(
 
             data: dict = json.loads(body)
             items: list = data.get("data", [])
+            run_logger.debug(
+                "Embeddings response parsed payload: keys=%s; items=%d",
+                sorted(str(key) for key in data.keys()),
+                len(items),
+            )
             if not items:
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_results.add_failed(
                     function_name,
                     f"endpoint={embeddings_url}; response contained no embedding items",
@@ -1612,7 +1659,6 @@ def _check_embedding_completion(
             embedding = items[0].get("embedding") if isinstance(items[0], dict) else None
             embedding_size = len(embedding) if isinstance(embedding, list) else 0
             if embedding_size == 0:
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_results.add_failed(
                     function_name,
                     f"endpoint={embeddings_url}; first embedding vector missing or empty",
@@ -1621,7 +1667,6 @@ def _check_embedding_completion(
                 )
                 return
 
-            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             warning_threshold_ms = LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
             if response_time_ms >= warning_threshold_ms:
                 run_results.add_warned(
@@ -1756,6 +1801,14 @@ def _check_imaging_completion(
     payload: bytes = json.dumps(request_payload).encode("utf-8")
 
     run_logger.info("===> Checking %s image generation at %s (model=%s) <===", component_name_friendly, images_url, model_name)
+    run_logger.debug(
+        "Image request prepared: payload_size_bytes=%d; prompt_length=%d; size=%s; timeout_s=%d; endpoint=%s",
+        len(payload),
+        len(test_prompt),
+        request_payload.get("size", "unknown"),
+        timeout_seconds,
+        images_url,
+    )
 
     for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
         request_started_at: float = perf_counter()
@@ -1764,11 +1817,24 @@ def _check_imaging_completion(
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {litellm_api_key}",
             }
+            run_logger.debug(
+                "Image request attempt %d/%d: endpoint=%s; model=%s",
+                attempt,
+                LITELLM_MODEL_CHECK_MAX_RETRIES,
+                images_url,
+                model_name,
+            )
             req = Request(images_url, data=payload, headers=headers, method="POST")
             with urlopen(req, timeout=timeout_seconds) as response:
                 status_code: int = response.status
                 body: str = response.read().decode("utf-8")
             api_response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.debug(
+                "Image response received: status=%d; response_time_ms=%d; body_preview=%s",
+                status_code,
+                api_response_time_ms,
+                mask_sensitive_data(body)[:240],
+            )
 
             if status_code != 200:
                 run_logger.warning(
@@ -1787,6 +1853,11 @@ def _check_imaging_completion(
 
             data: dict = json.loads(body)
             items: list = data.get("data", [])
+            run_logger.debug(
+                "Image response parsed payload: keys=%s; items=%d",
+                sorted(str(key) for key in data.keys()),
+                len(items),
+            )
             if not items:
                 masked_body = mask_sensitive_data(body)
                 response_reason = _extract_image_generation_reason(data)
