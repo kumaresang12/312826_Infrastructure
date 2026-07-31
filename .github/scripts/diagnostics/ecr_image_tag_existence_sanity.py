@@ -867,6 +867,15 @@ def run_checks() -> None:
         )
         return
 
+    logger.info(
+        "External hosted image policy: ACCEPT_EXTERNAL_HOSTED_IMAGES=%s",
+        ACCEPT_EXTERNAL_HOSTED_IMAGES,
+    )
+    logger.info(
+        "Allowed external registries: %s",
+        ", ".join(sorted(ALLOWED_EXTERNAL_REGISTRIES)) if ALLOWED_EXTERNAL_REGISTRIES else "(none configured)",
+    )
+
     workloads = _kubectl_json("get", "deploy,statefulset,daemonset", "-A", "-o", "json").get("items", [])
     workloads_discovered_total = len(workloads)
 
