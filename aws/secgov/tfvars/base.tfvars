@@ -18,6 +18,7 @@ enable_s3 = true
 enable_kafka_topics = true
 enable_audit = true
 enable_secgov_realm = true
+enable_tenant_setup = true
 
 # Kafka defaults
 kafka_namespace     = "kafka"
