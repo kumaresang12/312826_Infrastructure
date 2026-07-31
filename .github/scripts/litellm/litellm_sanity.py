@@ -2050,6 +2050,16 @@ def _check_audio_completion(
         model_name,
         audio_file_path,
     )
+    run_logger.debug(
+        "Audio transcription request prepared: file_exists=%s; file_size_bytes=%d; payload_size_bytes=%d; "
+        "content_type=%s; timeout_s=%d; expected_text='%s'",
+        audio_file_path.exists(),
+        len(audio_bytes),
+        len(payload),
+        "audio/mpeg",
+        timeout_seconds,
+        LITELLM_AUDIO_EXPECTED_TEXT,
+    )
 
     for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
         request_started_at: float = perf_counter()
@@ -2058,12 +2068,26 @@ def _check_audio_completion(
                 "Authorization": f"Bearer {litellm_api_key}",
                 "Content-Type": f"multipart/form-data; boundary={boundary}",
             }
+            run_logger.debug(
+                "Audio transcription request attempt %d/%d: endpoint=%s; model=%s; filename=%s",
+                attempt,
+                LITELLM_MODEL_CHECK_MAX_RETRIES,
+                transcriptions_url,
+                model_name,
+                filename,
+            )
             req = Request(transcriptions_url, data=payload, headers=headers, method="POST")
             with urlopen(req, timeout=timeout_seconds) as response:
                 status_code: int = response.status
                 body: str = response.read().decode("utf-8")
 
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.debug(
+                "Audio transcription response received: status=%d; response_time_ms=%d; body_preview=%s",
+                status_code,
+                response_time_ms,
+                mask_sensitive_data(body)[:240],
+            )
             if status_code != 200:
                 run_results.add_warned(
                     function_name,
@@ -2075,6 +2099,11 @@ def _check_audio_completion(
 
             payload_json: dict = json.loads(body)
             transcript = _extract_transcription_text(payload_json)
+            run_logger.debug(
+                "Audio transcription parsed payload: keys=%s; transcript_preview='%s'",
+                sorted(str(key) for key in payload_json.keys()),
+                mask_sensitive_data(transcript)[:120],
+            )
             if not transcript:
                 run_results.add_failed(
                     function_name,
@@ -2086,6 +2115,11 @@ def _check_audio_completion(
 
             expected = _normalize_transcript_text(LITELLM_AUDIO_EXPECTED_TEXT)
             actual = _normalize_transcript_text(transcript)
+            run_logger.debug(
+                "Audio transcription expectation check: expected_normalized='%s'; actual_normalized='%s'",
+                expected,
+                actual,
+            )
             if expected and expected not in actual:
                 run_results.add_warned(
                     function_name,
@@ -2123,6 +2157,12 @@ def _check_audio_completion(
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             response_body = e.read().decode("utf-8") if e.fp else "No response body"
             concise_http_error = _format_http_error_summary(e, response_body)
+            run_logger.debug(
+                "Audio transcription HTTPError response: status=%s; response_time_ms=%d; body_preview=%s",
+                getattr(e, "code", "unknown"),
+                response_time_ms,
+                mask_sensitive_data(response_body)[:240],
+            )
             run_results.add_warned(
                 function_name,
                 f"endpoint={transcriptions_url}; {concise_http_error}",
