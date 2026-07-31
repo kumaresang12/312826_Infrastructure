@@ -49,6 +49,7 @@ def test_partial_workload_objects_do_not_crash_run_checks(tmp_path: Path, monkey
     monkeypatch.setattr(module, "results", module.TestResult("ecr-image-tag-existence-sanity", "ECR Image Tag/Digest Existence"))
     monkeypatch.setattr(module, "JSON_OUTPUT", str(tmp_path / "summary.json"))
     monkeypatch.setattr(module, "TABLE_JSON_OUTPUT", tmp_path / "table.json")
+    monkeypatch.setattr(module, "ACCEPT_EXTERNAL_HOSTED_IMAGES", False)
 
     workloads_payload = {
         "items": [

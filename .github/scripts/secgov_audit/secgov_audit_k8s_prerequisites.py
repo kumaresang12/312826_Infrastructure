@@ -413,8 +413,10 @@ def _run_consumer_namespace_validation(config: ConsumerWorkloadConfig, *, requir
             stderr_lower = (result.stderr or result.stdout or "").strip().lower()
             if "notfound" in stderr_lower or "not found" in stderr_lower:
                 # Genuine "namespace not found" — safe to treat as Phase 1.
+                # Record as SKIPPED (not WARNED) to reduce expected-noise in
+                # environments where consumers are intentionally not deployed yet.
                 skip_reason = "Phase 1 — consumer app not yet deployed"
-                results.add_warned(
+                results.add_skipped(
                     f"{prefix} Namespace Check",
                     f"namespace '{config.namespace}' not found ({skip_reason})",
                 )
