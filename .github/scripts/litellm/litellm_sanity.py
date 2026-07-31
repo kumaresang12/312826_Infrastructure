@@ -966,7 +966,7 @@ def check_auto_routing_complexity_prompts(
                     str(key).lower(): str(value)
                     for key, value in response.headers.items()
                 }
-            masked_response_body = mask_sensitive_data(body)
+            raw_response_body = body
 
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             if status_code != 200:
@@ -976,7 +976,7 @@ def check_auto_routing_complexity_prompts(
                     chat_url,
                     status_code,
                 )
-                run_logger.debug("LiteLLM response body: %s", masked_response_body)
+                run_logger.debug("LiteLLM response body: %s", raw_response_body)
                 run_results.add_failed(
                     function_name,
                     f"endpoint={chat_url}; expected HTTP 200, got HTTP {status_code}",
@@ -1005,7 +1005,7 @@ def check_auto_routing_complexity_prompts(
                 run_logger.debug(
                     "Auto routing request failed for tier=%s: response contained no choices", tier
                 )
-                run_logger.debug("LiteLLM response body: %s", masked_response_body)
+                run_logger.debug("LiteLLM response body: %s", raw_response_body)
                 run_logger.debug(
                     "LiteLLM response headers: %s",
                     mask_sensitive_data(json.dumps(response_headers, ensure_ascii=True)),
@@ -1023,7 +1023,7 @@ def check_auto_routing_complexity_prompts(
                 run_logger.debug(
                     "Auto routing request failed for tier=%s: response missing model field", tier
                 )
-                run_logger.debug("LiteLLM response body: %s", masked_response_body)
+                run_logger.debug("LiteLLM response body: %s", raw_response_body)
                 run_logger.debug(
                     "LiteLLM response headers: %s",
                     mask_sensitive_data(json.dumps(response_headers, ensure_ascii=True)),
@@ -1100,7 +1100,7 @@ def check_auto_routing_complexity_prompts(
                     used_model_id if used_model_id else "unknown",
                     used_model_id_source,
                 )
-                run_logger.debug("LiteLLM response body: %s", masked_response_body)
+                run_logger.debug("LiteLLM response body: %s", raw_response_body)
                 run_logger.debug(
                     "LiteLLM response headers: %s",
                     mask_sensitive_data(json.dumps(response_headers, ensure_ascii=True)),
@@ -1149,7 +1149,6 @@ def check_auto_routing_complexity_prompts(
         except HTTPError as e:
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             response_body = e.read().decode("utf-8") if e.fp else "No response body"
-            masked_body = mask_sensitive_data(response_body)
             concise_http_error = _format_http_error_summary(e, response_body)
             run_logger.debug(
                 "Auto routing request failed for tier=%s with HTTPError: endpoint=%s, error=%s, expected_model=%s",
@@ -1158,7 +1157,7 @@ def check_auto_routing_complexity_prompts(
                 e,
                 expected_model,
             )
-            run_logger.debug("Response details: %s", masked_body)
+            run_logger.debug("Response details: %s", response_body)
             run_logger.debug("Traceback details:", exc_info=True)
             run_results.add_failed(
                 function_name,
@@ -1485,7 +1484,7 @@ def _check_chat_completion(
                 "Chat response received: status=%d; response_time_ms=%d; body_preview=%s",
                 status_code,
                 response_time_ms,
-                mask_sensitive_data(body)[:240],
+                body[:240],
             )
 
             if status_code != 200:
@@ -1562,8 +1561,7 @@ def _check_chat_completion(
                 model_name,
                 concise_http_error,
             )
-            masked_body = mask_sensitive_data(response_body)
-            run_logger.debug("Response details: %s", masked_body)
+            run_logger.debug("Response details: %s", response_body)
             run_logger.debug("Traceback details:", exc_info=True)
             run_results.add_warned(function_name, f"endpoint={chat_url}; {concise_http_error}", response_time_ms, test_case=test_case)
             return
@@ -1641,7 +1639,7 @@ def _check_embedding_completion(
                 "Embeddings response received: status=%d; response_time_ms=%d; body_preview=%s",
                 status_code,
                 response_time_ms,
-                mask_sensitive_data(body)[:240],
+                body[:240],
             )
 
             if status_code != 200:
@@ -1717,8 +1715,7 @@ def _check_embedding_completion(
                 model_name,
                 concise_http_error,
             )
-            masked_body = mask_sensitive_data(response_body)
-            run_logger.debug("Response details: %s", masked_body)
+            run_logger.debug("Response details: %s", response_body)
             run_logger.debug("Traceback details:", exc_info=True)
             run_results.add_warned(function_name, f"endpoint={embeddings_url}; {concise_http_error}", response_time_ms, test_case=test_case)
             return
@@ -1852,7 +1849,7 @@ def _check_imaging_completion(
                 "Image response received: status=%d; response_time_ms=%d; body_preview=%s",
                 status_code,
                 api_response_time_ms,
-                mask_sensitive_data(body)[:240],
+                body[:240],
             )
 
             if status_code != 200:
@@ -1878,10 +1875,9 @@ def _check_imaging_completion(
                 len(items),
             )
             if not items:
-                masked_body = mask_sensitive_data(body)
                 response_reason = _extract_image_generation_reason(data)
                 run_logger.debug("Image generation returned no image items for model '%s'", model_name)
-                run_logger.debug("Response details: %s", masked_body)
+                run_logger.debug("Response details: %s", body)
                 run_results.add_failed(
                     function_name,
                     (
@@ -1896,13 +1892,12 @@ def _check_imaging_completion(
             first_item = items[0] if isinstance(items[0], dict) else {}
             has_image = bool(first_item.get("url") or first_item.get("b64_json"))
             if not has_image:
-                masked_body = mask_sensitive_data(body)
                 response_reason = _extract_image_generation_reason(data)
                 run_logger.debug(
                     "Image generation returned first item without url/b64_json for model '%s'",
                     model_name,
                 )
-                run_logger.debug("Response details: %s", masked_body)
+                run_logger.debug("Response details: %s", body)
                 run_results.add_failed(
                     function_name,
                     (
@@ -1974,8 +1969,7 @@ def _check_imaging_completion(
                 model_name,
                 concise_http_error,
             )
-            masked_body = mask_sensitive_data(response_body)
-            run_logger.debug("Response details: %s", masked_body)
+            run_logger.debug("Response details: %s", response_body)
             run_logger.debug("Traceback details:", exc_info=True)
             run_results.add_warned(function_name, f"endpoint={images_url}; {concise_http_error}", response_time_ms, test_case=test_case)
             return
@@ -2177,7 +2171,7 @@ def _check_audio_completion(
                 "Audio transcription response received: status=%d; response_time_ms=%d; body_preview=%s",
                 status_code,
                 response_time_ms,
-                mask_sensitive_data(body)[:240],
+                body[:240],
             )
             if status_code != 200:
                 run_results.add_warned(
@@ -2193,7 +2187,7 @@ def _check_audio_completion(
             run_logger.debug(
                 "Audio transcription parsed payload: keys=%s; transcript_preview='%s'",
                 sorted(str(key) for key in payload_json.keys()),
-                mask_sensitive_data(transcript)[:120],
+                transcript[:120],
             )
             if not transcript:
                 run_results.add_failed(
@@ -2215,7 +2209,7 @@ def _check_audio_completion(
                 run_results.add_warned(
                     function_name,
                     (
-                        f"endpoint={transcriptions_url}; transcript='{mask_sensitive_data(transcript)[:120]}' "
+                        f"endpoint={transcriptions_url}; transcript='{transcript[:120]}' "
                         f"did not contain expected text '{expected_audio_text}'"
                     ),
                     response_time_ms,
@@ -2228,7 +2222,7 @@ def _check_audio_completion(
                 run_results.add_warned(
                     function_name,
                     (
-                        f"endpoint={transcriptions_url}; transcript='{mask_sensitive_data(transcript)[:120]}'; "
+                        f"endpoint={transcriptions_url}; transcript='{transcript[:120]}'; "
                         f"took >= {LITELLM_AUDIO_RESPONSE_WARN_THRESHOLD_SECONDS}sec"
                     ),
                     response_time_ms,
@@ -2238,7 +2232,7 @@ def _check_audio_completion(
 
             run_results.add_passed(
                 function_name,
-                f"endpoint={transcriptions_url}; transcript='{mask_sensitive_data(transcript)[:120]}'",
+                f"endpoint={transcriptions_url}; transcript='{transcript[:120]}'",
                 response_time_ms,
                 test_case=test_case,
             )
@@ -2252,7 +2246,7 @@ def _check_audio_completion(
                 "Audio transcription HTTPError response: status=%s; response_time_ms=%d; body_preview=%s",
                 getattr(e, "code", "unknown"),
                 response_time_ms,
-                mask_sensitive_data(response_body)[:240],
+                response_body[:240],
             )
             run_results.add_warned(
                 function_name,
