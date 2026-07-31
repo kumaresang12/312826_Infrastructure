@@ -165,12 +165,12 @@ jobs:
         id: vars
         run: |
           ADDITIONAL_VARS=""
-          
+
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           fi
-          
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -274,12 +274,12 @@ jobs:
         id: vars
         run: |
           ADDITIONAL_VARS=""
-          
+
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           fi
-          
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -485,12 +485,12 @@ jobs:
         id: vars
         run: |
           ADDITIONAL_VARS=""
-          
+
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           fi
-          
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
