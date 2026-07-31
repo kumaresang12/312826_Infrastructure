@@ -59,21 +59,22 @@ DEFAULT_MAX_PROBLEM_POD_LOG_COLLECTIONS = 8
 CORE_REQUIRED_NAMESPACES = {
     # None-core namespaces are not checked here, but may be added in future if needed.
     # "canvas",
+    # "canvasdb",
+    # "controltowerdb",
     # "enterprise-memory",
+    # "enterprisememorydb",
     # "integration-hub",
+    # "integrationhubdb",
     # "marketplace",
     # "tools",
+    # "toolsdb",
 
     # Core namespaces
     "amazon-cloudwatch",
     "audit",
-    "canvasdb",
     "cert-manager",
-    "controltowerdb",
     "default",
-    "enterprisememorydb",
     "ingress-nginx",
-    "integrationhubdb",
     "kafka",
     "keycloak",
     "kube-node-lease",
@@ -87,7 +88,6 @@ CORE_REQUIRED_NAMESPACES = {
     "security-api",
     "temporal",
     "timescaledb",
-    "toolsdb",
     "twistlock",
 }
 

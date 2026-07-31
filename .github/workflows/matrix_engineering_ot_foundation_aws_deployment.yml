@@ -59,8 +59,9 @@ on:
         default: ''
 
 permissions:
-  contents: read
+  contents: write
   actions: read
+  id-token: write
 
 jobs:
   # ============================================

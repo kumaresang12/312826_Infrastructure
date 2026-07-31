@@ -59,6 +59,9 @@ postgresql_ssl_mode   = "require"
 db_init_image           = "postgres:15-alpine"
 db_init_job_ttl_seconds = 300
 
+# Granular Environment Access
+keycloak_default_group_mode = "permissive" # permissive | restricted
+
 # Multi-database definition for Canvas
 canvas_databases = {
   canvas_backend = {
@@ -158,6 +161,17 @@ tools_databases = {
     database_name = "tools"
     db_user       = "tools_user"
     db_schema     = "tools"
+    db_password   = ""
+  }
+}
+
+# Database definition for talent acquisition
+
+talent_acquisition_databases = {
+  talent_acquisition = {
+    database_name = "talentacquisition"
+    db_user       = "talentacquisition_user"
+    db_schema     = "talentacquisition"
     db_password   = ""
   }
 }

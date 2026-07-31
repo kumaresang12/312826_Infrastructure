@@ -167,6 +167,57 @@ resource "keycloak_generic_role_mapper" "canvas_backend_control_plane_backend_vi
   role_id   = module.control_plane[0].control_plane_backend_viewer_role_id
 }
 
+# Canvas Backend <-> Tools Backend Integration
+# Adds Tools Backend client roles to Canvas Backend client scope.
+
+resource "keycloak_generic_role_mapper" "canvas_backend_tools_backend_manager" {
+  count     = var.enable_canvas && var.enable_tools ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.tools[0].tools_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "canvas_backend_tools_backend_viewer" {
+  count     = var.enable_canvas && var.enable_tools ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.canvas[0].keycloak_backend_client_uuid
+  role_id   = module.tools[0].tools_backend_viewer_role_id
+}
+
+# Integration Hub Backend <-> Control Plane Backend Integration
+# Adds Control Plane Backend client roles to Integration Hub Backend client scope.
+
+resource "keycloak_generic_role_mapper" "integration_hub_backend_control_plane_backend_manager" {
+  count     = var.enable_integration_hub && var.enable_control_plane ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  role_id   = module.control_plane[0].control_plane_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "integration_hub_backend_control_plane_backend_viewer" {
+  count     = var.enable_integration_hub && var.enable_control_plane ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.integration_hub[0].keycloak_backend_client_uuid
+  role_id   = module.control_plane[0].control_plane_backend_viewer_role_id
+}
+
+# Marketplace Backend <-> Control Plane Backend Integration
+# Adds Control Plane Backend client roles to Marketplace Backend client scope.
+
+resource "keycloak_generic_role_mapper" "marketplace_backend_control_plane_backend_manager" {
+  count     = var.enable_marketplace && var.enable_control_plane ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.marketplace[0].keycloak_backend_client_uuid
+  role_id   = module.control_plane[0].control_plane_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "marketplace_backend_control_plane_backend_viewer" {
+  count     = var.enable_marketplace && var.enable_control_plane ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.marketplace[0].keycloak_backend_client_uuid
+  role_id   = module.control_plane[0].control_plane_backend_viewer_role_id
+}
+
 # Canvas Backend <-> Integration Hub Backend Integration
 # Adds Integration Hub Backend client roles to Canvas Backend client scope.
 
@@ -212,6 +263,24 @@ data "keycloak_role" "authorized_idp" {
 }
 
 # -----------------------------------------------------------------------------
+# SecGov role lookups (defined in secgov module — separate Terraform root)
+# Looked up via data sources to avoid cross-module resource references.
+# -----------------------------------------------------------------------------
+
+data "keycloak_openid_client" "secgov_backend_core" {
+  count     = var.enable_secgov ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "workspace_admin" {
+  count     = var.enable_secgov ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core[0].id
+  name      = "workspace-admin"
+}
+
+# -----------------------------------------------------------------------------
 # riai-default-group: permissive role assignments (RIAI-8278)
 # -----------------------------------------------------------------------------
 # The riai-default-group is created in the keycloak module and mapped from the
@@ -238,6 +307,9 @@ resource "keycloak_group_roles" "riai_default_group_roles" {
   group_id = data.keycloak_group.riai_default_group[0].id
 
   role_ids = compact([
+    # --- SecGov Platform Roles ---
+    var.enable_secgov ? data.keycloak_role.workspace_admin[0].id : null,
+
     # --- Canvas ---
     var.enable_canvas ? module.canvas[0].canvas_web_manager_role_id : null,
     var.enable_canvas ? module.canvas[0].canvas_web_viewer_role_id : null,
@@ -273,6 +345,12 @@ resource "keycloak_group_roles" "riai_default_group_roles" {
     var.enable_integration_hub ? module.integration_hub[0].integration_hub_backend_viewer_role_id : null,
     var.enable_integration_hub ? module.integration_hub[0].broker_read_token_role_id : null,
 
+    # --- Control Plane ---
+    var.enable_control_plane ? module.control_plane[0].control_plane_web_manager_role_id : null,
+    var.enable_control_plane ? module.control_plane[0].control_plane_web_viewer_role_id : null,
+    var.enable_control_plane ? module.control_plane[0].control_plane_backend_manager_role_id : null,
+    var.enable_control_plane ? module.control_plane[0].control_plane_backend_viewer_role_id : null,
+
     # --- UMP ---
     var.enable_ump ? module.ump[0].ump_manager_role_id : null,
     var.enable_ump ? module.ump[0].ump_viewer_role_id : null,
@@ -282,6 +360,12 @@ resource "keycloak_group_roles" "riai_default_group_roles" {
     # --- Tools ---
     var.enable_tools ? module.tools[0].tools_backend_manager_role_id : null,
     var.enable_tools ? module.tools[0].tools_backend_viewer_role_id : null,
+
+    # --- Talent Acquisition ---
+    var.enable_talent_acquisition ? module.talent_acquisition[0].talent_acquisition_manager_role_id : null,
+    var.enable_talent_acquisition ? module.talent_acquisition[0].talent_acquisition_viewer_role_id : null,
+    var.enable_talent_acquisition ? module.talent_acquisition[0].talent_acquisition_backend_manager_role_id : null,
+    var.enable_talent_acquisition ? module.talent_acquisition[0].talent_acquisition_backend_viewer_role_id : null,
 
     # --- Connectors ---
     var.enable_connectors ? keycloak_role.connectors_backend_manager[0].id : null,
@@ -434,3 +518,17 @@ resource "keycloak_generic_role_mapper" "ump_backend_enterprise_memory_backend_v
 
 # Integration Hub Backend <-> UMP Backend Integration
 # Adds Integration Hub Backend manager and viewer roles to UMP Backend client scope.
+
+resource "keycloak_generic_role_mapper" "ump_backend_integration_hub_backend_manager" {
+  count     = var.enable_ump && var.enable_integration_hub ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.ump[0].keycloak_backend_client_uuid
+  role_id   = module.integration_hub[0].integration_hub_backend_manager_role_id
+}
+
+resource "keycloak_generic_role_mapper" "ump_backend_integration_hub_backend_viewer" {
+  count     = var.enable_ump && var.enable_integration_hub ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.ump[0].keycloak_backend_client_uuid
+  role_id   = module.integration_hub[0].integration_hub_backend_viewer_role_id
+}

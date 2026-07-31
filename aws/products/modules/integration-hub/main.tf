@@ -20,6 +20,17 @@ data "keycloak_role" "broker_read_token" {
   name      = "read-token"
 }
 
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "hub_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "hub-opa-manager"
+}
+
 # authorized_idp role lookup (temporary)
 data "keycloak_role" "authorized_idp" {
   count    = var.enable_granular_env_access ? 1 : 0
@@ -94,6 +105,7 @@ resource "keycloak_group_roles" "integration_hub_admin" {
     keycloak_role.integration_hub_admin.id,
     keycloak_role.integration_hub_manager.id,
     keycloak_role.integration_hub_backend_manager.id,
+    data.keycloak_role.hub_opa_manager.id,
     data.keycloak_role.broker_read_token.id,
     var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
   ])
@@ -376,6 +388,7 @@ resource "keycloak_role" "integration_hub_backend_viewer" {
   name        = "viewer"
   description = "Viewer role for Integration Hub Backend application"
 }
+
 
 # =============================================================================
 # Role Mappers - Add Integration Hub Backend roles to Integration Hub Web client scope
