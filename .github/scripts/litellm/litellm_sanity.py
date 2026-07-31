@@ -97,6 +97,7 @@ class ModelType(Enum):
     CHAT = "chat"
     EMBEDDING = "embedding"
     IMAGING = "imaging"
+    AUDIO = "audio"
 
 
 def _classify_model(model_name: str) -> ModelType:
@@ -112,6 +113,8 @@ def _classify_model(model_name: str) -> ModelType:
     _EMBEDDING_MARKERS = (
         "text-embedding",
         ".embed-",
+        "-embed-",
+        "embed-text",
         "cohere.embed-",
         "embeddings",
     )
@@ -127,11 +130,19 @@ def _classify_model(model_name: str) -> ModelType:
         "titan-image",
         "midjourney",
     )
+    _AUDIO_MARKERS = (
+        "whisper",
+        "transcrib",
+        "speech-to-text",
+        "stt",
+    )
 
     if any(marker in normalized_model_name for marker in _EMBEDDING_MARKERS):
         return ModelType.EMBEDDING
     if any(marker in normalized_model_name for marker in _IMAGING_MARKERS):
         return ModelType.IMAGING
+    if any(marker in normalized_model_name for marker in _AUDIO_MARKERS):
+        return ModelType.AUDIO
     return ModelType.CHAT
 
 
@@ -1886,6 +1897,7 @@ def check_model_accessibility(
     - CHAT    -> /v1/chat/completions
     - EMBEDDING -> /v1/embeddings
     - IMAGING -> /v1/images/generations
+    - AUDIO -> skipped (separate endpoint contract not covered by this check)
     """
     base_function_name: Final[str] = f"{component_name_friendly} [Model Accessibility]"
     chat_url: str = f"{litellm_endpoint}/v1/chat/completions"
@@ -1926,6 +1938,15 @@ def check_model_accessibility(
                 run_results=run_results,
                 test_case=test_case,
             )
+        elif model_type == ModelType.AUDIO:
+            _check_audio_completion(
+                model_name=model_name,
+                litellm_endpoint=litellm_endpoint,
+                component_name_friendly=component_name_friendly,
+                run_logger=run_logger,
+                run_results=run_results,
+                test_case=test_case,
+            )
         else:
             _check_chat_completion(
                 model_name=model_name,
@@ -1937,6 +1958,33 @@ def check_model_accessibility(
                 run_results=run_results,
                 test_case=test_case,
             )
+
+
+def _check_audio_completion(
+    model_name: str,
+    litellm_endpoint: str,
+    component_name_friendly: str,
+    run_logger: logging.Logger,
+    run_results: TestResult,
+    test_case: str,
+) -> None:
+    """Handle audio-oriented models separately.
+
+    Audio model endpoint validation is not part of TC-AUTH-LITELLM-004 yet.
+    """
+    function_name: str = f"{component_name_friendly} [Audio '{model_name}']"
+    transcriptions_url: str = f"{litellm_endpoint}/v1/audio/transcriptions"
+    run_logger.info(
+        "===> Skipping %s audio model '%s' for chat/embeddings/images accessibility check <===",
+        component_name_friendly,
+        model_name,
+    )
+    run_results.add_skipped(
+        function_name,
+        f"endpoint={transcriptions_url}; audio model is handled separately and is skipped in this test",
+        None,
+        test_case=test_case,
+    )
 
 
 # ==========================================================================
