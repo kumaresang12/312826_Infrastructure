@@ -61,12 +61,18 @@ LITELLM_MODEL_CHECK_MAX_RETRIES: Final[int] = int(os.getenv("LITELLM_MODEL_CHECK
 LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS", "30"))
 LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS", "30"))
 LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS", "45"))
+LITELLM_AUDIO_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_AUDIO_RESPONSE_WARN_THRESHOLD_SECONDS", "30"))
 
 LITELLM_CHAT_MAX_TOKENS_DEFAULT: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_DEFAULT", "1"))
 # GPT-5 models may require a higher max_tokens value to respond to even a simple "ping" message, depending on their configuration.
 LITELLM_CHAT_MAX_TOKENS_GPT5: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_GPT5", "8"))
 LITELLM_COMPLEXITY_ROUTER_MODEL: Final[str] = os.getenv("LITELLM_COMPLEXITY_ROUTER_MODEL", "auto")
 LITELLM_COMPLEXITY_TEST_MAX_TOKENS: Final[int] = int(os.getenv("LITELLM_COMPLEXITY_TEST_MAX_TOKENS", "1024"))
+LITELLM_AUDIO_EXPECTED_TEXT: Final[str] = os.getenv("LITELLM_AUDIO_EXPECTED_TEXT", "hello").strip()
+LITELLM_AUDIO_TEST_FILE: Final[str] = os.getenv(
+    "LITELLM_AUDIO_TEST_FILE",
+    str(Path(__file__).resolve().parent / "test_content" / "test_audio.mp3"),
+)
 
 # LiteLLM PostgreSQL backend (port 5432)
 LITELLM_DB_HOST: Final[str] = os.getenv("LITELLM_DB_HOST", "127.0.0.1")
@@ -1375,6 +1381,30 @@ def _extract_image_generation_reason(payload: dict) -> str:
     return "payload contained no explicit error details"
 
 
+def _normalize_transcript_text(value: str) -> str:
+    """Normalize transcript text for lightweight, case-insensitive matching."""
+    normalized = re.sub(r"[^a-z0-9]+", "", value.lower())
+    return normalized
+
+
+def _extract_transcription_text(payload: dict) -> str:
+    """Extract transcription text from common response payload shapes."""
+    if not isinstance(payload, dict):
+        return ""
+
+    text_value = payload.get("text")
+    if isinstance(text_value, str) and text_value.strip():
+        return text_value.strip()
+
+    data_value = payload.get("data")
+    if isinstance(data_value, dict):
+        nested_text = data_value.get("text")
+        if isinstance(nested_text, str) and nested_text.strip():
+            return nested_text.strip()
+
+    return ""
+
+
 def _check_chat_completion(
     model_name: str,
     litellm_endpoint: str,
@@ -1897,7 +1927,7 @@ def check_model_accessibility(
     - CHAT    -> /v1/chat/completions
     - EMBEDDING -> /v1/embeddings
     - IMAGING -> /v1/images/generations
-    - AUDIO -> skipped (separate endpoint contract not covered by this check)
+    - AUDIO -> /v1/audio/transcriptions
     """
     base_function_name: Final[str] = f"{component_name_friendly} [Model Accessibility]"
     chat_url: str = f"{litellm_endpoint}/v1/chat/completions"
@@ -1942,6 +1972,8 @@ def check_model_accessibility(
             _check_audio_completion(
                 model_name=model_name,
                 litellm_endpoint=litellm_endpoint,
+                litellm_api_key=litellm_api_key,
+                timeout_seconds=timeout_seconds,
                 component_name_friendly=component_name_friendly,
                 run_logger=run_logger,
                 run_results=run_results,
@@ -1963,28 +1995,170 @@ def check_model_accessibility(
 def _check_audio_completion(
     model_name: str,
     litellm_endpoint: str,
+    litellm_api_key: str,
+    timeout_seconds: int,
     component_name_friendly: str,
     run_logger: logging.Logger,
     run_results: TestResult,
     test_case: str,
 ) -> None:
-    """Handle audio-oriented models separately.
-
-    Audio model endpoint validation is not part of TC-AUTH-LITELLM-004 yet.
-    """
+    """Send a minimal speech-to-text request for one audio model."""
     function_name: str = f"{component_name_friendly} [Audio '{model_name}']"
     transcriptions_url: str = f"{litellm_endpoint}/v1/audio/transcriptions"
+
+    audio_file_path = Path(LITELLM_AUDIO_TEST_FILE)
+    if not audio_file_path.exists():
+        run_results.add_skipped(
+            function_name,
+            f"endpoint={transcriptions_url}; audio test file not found: {audio_file_path}",
+            None,
+            test_case=test_case,
+        )
+        return
+
+    audio_bytes = audio_file_path.read_bytes()
+    if not audio_bytes:
+        run_results.add_failed(
+            function_name,
+            f"endpoint={transcriptions_url}; audio test file is empty: {audio_file_path}",
+            None,
+            test_case=test_case,
+        )
+        return
+
+    boundary = f"----litellm-audio-{int(perf_counter() * 1000)}"
+    filename = audio_file_path.name
+
+    body_prefix = (
+        f"--{boundary}\r\n"
+        "Content-Disposition: form-data; name=\"model\"\r\n\r\n"
+        f"{model_name}\r\n"
+        f"--{boundary}\r\n"
+        "Content-Disposition: form-data; name=\"response_format\"\r\n\r\n"
+        "json\r\n"
+        f"--{boundary}\r\n"
+        f"Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
+        "Content-Type: audio/mpeg\r\n\r\n"
+    ).encode("utf-8")
+    body_suffix = f"\r\n--{boundary}--\r\n".encode("utf-8")
+    payload = body_prefix + audio_bytes + body_suffix
+
     run_logger.info(
-        "===> Skipping %s audio model '%s' for chat/embeddings/images accessibility check <===",
+        "===> Checking %s audio transcription at %s (model=%s; file=%s) <===",
         component_name_friendly,
+        transcriptions_url,
         model_name,
+        audio_file_path,
     )
-    run_results.add_skipped(
-        function_name,
-        f"endpoint={transcriptions_url}; audio model is handled separately and is skipped in this test",
-        None,
-        test_case=test_case,
-    )
+
+    for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
+        request_started_at: float = perf_counter()
+        try:
+            headers: dict[str, str] = {
+                "Authorization": f"Bearer {litellm_api_key}",
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+            }
+            req = Request(transcriptions_url, data=payload, headers=headers, method="POST")
+            with urlopen(req, timeout=timeout_seconds) as response:
+                status_code: int = response.status
+                body: str = response.read().decode("utf-8")
+
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            if status_code != 200:
+                run_results.add_warned(
+                    function_name,
+                    f"endpoint={transcriptions_url}; /v1/audio/transcriptions returned HTTP {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            payload_json: dict = json.loads(body)
+            transcript = _extract_transcription_text(payload_json)
+            if not transcript:
+                run_results.add_failed(
+                    function_name,
+                    f"endpoint={transcriptions_url}; response did not include transcription text",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            expected = _normalize_transcript_text(LITELLM_AUDIO_EXPECTED_TEXT)
+            actual = _normalize_transcript_text(transcript)
+            if expected and expected not in actual:
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={transcriptions_url}; transcript='{mask_sensitive_data(transcript)[:120]}' "
+                        f"did not contain expected text '{LITELLM_AUDIO_EXPECTED_TEXT}'"
+                    ),
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            warning_threshold_ms = LITELLM_AUDIO_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
+            if response_time_ms >= warning_threshold_ms:
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={transcriptions_url}; transcript='{mask_sensitive_data(transcript)[:120]}'; "
+                        f"took >= {LITELLM_AUDIO_RESPONSE_WARN_THRESHOLD_SECONDS}sec"
+                    ),
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            run_results.add_passed(
+                function_name,
+                f"endpoint={transcriptions_url}; transcript='{mask_sensitive_data(transcript)[:120]}'",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        except HTTPError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            response_body = e.read().decode("utf-8") if e.fp else "No response body"
+            concise_http_error = _format_http_error_summary(e, response_body)
+            run_results.add_warned(
+                function_name,
+                f"endpoint={transcriptions_url}; {concise_http_error}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        except URLError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            if isinstance(e.reason, socket.timeout) and attempt < LITELLM_MODEL_CHECK_MAX_RETRIES:
+                run_logger.warning(
+                    "--> %s audio transcription check for model '%s' timed out (attempt %d/%d); retrying...",
+                    component_name_friendly,
+                    model_name,
+                    attempt,
+                    LITELLM_MODEL_CHECK_MAX_RETRIES,
+                )
+                continue
+            run_results.add_failed(
+                function_name,
+                f"endpoint={transcriptions_url}; URLError: {e.reason}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        except (OSError, ValueError, json.JSONDecodeError) as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_failed(
+                function_name,
+                f"endpoint={transcriptions_url}; {type(e).__name__}: {e}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
 
 
 # ==========================================================================
