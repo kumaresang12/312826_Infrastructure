@@ -2,6 +2,7 @@
 
 These tests validate runtime policy flags:
 - FAIL_ON_NON_ECR_IMAGE
+- ACCEPT_EXTERNAL_HOSTED_IMAGES
 - FAIL_ON_MUTABLE_TAGS
 - ALLOWED_EXTERNAL_REGISTRIES
 
@@ -100,19 +101,20 @@ def _details_contain(result_payload: dict, needle: str) -> bool:
     return False
 
 
-def test_non_ecr_is_warning_when_fail_flag_disabled(tmp_path: Path, monkeypatch):
+def test_non_ecr_is_passed_when_external_hosted_images_accepted(tmp_path: Path, monkeypatch):
     module = _load_module()
     _prepare_module(module, tmp_path, monkeypatch)
 
     monkeypatch.setattr(module, "FAIL_ON_NON_ECR_IMAGE", False)
+    monkeypatch.setattr(module, "ACCEPT_EXTERNAL_HOSTED_IMAGES", True)
     monkeypatch.setattr(module, "ALLOWED_EXTERNAL_REGISTRIES", set())
     monkeypatch.setattr(module, "_kubectl_json", _kubectl_stub_for_workloads(_workloads_payload("ghcr.io/org/app:1.0.0")))
 
     payload = _run_and_get_result(module)
 
-    assert payload["overall_status"] == "WARNED"
-    assert payload["return_code"] == 2
-    assert _details_contain(payload, "uses non-ECR registry 'ghcr.io'")
+    assert payload["overall_status"] == "PASSED"
+    assert payload["return_code"] == 0
+    assert _details_contain(payload, "is accepted by policy")
 
 
 def test_non_ecr_is_failure_when_fail_flag_enabled(tmp_path: Path, monkeypatch):
@@ -120,6 +122,7 @@ def test_non_ecr_is_failure_when_fail_flag_enabled(tmp_path: Path, monkeypatch):
     _prepare_module(module, tmp_path, monkeypatch)
 
     monkeypatch.setattr(module, "FAIL_ON_NON_ECR_IMAGE", True)
+    monkeypatch.setattr(module, "ACCEPT_EXTERNAL_HOSTED_IMAGES", False)
     monkeypatch.setattr(module, "ALLOWED_EXTERNAL_REGISTRIES", set())
     monkeypatch.setattr(module, "_kubectl_json", _kubectl_stub_for_workloads(_workloads_payload("ghcr.io/org/app:1.0.0")))
 
@@ -165,6 +168,7 @@ def test_allowlisted_external_registry_uses_allowlist_message(tmp_path: Path, mo
     _prepare_module(module, tmp_path, monkeypatch)
 
     monkeypatch.setattr(module, "FAIL_ON_NON_ECR_IMAGE", True)
+    monkeypatch.setattr(module, "ACCEPT_EXTERNAL_HOSTED_IMAGES", False)
     monkeypatch.setattr(module, "ALLOWED_EXTERNAL_REGISTRIES", {"ghcr.io"})
     monkeypatch.setattr(module, "_kubectl_json", _kubectl_stub_for_workloads(_workloads_payload("ghcr.io/org/app:1.0.0")))
 
