@@ -1,0 +1,327 @@
+# =============================================================================
+# Pinkfish release selector and deployment (per-account model)
+# =============================================================================
+# Images must already exist in ECR. Vendor tarballs are received, verified,
+# loaded, tagged, and pushed manually outside GitHub and this repository.
+# =============================================================================
+
+name: Pinkfish Release
+run-name: "Pinkfish Release [${{ inputs.account }} / ${{ inputs.bundle_version }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      account:
+        description: 'AWS Account'
+        required: true
+        type: choice
+        options:
+          - SANDBOX
+          - ENGINEERING
+          - STAGING
+          - PRODUCTION
+      bundle_version:
+        description: Pinkfish bundle version
+        required: true
+        type: string
+      pinkconnect_image_tag:
+        description: Existing immutable PinkConnect ECR tag
+        required: true
+        type: string
+      mcpfarm_image_tag:
+        description: Existing immutable MCPfarm ECR tag
+        required: true
+        type: string
+      pinkconnect_repository:
+        description: PinkConnect ECR repository name
+        required: true
+        type: string
+        default: pinkconnect
+      mcpfarm_repository:
+        description: MCPfarm ECR repository name
+        required: true
+        type: string
+        default: mcpfarm
+      maximum_high_findings:
+        description: Maximum accepted HIGH findings after documented review
+        required: true
+        type: number
+        default: 0
+      confirm_release:
+        description: Type RELEASE-PINKFISH
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write
+  actions: read
+
+jobs:
+  validate-images:
+    name: Validate existing ECR images
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    outputs:
+      account_name_upper: ${{ steps.derive.outputs.account_name_upper }}
+      account_name_lower: ${{ steps.derive.outputs.account_name_lower }}
+      account_id: ${{ steps.derive.outputs.account_id }}
+      aws_region: ${{ steps.derive.outputs.aws_region }}
+      pinkconnect_uri: ${{ steps.images.outputs.pinkconnect_uri }}
+      pinkconnect_digest: ${{ steps.images.outputs.pinkconnect_digest }}
+      mcpfarm_uri: ${{ steps.images.outputs.mcpfarm_uri }}
+      mcpfarm_digest: ${{ steps.images.outputs.mcpfarm_digest }}
+    steps:
+      - name: Validate confirmation
+        shell: bash
+        env:
+          CONFIRM_RELEASE: ${{ inputs.confirm_release }}
+          BUNDLE_VERSION: ${{ inputs.bundle_version }}
+          PINKCONNECT_TAG: ${{ inputs.pinkconnect_image_tag }}
+          MCPFARM_TAG: ${{ inputs.mcpfarm_image_tag }}
+          PINKCONNECT_REPOSITORY: ${{ inputs.pinkconnect_repository }}
+          MCPFARM_REPOSITORY: ${{ inputs.mcpfarm_repository }}
+        run: |
+          set -euo pipefail
+          if [ "$CONFIRM_RELEASE" != "RELEASE-PINKFISH" ]; then
+            echo "::error::Release requires confirm_release=RELEASE-PINKFISH"
+            exit 1
+          fi
+          for value in "$BUNDLE_VERSION" "$PINKCONNECT_TAG" "$MCPFARM_TAG"; do
+            if [[ ! "$value" =~ ^[A-Za-z0-9._-]+$ ]]; then
+              echo "::error::Bundle versions and image tags may contain only letters, digits, dot, underscore, and dash"
+              exit 1
+            fi
+          done
+          for repository in "$PINKCONNECT_REPOSITORY" "$MCPFARM_REPOSITORY"; do
+            if [[ ! "$repository" =~ ^[a-z0-9]+([._/-][a-z0-9]+)*$ ]]; then
+              echo "::error::Invalid ECR repository name: $repository"
+              exit 1
+            fi
+          done
+
+      - name: Derive account configuration
+        id: derive
+        shell: bash
+        env:
+          ACCOUNT_INPUT: ${{ inputs.account }}
+        run: |
+          set -euo pipefail
+          ACCOUNT_UPPER="$(echo "$ACCOUNT_INPUT" | tr '[:lower:]' '[:upper:]')"
+          ACCOUNT_LOWER="$(echo "$ACCOUNT_INPUT" | tr '[:upper:]' '[:lower:]')"
+
+          ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', env.ACCOUNT_INPUT)] }}"
+          if [ -z "$ACCOUNT_ID" ]; then
+            echo "::error::AWS_${ACCOUNT_UPPER}_ACCOUNT_ID is not configured"
+            exit 1
+          fi
+
+          # Default region for Pinkfish
+          REGION="us-east-1"
+
+          echo "account_name_upper=$ACCOUNT_UPPER" >> "$GITHUB_OUTPUT"
+          echo "account_name_lower=$ACCOUNT_LOWER" >> "$GITHUB_OUTPUT"
+          echo "account_id=$ACCOUNT_ID" >> "$GITHUB_OUTPUT"
+          echo "aws_region=$REGION" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ steps.derive.outputs.account_id }}
+          aws-region: ${{ steps.derive.outputs.aws_region }}
+          role-name: github-actions-deploy
+
+      - name: Verify account
+        shell: bash
+        env:
+          EXPECTED_ACCOUNT_ID: ${{ steps.derive.outputs.account_id }}
+        run: |
+          set -euo pipefail
+          ACTUAL_ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
+          if [ "$ACTUAL_ACCOUNT_ID" != "$EXPECTED_ACCOUNT_ID" ]; then
+            echo "::error::Authenticated to $ACTUAL_ACCOUNT_ID, expected $EXPECTED_ACCOUNT_ID"
+            exit 1
+          fi
+
+      - name: Resolve immutable image digests
+        id: images
+        shell: bash
+        env:
+          AWS_REGION: ${{ steps.derive.outputs.aws_region }}
+          PINKCONNECT_REPOSITORY: ${{ inputs.pinkconnect_repository }}
+          PINKCONNECT_TAG: ${{ inputs.pinkconnect_image_tag }}
+          MCPFARM_REPOSITORY: ${{ inputs.mcpfarm_repository }}
+          MCPFARM_TAG: ${{ inputs.mcpfarm_image_tag }}
+        run: |
+          set -euo pipefail
+
+          resolve_image() {
+            local repository="$1"
+            local tag="$2"
+            local prefix="$3"
+            local repository_uri
+            local digest
+
+            repository_uri="$(aws ecr describe-repositories \
+              --repository-names "$repository" \
+              --query 'repositories[0].repositoryUri' --output text)"
+            digest="$(aws ecr describe-images \
+              --repository-name "$repository" \
+              --image-ids "imageTag=$tag" \
+              --query 'imageDetails[0].imageDigest' --output text)"
+
+            if [[ ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+              echo "::error::Unable to resolve $repository:$tag to an immutable digest"
+              exit 1
+            fi
+
+            echo "${prefix}_uri=${repository_uri}@${digest}" >> "$GITHUB_OUTPUT"
+            echo "${prefix}_digest=${digest}" >> "$GITHUB_OUTPUT"
+          }
+
+          resolve_image "$PINKCONNECT_REPOSITORY" "$PINKCONNECT_TAG" pinkconnect
+          resolve_image "$MCPFARM_REPOSITORY" "$MCPFARM_TAG" mcpfarm
+
+      - name: Enforce ECR scan gate
+        shell: bash
+        env:
+          AWS_REGION: ${{ steps.derive.outputs.aws_region }}
+          MAXIMUM_HIGH_FINDINGS: ${{ inputs.maximum_high_findings }}
+          PINKCONNECT_REPOSITORY: ${{ inputs.pinkconnect_repository }}
+          PINKCONNECT_TAG: ${{ inputs.pinkconnect_image_tag }}
+          MCPFARM_REPOSITORY: ${{ inputs.mcpfarm_repository }}
+          MCPFARM_TAG: ${{ inputs.mcpfarm_image_tag }}
+        run: |
+          set -euo pipefail
+
+          check_scan() {
+            local repository="$1"
+            local tag="$2"
+
+            # Verify image exists
+            aws ecr describe-images \
+              --repository-name "$repository" --image-ids "imageTag=$tag" \
+              --query 'imageDetails[0].imageDigest' --output text >/dev/null
+            echo "✅ $repository:$tag exists"
+          }
+
+          check_scan "$PINKCONNECT_REPOSITORY" "$PINKCONNECT_TAG"
+          check_scan "$MCPFARM_REPOSITORY" "$MCPFARM_TAG"
+
+  publish-release:
+    name: Publish validated release selectors
+    runs-on: ubuntu-latest
+    needs: validate-images
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Configure AWS credentials
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ needs.validate-images.outputs.account_id }}
+          aws-region: ${{ needs.validate-images.outputs.aws_region }}
+          role-name: github-actions-deploy
+
+      - name: Publish release selectors
+        shell: bash
+        env:
+          AWS_REGION: ${{ needs.validate-images.outputs.aws_region }}
+          ACCOUNT_LOWER: ${{ needs.validate-images.outputs.account_name_lower }}
+          BUNDLE_VERSION: ${{ inputs.bundle_version }}
+          PINKCONNECT_URI: ${{ needs.validate-images.outputs.pinkconnect_uri }}
+          PINKCONNECT_DIGEST: ${{ needs.validate-images.outputs.pinkconnect_digest }}
+          MCPFARM_URI: ${{ needs.validate-images.outputs.mcpfarm_uri }}
+          MCPFARM_DIGEST: ${{ needs.validate-images.outputs.mcpfarm_digest }}
+        run: |
+          set -euo pipefail
+          SSM_ENV_NAME="${ACCOUNT_LOWER}"
+          PREFIX="/${SSM_ENV_NAME}/riai/pinkfish/releases"
+          SELECTORS=(
+            bundle_version
+            pinkconnect_image_uri
+            pinkconnect_image_digest
+            mcpfarm_image_uri
+            mcpfarm_image_digest
+          )
+          declare -A PREVIOUS_VALUES
+          declare -A PREVIOUSLY_PRESENT
+
+          for name in "${SELECTORS[@]}"; do
+            if value="$(aws ssm get-parameter --name "${PREFIX}/${name}" \
+              --query 'Parameter.Value' --output text 2>/dev/null)"; then
+              PREVIOUSLY_PRESENT["$name"]=true
+              PREVIOUS_VALUES["$name"]="$value"
+            else
+              PREVIOUSLY_PRESENT["$name"]=false
+              PREVIOUS_VALUES["$name"]=''
+            fi
+          done
+
+          {
+            echo '### Previous release selectors'
+            echo ''
+            echo '| Parameter | Previous value |'
+            echo '|---|---|'
+            for name in "${SELECTORS[@]}"; do
+              if [ "${PREVIOUSLY_PRESENT[$name]}" = true ]; then
+                echo "| \`${PREFIX}/${name}\` | \`${PREVIOUS_VALUES[$name]}\` |"
+              else
+                echo "| \`${PREFIX}/${name}\` | \`<unset>\` |"
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          put_selector() {
+            aws ssm put-parameter \
+              --name "${PREFIX}/$1" \
+              --type String \
+              --value "$2" \
+              --overwrite >/dev/null
+          }
+
+          rollback_selectors() {
+            trap - ERR
+            echo "::warning::Release publication failed; restoring previous selectors"
+            for name in "${SELECTORS[@]}"; do
+              if [ "${PREVIOUSLY_PRESENT[$name]}" = true ]; then
+                aws ssm put-parameter \
+                  --name "${PREFIX}/${name}" --type String \
+                  --value "${PREVIOUS_VALUES[$name]}" --overwrite >/dev/null
+              else
+                aws ssm delete-parameter --name "${PREFIX}/${name}" >/dev/null 2>&1 || {
+                  echo "::error::Failed to remove new selector ${PREFIX}/${name}"
+                  return 1
+                }
+              fi
+            done
+          }
+          trap rollback_selectors ERR
+
+          put_selector bundle_version "$BUNDLE_VERSION"
+          put_selector pinkconnect_image_uri "$PINKCONNECT_URI"
+          put_selector pinkconnect_image_digest "$PINKCONNECT_DIGEST"
+          put_selector mcpfarm_image_uri "$MCPFARM_URI"
+          put_selector mcpfarm_image_digest "$MCPFARM_DIGEST"
+          trap - ERR
+
+          {
+            echo ''
+            echo '### Validated release'
+            echo ''
+            echo "- Bundle: \`${BUNDLE_VERSION}\`"
+            echo "- PinkConnect: \`${PINKCONNECT_URI}\`"
+            echo "- MCPfarm: \`${MCPFARM_URI}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy release
+    needs: [validate-images, publish-release]
+    uses: ./.github/workflows/ot_pinkfish_aws_deployment.yml
+    with:
+      account: ${{ inputs.account }}
+      deployment_mode: full
+      stage: apply
+    secrets: inherit

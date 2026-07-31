@@ -6,7 +6,7 @@
 # - resource_rules
 #
 # Terraform references are metadata only. They help reviewers understand why a
-# rule exists, and must not affect status, severity, fingerprints, ignore logic,
+# rule exists, and must not affect status, severity, Secret value handling, ignore logic,
 # or compare-mode matching.
 #
 # Deployment/Service/Ingress/HPA/Pod contract checks are runtime-enforced by
@@ -127,60 +127,44 @@ settings:
         file: aws/litellm/litellm-db-init.tf
         line: 35
         name: PGHOST
-        reason: Runtime snapshots keep Secret values as fingerprints only, so hostname pattern validation is not possible without exposing the value.
-    notes: "Ignore exact PGHOST fingerprint drift; raw hostname is intentionally unavailable in comparison artifacts."
+        reason: Secret values are metadata-only, so hostname values are not available to compare.
+    notes: "Secret metadata-only: key presence only."
 
   PGPASSWORD:
     severity: warning
-    compare_mode: policy
+    compare_mode: exact
     review_needed: false
-    policy:
-      uniqueness: unique_required
-      min_length: 12
-      required_classes:
-        - lower
-        - digit
-        - special
     source_refs:
       - type: terraform
         file: aws/litellm/litellm-db-init.tf
         line: 34
         name: PGPASSWORD
-        reason: Secret value is collected only as a fingerprint; policy validates length/classes without exposing it.
-    notes: "Validate database admin password fingerprint policy without exact comparison."
+        reason: Secret key presence only; value is never collected.
+    notes: "Secret metadata-only: key presence only."
 
   PGPORT:
     severity: warning
-    compare_mode: policy
+    compare_mode: exact
     review_needed: false
-    policy:
-      min_length: 4
-      max_length: 5
-      required_classes:
-        - digit
     source_refs:
       - type: terraform
         file: aws/litellm/litellm-db-init.tf
         line: 36
         name: PGPORT
-        reason: Secret value is fingerprint-only, so exact port validation is not available in runtime comparison.
-    notes: "Validate only fingerprint shape for the database port; raw value is intentionally unavailable."
+        reason: Secret key presence only; value is never collected.
+    notes: "Secret metadata-only: key presence only."
 
   PGUSER:
     severity: warning
-    compare_mode: policy
+    compare_mode: exact
     review_needed: false
-    policy:
-      min_length: 1
-      required_classes:
-        - lower
     source_refs:
       - type: terraform
         file: aws/litellm/litellm-db-init.tf
         line: 33
         name: PGUSER
-        reason: Secret value is fingerprint-only, so username pattern validation is not available in runtime comparison.
-    notes: "Validate only fingerprint shape for the database user; raw value is intentionally unavailable."
+        reason: Secret key presence only; value is never collected.
+    notes: "Secret metadata-only: key presence only."
 
   litellm.deployment.image_policy:
     severity: warning
@@ -351,53 +335,31 @@ settings:
 
   # --- Secret/litellm-dbcredentials keys ---
   # These keys are from the litellm-dbcredentials Kubernetes Secret.
-  # Raw values are collected as fingerprints only; policy validates structure.
+  # Values are never collected; these rules validate key presence only.
   password:
     severity: warning
-    compare_mode: policy
+    compare_mode: exact
     review_needed: false
-    policy:
-      min_length: 12
-      required_classes:
-        - lower
-        - digit
-      uniqueness: unique_required
-    notes: "Database password from litellm-dbcredentials Secret. Validate fingerprint policy; raw value never exposed."
+    notes: "Secret metadata-only: key presence only."
 
   postgres-password:
     severity: warning
-    compare_mode: policy
+    compare_mode: exact
     review_needed: false
-    policy:
-      min_length: 12
-      required_classes:
-        - lower
-        - digit
-      uniqueness: unique_required
-    notes: "PostgreSQL password from litellm-dbcredentials/litellm-postgresql Secret. Validate fingerprint policy; raw value never exposed."
+    notes: "Secret metadata-only: key presence only."
 
   username:
     severity: info
-    compare_mode: policy
+    compare_mode: exact
     review_needed: false
-    policy:
-      min_length: 1
-      required_classes:
-        - lower
-    notes: "Database username from litellm-dbcredentials Secret. Not sensitive enough for uniqueness enforcement; same username across environments is acceptable."
+    notes: "Secret metadata-only: key presence only."
 
   # --- Secret/litellm-masterkey keys ---
   masterkey:
     severity: warning
-    compare_mode: policy
+    compare_mode: exact
     review_needed: false
-    policy:
-      min_length: 16
-      required_classes:
-        - lower
-        - digit
-      uniqueness: unique_required
-    notes: "LiteLLM master API key. Must be unique per environment to prevent cross-environment access. Validate fingerprint policy; raw value never exposed."
+    notes: "Secret metadata-only: key presence only."
 
 resource_rules:
   - id: ignore-litellm-config-configmap
@@ -430,64 +392,3 @@ resource_rules:
     compare_mode: ignore
     severity: ignore
     reason: "Dynatrace bootstrapper secrets are platform-generated metadata."
-
-follow_up_checks:
-  - id: litellm-deployment-contract
-    status: implemented
-    scope:
-      component: litellm
-      resource_type: Deployment
-      resource_name: litellm
-    description: >
-      Runtime-enforced by LiteLLM-specific comparison checks for existence,
-      ready replicas, image policy, container name, port 4000, config mount path,
-      and resource request/limit metadata.
-  - id: litellm-service-contract
-    status: implemented
-    scope:
-      component: litellm
-      resource_type: Service
-      resource_name: litellm
-    description: >
-      Runtime-enforced by LiteLLM-specific comparison checks for existence,
-      allowed Service type, service port 4000, targetPort resolution, and
-      selector metadata.
-  - id: litellm-ingress-contract
-    status: implemented
-    scope:
-      component: litellm
-      resource_type: Ingress
-      resource_name: litellm
-    description: >
-      Runtime-enforced by LiteLLM-specific comparison checks for existence, ALB
-      class, path '/', and backend service metadata.
-  - id: litellm-job-contracts
-    status: future
-    scope:
-      component: litellm
-      resource_type: Job
-      resource_name: litellm-db-init/litellm-provision-*
-    description: >
-      Documentation only. Current comparison runtime does not collect Kubernetes
-      Jobs, so DB init and provisioning job success should be checked by a
-      separate functional or sanity workflow.
-  - id: litellm-generated-pod-and-replicaset-noise
-    status: partial
-    scope:
-      component: litellm
-      resource_type: Pod/ReplicaSet
-      resource_name: litellm-*
-    description: >
-      Pod health is runtime-enforced for active LiteLLM app pods and completed
-      job pods are ignored as noise. ReplicaSets are still not collected and
-      remain a future runtime enhancement.
-  - id: litellm-optional-hpa-pdb-pvc
-    status: partial
-    scope:
-      component: litellm
-      resource_type: HPA/PodDisruptionBudget/PVC
-      resource_name: litellm
-    description: >
-      HPA optionality and safe HPA health metadata are runtime-enforced. PDB and
-      PVC are not required for the first LiteLLM runtime contract pass;
-      external-RDS deployments should not require embedded PostgreSQL PVCs.

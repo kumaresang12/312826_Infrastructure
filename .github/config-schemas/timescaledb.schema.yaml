@@ -1,0 +1,424 @@
+# Executable TimescaleDB Kubernetes runtime contract.
+# Terraform/OpenTofu references are review metadata only and are never read by
+# the runtime comparison process.
+
+terraform_source_refs:
+  - {type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 49, line_end: 57, name: kubectl_manifest.timescaledb_config, reason: Renders PostgreSQL tuning into ConfigMap/timescaledb-config.}
+  - {type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 65, line_end: 71, name: kubectl_manifest.timescaledb_secret, reason: Renders metadata for Secret/timescaledb-secret; values remain unavailable to comparison.}
+  - {type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 79, line_end: 83, name: kubectl_manifest.timescaledb_service, reason: Renders Service/timescaledb with the configured PostgreSQL port.}
+  - {type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 96, line_end: 116, name: kubernetes_persistent_volume_claim.timescaledb_data, reason: Defines the separately managed TimescaleDB PVC contract.}
+  - {type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 133, line_end: 150, name: kubectl_manifest.timescaledb_statefulset, reason: Renders the TimescaleDB StatefulSet and its dependencies.}
+  - {type: terraform, file: aws/timescaledb/variables.tf, line: 31, line_end: 40, name: timescaledb_service_port_and_image, reason: Defines the configurable service port and image.}
+  - {type: terraform, file: aws/timescaledb/variables.tf, line: 53, line_end: 92, name: timescaledb_runtime_sizing, reason: Defines replicas, resources, storage size, and storage class.}
+  - {type: terraform, file: aws/timescaledb/variables.tf, line: 99, line_end: 126, name: timescaledb_postgresql_tuning, reason: Defines environment-configurable PostgreSQL tuning values.}
+  - {type: terraform, file: aws/timescaledb/tfvars/development.tfvars, line: 12, line_end: 26, name: development_runtime_profile, reason: Demonstrates development sizing and PostgreSQL tuning overrides.}
+  - {type: terraform, file: aws/timescaledb/tfvars/production.tfvars, line: 12, line_end: 26, name: production_runtime_profile, reason: Demonstrates intentional production sizing, storage, and tuning differences.}
+
+settings:
+  POSTGRES_EFFECTIVE_CACHE_SIZE:
+    severity: warning
+    compare_mode: exact
+    required: true
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-configmap.yaml, line: 11, name: POSTGRES_EFFECTIVE_CACHE_SIZE, reason: PostgreSQL tuning ConfigMap key.}]
+    notes: "Environment-specific PostgreSQL tuning drift is visible at warning level; format is validated separately."
+  POSTGRES_MAINTENANCE_WORK_MEM:
+    severity: warning
+    compare_mode: exact
+    required: true
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-configmap.yaml, line: 10, name: POSTGRES_MAINTENANCE_WORK_MEM, reason: PostgreSQL tuning ConfigMap key.}]
+    notes: "Environment-specific PostgreSQL tuning drift is visible at warning level; format is validated separately."
+  POSTGRES_MAX_CONNECTIONS:
+    severity: warning
+    compare_mode: exact
+    required: true
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-configmap.yaml, line: 7, name: POSTGRES_MAX_CONNECTIONS, reason: PostgreSQL tuning ConfigMap key.}]
+    notes: "Environment-specific connection tuning drift is visible at warning level; positive-integer format is validated separately."
+  POSTGRES_SHARED_BUFFERS:
+    severity: warning
+    compare_mode: exact
+    required: true
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-configmap.yaml, line: 8, name: POSTGRES_SHARED_BUFFERS, reason: PostgreSQL tuning ConfigMap key.}]
+    notes: "Environment-specific PostgreSQL tuning drift is visible at warning level; format is validated separately."
+  POSTGRES_WORK_MEM:
+    severity: warning
+    compare_mode: exact
+    required: true
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-configmap.yaml, line: 9, name: POSTGRES_WORK_MEM, reason: PostgreSQL tuning ConfigMap key.}]
+    notes: "Environment-specific PostgreSQL tuning drift is visible at warning level; format is validated separately."
+  POSTGRES_DB:
+    severity: critical
+    compare_mode: exact
+    required: true
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-secret.yaml, line: 10, name: POSTGRES_DB, reason: Required Secret key metadata.}]
+    notes: "Secret metadata-only key presence; no value or derivative is collected."
+  POSTGRES_PASSWORD:
+    severity: critical
+    compare_mode: exact
+    required: true
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-secret.yaml, line: 9, name: POSTGRES_PASSWORD, reason: Required Secret key metadata.}]
+    notes: "Secret metadata-only key presence; no value or derivative is collected."
+  POSTGRES_USER:
+    severity: critical
+    compare_mode: exact
+    required: true
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-secret.yaml, line: 8, name: POSTGRES_USER, reason: Required Secret key metadata.}]
+    notes: "Secret metadata-only key presence; no value or derivative is collected."
+  ca.crt:
+    severity: ignore
+    compare_mode: ignore
+    required: false
+    review_needed: false
+    notes: "Kubernetes-generated namespace CA bundle."
+
+resource_rules:
+  - {id: ignore-kube-root-ca-configmap, kind: ConfigMap, name_pattern: "^kube-root-ca\\.crt$", severity: ignore, compare_mode: ignore, reason: Kubernetes-generated namespace CA bundle.}
+  - {id: ignore-dynatrace-bootstrapper-secrets, kind: Secret, name_pattern: "^dynatrace-bootstrapper-.*$", severity: ignore, compare_mode: ignore, reason: Dynatrace-generated platform metadata.}
+  - {id: ignore-default-service-account, kind: ServiceAccount, name_pattern: "^default$", severity: ignore, compare_mode: ignore, reason: Kubernetes-generated default ServiceAccount.}
+  - {id: ignore-ephemeral-pods, kind: Pod, name_pattern: ".*", severity: ignore, compare_mode: ignore, reason: Pod names and lifecycle are controller-generated; application contract is validated on the StatefulSet.}
+  - {id: ignore-endpoint-slices, kind: EndpointSlice, name_pattern: ".*", severity: ignore, compare_mode: ignore, reason: EndpointSlice resources are generated from Service endpoints and are not collected.}
+  - {id: ignore-controller-revisions, kind: ControllerRevision, name_pattern: ".*", severity: ignore, compare_mode: ignore, reason: StatefulSet ControllerRevision resources are controller-generated and are not collected.}
+
+runtime_rules:
+  - id: timescaledb.namespace
+    kind: Namespace
+    name: timescaledb
+    operator: field_matches
+    field: name
+    expected: timescaledb
+    severity: critical
+    required: true
+    message: "TimescaleDB namespace must exist."
+    source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 34, line_end: 44, name: kubernetes_namespace.timescaledb, reason: Defines the namespace.}]
+  - id: timescaledb.statefulset.exists
+    kind: StatefulSet
+    name: timescaledb
+    operator: resource_exists
+    severity: critical
+    required: true
+    message: "StatefulSet/timescaledb must exist."
+    source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 133, line_end: 150, name: kubectl_manifest.timescaledb_statefulset, reason: Defines the StatefulSet.}]
+  - id: timescaledb.service.exists
+    kind: Service
+    name: timescaledb
+    operator: resource_exists
+    severity: critical
+    required: true
+    message: "Service/timescaledb must exist."
+    source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 79, line_end: 83, name: kubectl_manifest.timescaledb_service, reason: Defines the Service.}]
+  - id: timescaledb.pvc.exists
+    kind: PVC
+    name: timescaledb-data
+    operator: resource_exists
+    severity: critical
+    required: true
+    message: "PersistentVolumeClaim/timescaledb-data must exist."
+    source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 96, line_end: 116, name: kubernetes_persistent_volume_claim.timescaledb_data, reason: Defines the standalone PVC.}]
+  - id: timescaledb.configmap.exists
+    kind: ConfigMap
+    name: timescaledb-config
+    operator: resource_exists
+    severity: critical
+    required: true
+    message: "ConfigMap/timescaledb-config must exist."
+    source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 49, line_end: 57, name: kubectl_manifest.timescaledb_config, reason: Defines the PostgreSQL tuning ConfigMap.}]
+  - id: timescaledb.secret.exists
+    kind: Secret
+    name: timescaledb-secret
+    operator: resource_exists
+    severity: critical
+    required: true
+    message: "Secret/timescaledb-secret must exist."
+    source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 65, line_end: 71, name: kubectl_manifest.timescaledb_secret, reason: Defines the application Secret metadata.}]
+
+  - id: timescaledb.statefulset.replicas
+    kind: StatefulSet
+    name: timescaledb
+    operator: field_matches
+    field: replicas
+    expected: 1
+    severity: warning
+    required: true
+    message: "TimescaleDB replica count should remain one unless intentionally changed."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 10, name: replicas, reason: StatefulSet replica setting.}]
+  - id: timescaledb.statefulset.service_name
+    kind: StatefulSet
+    name: timescaledb
+    operator: field_matches
+    field: service_name
+    expected: timescaledb
+    severity: critical
+    required: true
+    message: "TimescaleDB StatefulSet serviceName must reference Service/timescaledb."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 9, name: serviceName, reason: Stable StatefulSet DNS identity.}]
+  - id: timescaledb.statefulset.pod_management_policy
+    kind: StatefulSet
+    name: timescaledb
+    operator: field_matches
+    field: pod_management_policy
+    expected: OrderedReady
+    severity: critical
+    required: true
+    message: "TimescaleDB StatefulSet must use OrderedReady pod management."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 8, line_end: 10, name: StatefulSet.spec, reason: Kubernetes default is OrderedReady for this manifest.}]
+  - id: timescaledb.statefulset.update_strategy
+    kind: StatefulSet
+    name: timescaledb
+    operator: field_matches
+    field: update_strategy_type
+    expected: RollingUpdate
+    severity: critical
+    required: true
+    message: "TimescaleDB StatefulSet must use RollingUpdate."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 8, line_end: 10, name: StatefulSet.spec, reason: Kubernetes default is RollingUpdate for this manifest.}]
+  - id: timescaledb.statefulset.selector
+    kind: StatefulSet
+    name: timescaledb
+    operator: field_matches
+    field: selector
+    expected: {app: timescaledb}
+    severity: critical
+    required: true
+    message: "TimescaleDB StatefulSet selector must be app=timescaledb."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 11, line_end: 13, name: selector, reason: StatefulSet selector contract.}]
+  - id: timescaledb.statefulset.template_labels
+    kind: StatefulSet
+    name: timescaledb
+    operator: field_matches
+    field: template_labels
+    expected: {app: timescaledb}
+    severity: critical
+    required: true
+    message: "TimescaleDB pod-template labels must match app=timescaledb."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 14, line_end: 17, name: template.labels, reason: Pod label selected by the StatefulSet and Service.}]
+  - id: timescaledb.statefulset.no_claim_templates
+    kind: StatefulSet
+    name: timescaledb
+    operator: field_matches
+    field: volume_claim_templates
+    expected: []
+    severity: critical
+    required: true
+    message: "TimescaleDB must use its separately managed PVC instead of volumeClaimTemplates."
+    source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 89, line_end: 96, name: standalone_pvc_design, reason: Documents independently managed PVC data safety.}]
+  - id: timescaledb.statefulset.container
+    kind: StatefulSet
+    name: timescaledb
+    operator: containers_present
+    containers: [timescaledb]
+    severity: critical
+    required: true
+    message: "TimescaleDB StatefulSet must define the named timescaledb container."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 25, line_end: 27, name: timescaledb_container, reason: Application container.}]
+  - id: timescaledb.statefulset.image
+    kind: StatefulSet
+    name: timescaledb
+    operator: container_field_matches
+    container: timescaledb
+    field: image
+    expected: timescale/timescaledb-ha:pg17
+    severity: warning
+    required: true
+    message: "TimescaleDB image should use the configured pg17 HA image."
+    source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 37, line_end: 41, name: timescaledb_image, reason: Image default and configurable input.}]
+  - id: timescaledb.statefulset.image_pull_policy
+    kind: StatefulSet
+    name: timescaledb
+    operator: container_field_matches
+    container: timescaledb
+    field: image_pull_policy
+    expected: IfNotPresent
+    severity: warning
+    required: true
+    message: "TimescaleDB imagePullPolicy should remain IfNotPresent."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 27, name: image, reason: Kubernetes resolves IfNotPresent for the tagged image when not explicitly overridden.}]
+  - id: timescaledb.statefulset.postgresql_port
+    kind: StatefulSet
+    name: timescaledb
+    operator: container_port
+    container: timescaledb
+    port: 5432
+    port_name: postgresql
+    protocol: TCP
+    severity: critical
+    required: true
+    message: "TimescaleDB container must expose postgresql on 5432/TCP."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 28, line_end: 31, name: postgresql_port, reason: PostgreSQL container port.}]
+
+  - id: timescaledb.statefulset.pgdata
+    kind: StatefulSet
+    name: timescaledb
+    operator: env_matches
+    container: timescaledb
+    env: PGDATA
+    pattern: "/var/lib/postgresql/data/pgdata"
+    severity: critical
+    required: true
+    message: "PGDATA must use the persistent data subdirectory."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 48, line_end: 49, name: PGDATA, reason: Safe literal data path.}]
+  - id: timescaledb.statefulset.scram_initdb
+    kind: StatefulSet
+    name: timescaledb
+    operator: env_matches
+    container: timescaledb
+    env: POSTGRES_INITDB_ARGS
+    pattern: "--auth-host=scram-sha-256"
+    severity: critical
+    required: true
+    message: "POSTGRES_INITDB_ARGS must enforce SCRAM-SHA-256 host authentication."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 50, line_end: 51, name: POSTGRES_INITDB_ARGS, reason: Safe literal initialization security option.}]
+  - id: timescaledb.statefulset.postgres_user_env
+    kind: StatefulSet
+    name: timescaledb
+    operator: env_present
+    container: timescaledb
+    env: POSTGRES_USER
+    secret_ref_present: true
+    severity: critical
+    required: true
+    message: "POSTGRES_USER must be Secret-backed."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 33, line_end: 37, name: POSTGRES_USER, reason: Secret-backed variable; referenced Secret name/key are intentionally not persisted.}]
+  - id: timescaledb.statefulset.postgres_password_env
+    kind: StatefulSet
+    name: timescaledb
+    operator: env_present
+    container: timescaledb
+    env: POSTGRES_PASSWORD
+    secret_ref_present: true
+    severity: critical
+    required: true
+    message: "POSTGRES_PASSWORD must be Secret-backed."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 38, line_end: 42, name: POSTGRES_PASSWORD, reason: Secret-backed variable; referenced Secret name/key are intentionally not persisted.}]
+  - id: timescaledb.statefulset.postgres_db_env
+    kind: StatefulSet
+    name: timescaledb
+    operator: env_present
+    container: timescaledb
+    env: POSTGRES_DB
+    secret_ref_present: true
+    severity: critical
+    required: true
+    message: "POSTGRES_DB must be Secret-backed."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 43, line_end: 47, name: POSTGRES_DB, reason: Secret-backed variable; referenced Secret name/key are intentionally not persisted.}]
+  - id: timescaledb.statefulset.config_env_from
+    kind: StatefulSet
+    name: timescaledb
+    operator: env_from_configmap
+    container: timescaledb
+    config_map: timescaledb-config
+    severity: critical
+    required: true
+    message: "TimescaleDB container must load ConfigMap/timescaledb-config through envFrom."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 52, line_end: 54, name: envFrom, reason: PostgreSQL tuning injection.}]
+
+  - id: timescaledb.statefulset.data_volume
+    kind: StatefulSet
+    name: timescaledb
+    operator: volume
+    volume_name: timescaledb-data
+    field: pvc_claim_name
+    expected: timescaledb-data
+    severity: critical
+    required: true
+    message: "TimescaleDB data volume must reference PVC/timescaledb-data."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 89, line_end: 92, name: data_volume, reason: Standalone PVC volume reference.}]
+  - id: timescaledb.statefulset.data_mount
+    kind: StatefulSet
+    name: timescaledb
+    operator: container_mount
+    container: timescaledb
+    volume: timescaledb-data
+    mount_path: /var/lib/postgresql/data
+    severity: critical
+    required: true
+    message: "TimescaleDB data volume must mount at /var/lib/postgresql/data."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 82, line_end: 84, name: data_mount, reason: Persistent database data mount.}]
+
+  - id: timescaledb.statefulset.readiness
+    kind: StatefulSet
+    name: timescaledb
+    operator: exec_probe
+    container: timescaledb
+    probe: readiness_probe
+    tokens: [pg_isready, POSTGRES_USER, POSTGRES_DB]
+    severity: critical
+    required: true
+    message: "TimescaleDB readiness probe must run pg_isready with POSTGRES_USER and POSTGRES_DB."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 55, line_end: 64, name: readinessProbe, reason: Database readiness contract.}]
+  - id: timescaledb.statefulset.liveness
+    kind: StatefulSet
+    name: timescaledb
+    operator: exec_probe
+    container: timescaledb
+    probe: liveness_probe
+    tokens: [pg_isready, POSTGRES_USER, POSTGRES_DB]
+    severity: critical
+    required: true
+    message: "TimescaleDB liveness probe must run pg_isready with POSTGRES_USER and POSTGRES_DB."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 65, line_end: 74, name: livenessProbe, reason: Database liveness contract.}]
+  - {id: timescaledb.statefulset.readiness.initial_delay, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: readiness_probe.initialDelaySeconds, expected: 15, severity: warning, required: true, message: "Readiness initial delay drifted.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 61, name: initialDelaySeconds, reason: Readiness timing.}]}
+  - {id: timescaledb.statefulset.readiness.period, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: readiness_probe.periodSeconds, expected: 10, severity: warning, required: true, message: "Readiness period drifted.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 62, name: periodSeconds, reason: Readiness timing.}]}
+  - {id: timescaledb.statefulset.readiness.timeout, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: readiness_probe.timeoutSeconds, expected: 5, severity: warning, required: true, message: "Readiness timeout drifted.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 63, name: timeoutSeconds, reason: Readiness timing.}]}
+  - {id: timescaledb.statefulset.readiness.success_threshold, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: readiness_probe.successThreshold, expected: 1, severity: warning, required: true, message: "Readiness success threshold drifted.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 55, line_end: 64, name: successThreshold, reason: Kubernetes defaults this probe threshold to one.}]}
+  - {id: timescaledb.statefulset.readiness.failure_threshold, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: readiness_probe.failureThreshold, expected: 6, severity: warning, required: true, message: "Readiness failure threshold drifted.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 64, name: failureThreshold, reason: Readiness timing.}]}
+  - {id: timescaledb.statefulset.liveness.initial_delay, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: liveness_probe.initialDelaySeconds, expected: 60, severity: warning, required: true, message: "Liveness initial delay drifted.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 71, name: initialDelaySeconds, reason: Liveness timing.}]}
+  - {id: timescaledb.statefulset.liveness.period, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: liveness_probe.periodSeconds, expected: 15, severity: warning, required: true, message: "Liveness period drifted.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 72, name: periodSeconds, reason: Liveness timing.}]}
+  - {id: timescaledb.statefulset.liveness.timeout, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: liveness_probe.timeoutSeconds, expected: 5, severity: warning, required: true, message: "Liveness timeout drifted.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 73, name: timeoutSeconds, reason: Liveness timing.}]}
+  - {id: timescaledb.statefulset.liveness.success_threshold, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: liveness_probe.successThreshold, expected: 1, severity: warning, required: true, message: "Liveness success threshold drifted.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 65, line_end: 74, name: successThreshold, reason: Kubernetes defaults this probe threshold to one.}]}
+  - {id: timescaledb.statefulset.liveness.failure_threshold, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: liveness_probe.failureThreshold, expected: 5, severity: warning, required: true, message: "Liveness failure threshold drifted.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 74, name: failureThreshold, reason: Liveness timing.}]}
+
+  - {id: timescaledb.resources.cpu_request.format, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: resources.requests.cpu, pattern: "^(?:[1-9][0-9]*m|0\\.[0-9]*[1-9][0-9]*|[1-9][0-9]*(?:\\.[0-9]+)?)$", severity: warning, required: true, message: "CPU request must be a positive Kubernetes quantity.", source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 139, name: cpu_request, reason: Terraform renders the CPU request.}]}
+  - {id: timescaledb.resources.cpu_limit.format, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: resources.limits.cpu, pattern: "^(?:[1-9][0-9]*m|0\\.[0-9]*[1-9][0-9]*|[1-9][0-9]*(?:\\.[0-9]+)?)$", severity: warning, required: true, message: "CPU limit must be a positive Kubernetes quantity.", source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 140, name: cpu_limit, reason: Terraform renders the CPU limit.}]}
+  - {id: timescaledb.resources.memory_request.format, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: resources.requests.memory, pattern: "^[1-9][0-9]*(?:Ki|Mi|Gi|Ti|K|M|G|T)$", severity: warning, required: true, message: "Memory request must be a positive Kubernetes quantity.", source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 141, name: memory_request, reason: Terraform renders the memory request.}]}
+  - {id: timescaledb.resources.memory_limit.format, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: resources.limits.memory, pattern: "^[1-9][0-9]*(?:Ki|Mi|Gi|Ti|K|M|G|T)$", severity: warning, required: true, message: "Memory limit must be a positive Kubernetes quantity.", source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 142, name: memory_limit, reason: Terraform renders the memory limit.}]}
+  - {id: timescaledb.resources.cpu_request.drift, kind: StatefulSet, name: timescaledb, operator: field_compare, container: timescaledb, field: resources.requests.cpu, severity: warning, required: true, message: "TimescaleDB CPU request differs between environments.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 59, line_end: 63, name: timescaledb_cpu_request, reason: Environment-configurable sizing.}]}
+  - {id: timescaledb.resources.cpu_limit.drift, kind: StatefulSet, name: timescaledb, operator: field_compare, container: timescaledb, field: resources.limits.cpu, severity: warning, required: true, message: "TimescaleDB CPU limit differs between environments.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 65, line_end: 69, name: timescaledb_cpu_limit, reason: Environment-configurable sizing.}]}
+  - {id: timescaledb.resources.memory_request.drift, kind: StatefulSet, name: timescaledb, operator: field_compare, container: timescaledb, field: resources.requests.memory, severity: warning, required: true, message: "TimescaleDB memory request differs between environments.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 71, line_end: 75, name: timescaledb_memory_request, reason: Environment-configurable sizing.}]}
+  - {id: timescaledb.resources.memory_limit.drift, kind: StatefulSet, name: timescaledb, operator: field_compare, container: timescaledb, field: resources.limits.memory, severity: warning, required: true, message: "TimescaleDB memory limit differs between environments.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 77, line_end: 81, name: timescaledb_memory_limit, reason: Environment-configurable sizing.}]}
+
+  - {id: timescaledb.security.allow_privilege_escalation, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: security_context.allow_privilege_escalation, expected: false, severity: critical, required: true, message: "TimescaleDB must disable privilege escalation.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 85, line_end: 86, name: allowPrivilegeEscalation, reason: Container security control.}]}
+  - {id: timescaledb.security.seccomp, kind: StatefulSet, name: timescaledb, operator: container_field_matches, container: timescaledb, field: security_context.seccomp_profile_type, expected: RuntimeDefault, severity: critical, required: true, message: "TimescaleDB must use the RuntimeDefault seccomp profile.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 87, line_end: 88, name: seccompProfile, reason: Container security control.}]}
+  - {id: timescaledb.security.fs_group, kind: StatefulSet, name: timescaledb, operator: field_matches, field: pod_security_context.fs_group, expected: 1000, severity: critical, required: true, message: "TimescaleDB pod fsGroup must be 1000.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 23, name: fsGroup, reason: Pod filesystem ownership.}]}
+  - {id: timescaledb.security.fs_group_change_policy, kind: StatefulSet, name: timescaledb, operator: field_matches, field: pod_security_context.fs_group_change_policy, expected: OnRootMismatch, severity: critical, required: true, message: "TimescaleDB pod fsGroupChangePolicy must be OnRootMismatch.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 24, name: fsGroupChangePolicy, reason: Pod filesystem ownership policy.}]}
+  - {id: timescaledb.security.run_as_group, kind: StatefulSet, name: timescaledb, operator: field_matches, field: pod_security_context.run_as_group, expected: 1000, severity: critical, required: true, message: "TimescaleDB pod runAsGroup must be 1000.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 22, name: runAsGroup, reason: Pod identity.}]}
+  - {id: timescaledb.security.run_as_user, kind: StatefulSet, name: timescaledb, operator: field_matches, field: pod_security_context.run_as_user, expected: 1000, severity: critical, required: true, message: "TimescaleDB pod runAsUser must be 1000.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 21, name: runAsUser, reason: Pod identity.}]}
+  - {id: timescaledb.security.automount_service_account_token, kind: StatefulSet, name: timescaledb, operator: field_matches, field: automount_service_account_token, expected: false, severity: critical, required: true, message: "TimescaleDB must not automount the ServiceAccount token.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 19, name: automountServiceAccountToken, reason: Pod credential exposure control.}]}
+  - {id: timescaledb.statefulset.termination_grace_period, kind: StatefulSet, name: timescaledb, operator: field_matches, field: termination_grace_period_seconds, expected: 30, severity: critical, required: true, message: "TimescaleDB terminationGracePeriodSeconds must be 30.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 18, line_end: 25, name: pod_spec, reason: Kubernetes default retained by this manifest.}]}
+  - {id: timescaledb.statefulset.restart_policy, kind: StatefulSet, name: timescaledb, operator: field_matches, field: restart_policy, expected: Always, severity: critical, required: true, message: "TimescaleDB restartPolicy must be Always.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-statefulset.yaml, line: 18, line_end: 25, name: pod_spec, reason: StatefulSet pod restart contract.}]}
+
+  - id: timescaledb.service.contract
+    kind: Service
+    name: timescaledb
+    operator: service_contract
+    service_type: ClusterIP
+    headless: true
+    selector: {app: timescaledb}
+    port_name: postgresql
+    port: 5432
+    target_port: 5432
+    protocol: TCP
+    severity: critical
+    required: true
+    message: "TimescaleDB Service must be headless, select app=timescaledb, and expose postgresql on 5432/TCP."
+    source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-service.yaml, line: 8, line_end: 16, name: service_contract, reason: Headless PostgreSQL Service contract.}]
+
+  - {id: timescaledb.pvc.storage_class, kind: PVC, name: timescaledb-data, operator: field_matches, field: storage_class, expected: ebs-gp3-sc, severity: warning, required: true, message: "TimescaleDB PVC storageClassName should be ebs-gp3-sc.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 89, line_end: 93, name: timescaledb_storage_class, reason: Storage class default.}]}
+  - {id: timescaledb.pvc.storage_size_format, kind: PVC, name: timescaledb-data, operator: field_matches, field: requested_storage, pattern: "^[1-9][0-9]*(?:Mi|Gi|Ti)$", severity: warning, required: true, message: "TimescaleDB PVC requested storage must be a positive Kubernetes storage quantity.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 83, line_end: 87, name: timescaledb_storage_size, reason: Environment-configurable PVC size.}]}
+  - {id: timescaledb.pvc.storage_size_drift, kind: PVC, name: timescaledb-data, operator: field_compare, field: requested_storage, severity: warning, required: true, message: "TimescaleDB PVC requested size differs between environments.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 83, line_end: 87, name: timescaledb_storage_size, reason: Environment-configurable PVC size.}]}
+  - {id: timescaledb.pvc.storage_class_drift, kind: PVC, name: timescaledb-data, operator: field_compare, field: storage_class, severity: warning, required: true, message: "TimescaleDB PVC storage class differs between environments.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 89, line_end: 93, name: timescaledb_storage_class, reason: Configurable storage class.}]}
+  - {id: timescaledb.pvc.access_mode, kind: PVC, name: timescaledb-data, operator: field_contains, field: access_modes, expected: ReadWriteOnce, severity: critical, required: true, message: "TimescaleDB PVC must include ReadWriteOnce access mode.", source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 107, line_end: 109, name: access_modes, reason: Standalone PVC access mode.}]}
+  - {id: timescaledb.pvc.volume_mode, kind: PVC, name: timescaledb-data, operator: field_matches, field: volume_mode, expected: Filesystem, severity: critical, required: true, message: "TimescaleDB PVC must use Filesystem volume mode.", source_refs: [{type: terraform, file: aws/timescaledb/timescaledb-core.tf, line: 107, line_end: 116, name: pvc_spec, reason: Kubernetes defaults the PVC volume mode to Filesystem.}]}
+
+  - {id: timescaledb.configmap.max_connections, kind: ConfigMap, name: timescaledb-config, operator: key_present, key: POSTGRES_MAX_CONNECTIONS, severity: critical, required: true, message: "TimescaleDB ConfigMap must contain POSTGRES_MAX_CONNECTIONS.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-configmap.yaml, line: 7, name: POSTGRES_MAX_CONNECTIONS, reason: Required tuning key.}]}
+  - {id: timescaledb.configmap.shared_buffers, kind: ConfigMap, name: timescaledb-config, operator: key_present, key: POSTGRES_SHARED_BUFFERS, severity: critical, required: true, message: "TimescaleDB ConfigMap must contain POSTGRES_SHARED_BUFFERS.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-configmap.yaml, line: 8, name: POSTGRES_SHARED_BUFFERS, reason: Required tuning key.}]}
+  - {id: timescaledb.configmap.work_mem, kind: ConfigMap, name: timescaledb-config, operator: key_present, key: POSTGRES_WORK_MEM, severity: critical, required: true, message: "TimescaleDB ConfigMap must contain POSTGRES_WORK_MEM.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-configmap.yaml, line: 9, name: POSTGRES_WORK_MEM, reason: Required tuning key.}]}
+  - {id: timescaledb.configmap.maintenance_work_mem, kind: ConfigMap, name: timescaledb-config, operator: key_present, key: POSTGRES_MAINTENANCE_WORK_MEM, severity: critical, required: true, message: "TimescaleDB ConfigMap must contain POSTGRES_MAINTENANCE_WORK_MEM.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-configmap.yaml, line: 10, name: POSTGRES_MAINTENANCE_WORK_MEM, reason: Required tuning key.}]}
+  - {id: timescaledb.configmap.effective_cache_size, kind: ConfigMap, name: timescaledb-config, operator: key_present, key: POSTGRES_EFFECTIVE_CACHE_SIZE, severity: critical, required: true, message: "TimescaleDB ConfigMap must contain POSTGRES_EFFECTIVE_CACHE_SIZE.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-configmap.yaml, line: 11, name: POSTGRES_EFFECTIVE_CACHE_SIZE, reason: Required tuning key.}]}
+  - {id: timescaledb.configmap.max_connections_format, kind: ConfigMap, name: timescaledb-config, operator: configmap_value_pattern, key: POSTGRES_MAX_CONNECTIONS, pattern: "^[1-9][0-9]*$", severity: warning, required: true, message: "POSTGRES_MAX_CONNECTIONS must be a positive integer.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 99, line_end: 103, name: timescaledb_max_connections, reason: Positive PostgreSQL connection count.}]}
+  - {id: timescaledb.configmap.shared_buffers_format, kind: ConfigMap, name: timescaledb-config, operator: configmap_value_pattern, key: POSTGRES_SHARED_BUFFERS, pattern: "^[1-9][0-9]*(?:kB|MB|GB|TB)$", severity: warning, required: true, message: "POSTGRES_SHARED_BUFFERS must be a positive PostgreSQL memory value.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 105, line_end: 109, name: timescaledb_shared_buffers, reason: PostgreSQL memory setting.}]}
+  - {id: timescaledb.configmap.work_mem_format, kind: ConfigMap, name: timescaledb-config, operator: configmap_value_pattern, key: POSTGRES_WORK_MEM, pattern: "^[1-9][0-9]*(?:kB|MB|GB|TB)$", severity: warning, required: true, message: "POSTGRES_WORK_MEM must be a positive PostgreSQL memory value.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 111, line_end: 115, name: timescaledb_work_mem, reason: PostgreSQL memory setting.}]}
+  - {id: timescaledb.configmap.maintenance_work_mem_format, kind: ConfigMap, name: timescaledb-config, operator: configmap_value_pattern, key: POSTGRES_MAINTENANCE_WORK_MEM, pattern: "^[1-9][0-9]*(?:kB|MB|GB|TB)$", severity: warning, required: true, message: "POSTGRES_MAINTENANCE_WORK_MEM must be a positive PostgreSQL memory value.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 117, line_end: 121, name: timescaledb_maintenance_work_mem, reason: PostgreSQL memory setting.}]}
+  - {id: timescaledb.configmap.effective_cache_size_format, kind: ConfigMap, name: timescaledb-config, operator: configmap_value_pattern, key: POSTGRES_EFFECTIVE_CACHE_SIZE, pattern: "^[1-9][0-9]*(?:kB|MB|GB|TB)$", severity: warning, required: true, message: "POSTGRES_EFFECTIVE_CACHE_SIZE must be a positive PostgreSQL memory value.", source_refs: [{type: terraform, file: aws/timescaledb/variables.tf, line: 123, line_end: 127, name: timescaledb_effective_cache_size, reason: PostgreSQL memory setting.}]}
+
+  - {id: timescaledb.secret.postgres_user, kind: Secret, name: timescaledb-secret, operator: secret_metadata, secret_type: Opaque, key: POSTGRES_USER, severity: critical, required: true, message: "TimescaleDB Secret must be Opaque and contain POSTGRES_USER.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-secret.yaml, line: 6, line_end: 8, name: POSTGRES_USER, reason: Secret type and required key metadata.}]}
+  - {id: timescaledb.secret.postgres_password, kind: Secret, name: timescaledb-secret, operator: secret_metadata, secret_type: Opaque, key: POSTGRES_PASSWORD, severity: critical, required: true, message: "TimescaleDB Secret must be Opaque and contain POSTGRES_PASSWORD.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-secret.yaml, line: 6, line_end: 9, name: POSTGRES_PASSWORD, reason: Secret type and required key metadata.}]}
+  - {id: timescaledb.secret.postgres_db, kind: Secret, name: timescaledb-secret, operator: secret_metadata, secret_type: Opaque, key: POSTGRES_DB, severity: critical, required: true, message: "TimescaleDB Secret must be Opaque and contain POSTGRES_DB.", source_refs: [{type: manifest, file: aws/timescaledb/timescaledb-config/timescaledb-secret.yaml, line: 6, line_end: 10, name: POSTGRES_DB, reason: Secret type and required key metadata.}]}
