@@ -158,6 +158,15 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "azure-openai-text-embedding-3-large"
+    litellm_params = {
+      model       = "azure/text-embedding-3-large"
+      api_key     = "os.environ/AZURE_OPENAI_API_KEY"
+      api_base    = "os.environ/AZURE_OPENAI_ENDPOINT"
+      api_version = "2024-02-01"
+    }
+  },
+  {
     model_name = "gemini-2.5-pro"
     litellm_params = {
       model       = "vertex_ai/gemini-2.5-pro"
@@ -481,6 +490,15 @@ litellm_teams = [
     team_id    = "mkp-tenant2"
     team_alias = "mkp-tenant2"
   },
+  # Talent Acquisition
+  {
+    team_id    = "ta-tenant1"
+    team_alias = "ta-tenant1"
+  },
+  {
+    team_id    = "ta-tenant2"
+    team_alias = "ta-tenant2"
+  },
 ]
 
 litellm_keys = [
@@ -548,6 +566,17 @@ litellm_keys = [
   {
     key_alias = "key-mkp-tenant2"
     team_id   = "mkp-tenant2"
+    user_id   = "default_user_id"
+  },
+  # Talent Acquisition
+  {
+    key_alias = "key-ta-tenant1"
+    team_id   = "ta-tenant1"
+    user_id   = "default_user_id"
+  },
+  {
+    key_alias = "key-ta-tenant2"
+    team_id   = "ta-tenant2"
     user_id   = "default_user_id"
   },
 ]

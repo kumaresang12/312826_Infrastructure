@@ -16,6 +16,17 @@ data "keycloak_role" "authorized_idp" {
   name     = local.authorized_idp_role_name
 }
 
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "enterprise_memory_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "enterprise-memory-opa-manager"
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
 
@@ -58,6 +69,7 @@ resource "keycloak_group_roles" "enterprise_memory_admin" {
     keycloak_role.enterprise_memory_admin.id,
     keycloak_role.enterprise_memory_manager.id,
     keycloak_role.enterprise_memory_backend_manager.id,
+    data.keycloak_role.enterprise_memory_opa_manager.id,
     var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
   ])
 }
@@ -338,6 +350,7 @@ resource "keycloak_role" "enterprise_memory_backend_viewer" {
   name        = "viewer"
   description = "Viewer role for Enterprise Memory Backend application"
 }
+
 
 # =============================================================================
 # Role Mappers - Add Enterprise Memory Backend roles to Enterprise Memory Web client scope

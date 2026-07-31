@@ -18,6 +18,17 @@ data "keycloak_role" "authorized_idp" {
   name     = local.authorized_idp_role_name
 }
 
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "canvas_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "canvas-opa-manager"
+}
+
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
 
@@ -65,6 +76,7 @@ resource "keycloak_group_roles" "canvas_project_owners_roles" {
     keycloak_role.canvas_project_owner.id,
     keycloak_role.canvas_manager.id,
     keycloak_role.canvas_backend_manager.id,
+    data.keycloak_role.canvas_opa_manager.id,
     var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
   ])
 }
@@ -112,6 +124,7 @@ resource "keycloak_group_roles" "canvas_project_owners_new" {
   role_ids = [
     keycloak_role.canvas_manager.id,
     keycloak_role.canvas_backend_manager.id,
+    data.keycloak_role.canvas_opa_manager.id,
   ]
 }
 
@@ -134,8 +147,8 @@ resource "keycloak_openid_client" "canvas" {
   direct_access_grants_enabled = true
   service_accounts_enabled     = false
 
-  # Disable full scope so only explicitly mapped roles appear in tokens; roles are mapped via keycloak_generic_role_mapper
-  full_scope_allowed = true
+  # Disable full scope, roles are assigned via keycloak_generic_role_mapper
+  full_scope_allowed = false
 
   # PKCE is required for public clients
   pkce_code_challenge_method = var.pkce_code_challenge_method
@@ -239,7 +252,7 @@ resource "keycloak_openid_client" "canvas_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
-  # Full scope allowed for this confidential backend client (tokens may include all assigned roles)
+  # Enable full scope so all realm roles appear in the Scope tab
   full_scope_allowed = true
 
   valid_redirect_uris = [
@@ -283,6 +296,8 @@ resource "keycloak_role" "canvas_backend_viewer" {
   name        = "viewer"
   description = "Viewer role for Canvas Backend application"
 }
+
+
 
 # =============================================================================
 # Role Mappers - Add Canvas Backend roles to Canvas Web client scope
