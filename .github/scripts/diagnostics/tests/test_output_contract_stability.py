@@ -99,7 +99,6 @@ def _assert_summary_contract(payload: dict):
         "env",
         "include_namespaces",
         "exclude_namespaces",
-        "fail_on_non_ecr_image",
         "accept_external_hosted_images",
         "fail_on_mutable_tags",
         "allowed_external_registries",

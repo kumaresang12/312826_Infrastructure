@@ -61,7 +61,6 @@ Environment variables
     EXCLUDE_NAMESPACES            Optional comma-separated blocklist
                                   Defaults to: kube-system,kube-public,kube-node-lease
     ECR_REGION                    Optional ECR region override (fallback REGION_NAME/AWS_REGION)
-    FAIL_ON_NON_ECR_IMAGE         true/false, default false
     ACCEPT_EXTERNAL_HOSTED_IMAGES true/false, default true
     ALLOWED_EXTERNAL_REGISTRIES   Optional comma-separated registry allowlist (for non-ECR)
     FAIL_ON_MUTABLE_TAGS          true/false, default false (flags latest tag)
@@ -110,7 +109,6 @@ EXCLUDE_NAMESPACES: set[str] = {s.strip() for s in _exclude_raw.split(",") if s.
 if not EXCLUDE_NAMESPACES:
     EXCLUDE_NAMESPACES = set(DEFAULT_EXCLUDE_NAMESPACES)
 
-FAIL_ON_NON_ECR_IMAGE = os.getenv("FAIL_ON_NON_ECR_IMAGE", "false").strip().lower() == "true"
 ACCEPT_EXTERNAL_HOSTED_IMAGES = os.getenv("ACCEPT_EXTERNAL_HOSTED_IMAGES", "true").strip().lower() == "true"
 FAIL_ON_MUTABLE_TAGS = os.getenv("FAIL_ON_MUTABLE_TAGS", "false").strip().lower() == "true"
 
@@ -763,7 +761,6 @@ def _write_outputs(
         payload["env"] = _base.ENVIRONMENT_NAME
         payload["include_namespaces"] = sorted(INCLUDE_NAMESPACES)
         payload["exclude_namespaces"] = sorted(EXCLUDE_NAMESPACES)
-        payload["fail_on_non_ecr_image"] = FAIL_ON_NON_ECR_IMAGE
         payload["accept_external_hosted_images"] = ACCEPT_EXTERNAL_HOSTED_IMAGES
         payload["fail_on_mutable_tags"] = FAIL_ON_MUTABLE_TAGS
         payload["allowed_external_registries"] = sorted(ALLOWED_EXTERNAL_REGISTRIES)
@@ -1079,17 +1076,6 @@ def run_checks() -> None:
                 results.add_warned(
                     f"T4: Non-ECR registry policy [{container}]",
                     f"Image '{image}' uses allowed external registry '{registry}'.",
-                    test_case=test_case,
-                )
-            elif FAIL_ON_NON_ECR_IMAGE:
-                _merge_record_status(
-                    analysis_records[-1],
-                    "failed",
-                    "non-ECR registry forbidden by policy",
-                )
-                results.add_failed(
-                    f"T4: Non-ECR registry policy [{container}]",
-                    f"Image '{image}' uses non-ECR registry '{registry}' and policy forbids it.",
                     test_case=test_case,
                 )
             else:
