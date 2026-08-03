@@ -1,0 +1,30 @@
+# Prerequisites for running .github/scripts sanity checks locally
+#
+# Usage (PowerShell):
+#   python -m venv .venv
+#   .\.venv\Scripts\Activate.ps1
+#   python -m pip install --upgrade pip
+#   pip install -r .github/scripts/requirements-sanity.txt
+
+# AWS clients (used by monitoring lambda + diagnostics scripts)
+boto3>=1.35.0
+botocore[crt]>=1.35.0
+
+# HTTP + config/data validation
+requests>=2.32.0
+PyYAML>=6.0
+jsonschema>=4.23.0
+
+# Auth/token validation
+PyJWT[crypto]>=2.8.0
+
+# Database / vector store checks
+psycopg2-binary>=2.9.9
+pymilvus>=2.4.0
+
+# Optional helpers in this folder
+# (litellm/litellm_audio_gen.py)
+gTTS>=2.5.0
+
+# Optional: install if you want to run test_*.py files under .github/scripts
+# pytest>=9.0.0
