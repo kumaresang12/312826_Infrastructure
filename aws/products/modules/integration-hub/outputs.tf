@@ -86,6 +86,22 @@ output "ssm_irsa_role_arn_path" {
   value       = aws_ssm_parameter.irsa_role_arn.name
 }
 
+# Forward-engineering agents IRSA outputs
+output "ih_agents_forward_eng_irsa_role_arn" {
+  description = "IAM role ARN for the Integration Hub forward-engineering agents IRSA"
+  value       = var.enable_ih_agents ? aws_iam_role.ih_agents_forward_eng[0].arn : null
+}
+
+output "ih_agents_forward_eng_irsa_role_name" {
+  description = "IAM role name for the Integration Hub forward-engineering agents IRSA"
+  value       = var.enable_ih_agents ? aws_iam_role.ih_agents_forward_eng[0].name : null
+}
+
+output "ssm_ih_agents_forward_eng_irsa_role_arn_path" {
+  description = "SSM parameter path for the Integration Hub forward-engineering agents IRSA role ARN"
+  value       = var.enable_ih_agents ? aws_ssm_parameter.ih_agents_forward_eng_irsa_role_arn[0].name : null
+}
+
 output "vscode_uploads_bucket" {
   description = "S3 bucket name for VSCode uploads (created by canvas-ide module)"
   value       = local.vscode_uploads_bucket
