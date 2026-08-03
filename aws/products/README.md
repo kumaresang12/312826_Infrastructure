@@ -2,40 +2,50 @@
 
 This OpenTofu module manages application products deployed to the RIAI platform. Each product is implemented as a submodule that can be enabled or disabled via feature flags.
 
-## Overview
+## Active Modules
 
-The Products module serves as a centralized deployment point for business application products. It maintains a single OpenTofu state and provides feature flags to selectively enable/disable individual products.
+| Module | Feature Flag | Description |
+|--------|-------------|-------------|
+| `canvas` | `enable_canvas` | Canvas SPA + Backend + ECS Codegen substrate |
+| `control-plane` | `enable_control_plane` | Control Plane Super Admin web + backend |
+| `enterprise-memory` | `enable_enterprise_memory` | Enterprise Memory + Neptune Analytics |
+| `integration-hub` | `enable_integration_hub` | Integration Hub + ECS IH-Agents substrate |
+| `tools` | `enable_tools` | Tools backend Keycloak roles/groups |
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────────────┐
-│                         Products Module                                  │
-│                                                                         │
-│  ┌─────────────────────────────────────────────────────────────────┐   │
-│  │                     Feature Flags                                │   │
-│  │  enable_marketplace = true/false                                 │   │
-│  │  enable_analytics   = true/false  (future)                       │   │
-│  │  enable_reporting   = true/false  (future)                       │   │
-│  └─────────────────────────────────────────────────────────────────┘   │
-│                                                                         │
-│  ┌───────────────┐  ┌───────────────┐  ┌───────────────┐              │
-│  │  Marketplace  │  │   Analytics   │  │   Reporting   │              │
-│  │   Submodule   │  │   Submodule   │  │   Submodule   │              │
-│  │               │  │   (future)    │  │   (future)    │              │
-│  │ • KC Client   │  │               │  │               │              │
-│  │ • SSM Params  │  │               │  │               │              │
-│  └───────────────┘  └───────────────┘  └───────────────┘              │
-│                                                                         │
-└─────────────────────────────────────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────────────┐
+│                           Products Module                                    │
+│                                                                             │
+│  ┌──────────────────────────────────────────────────────────────────────┐  │
+│  │                        Feature Flags                                  │  │
+│  │  enable_canvas            = true/false                                │  │
+│  │  enable_control_plane     = true/false                                │  │
+│  │  enable_enterprise_memory = true/false                                │  │
+│  │  enable_integration_hub   = true/false                                │  │
+│  │  enable_tools             = true/false                                │  │
+│  └──────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+│  ┌───────────┐  ┌───────────────┐  ┌──────────────────┐                   │
+│  │  Canvas   │  │ Control Plane │  │ Enterprise Memory │                   │
+│  │           │  │               │  │  (+ Neptune)      │                   │
+│  └───────────┘  └───────────────┘  └──────────────────┘                   │
+│                                                                             │
+│  ┌─────────────────┐  ┌───────┐                                            │
+│  │ Integration Hub │  │ Tools │                                            │
+│  │  (+ IH-Agents)  │  │       │                                            │
+│  └─────────────────┘  └───────┘                                            │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ## Prerequisites
 
 This module requires the following to be deployed first:
 
-1. **Foundation** - VPC, EKS, networking
-2. **Keycloak** - Identity provider with realm created
+1. **Foundation** – VPC, EKS, Aurora, ALB, networking
+2. **Keycloak** – Identity provider with realm created
 
 ### Required SSM Parameters
 
@@ -45,27 +55,10 @@ This module requires the following to be deployed first:
 | `/{env}/riai/keycloak/admin_user` | Keycloak admin username |
 | `/{env}/riai/keycloak/admin_password` | Keycloak admin password (encrypted) |
 | `/{env}/riai/keycloak/realm_name` | Keycloak realm name |
-
-## Product Submodules
-
-### Marketplace (Available)
-
-Creates a Keycloak public OIDC client for the Marketplace SPA application.
-
-**Resources created:**
-- `keycloak_openid_client.marketplace` - Public OIDC client
-- Protocol mappers for roles, groups, username, email
-- SSM parameters for client configuration
-
-**Enable with:** `enable_marketplace = true`
-
-### Future Products
-
-Additional products can be added as submodules under `modules/`. Each product should:
-1. Create a new directory under `modules/<product_name>/`
-2. Implement `main.tf`, `variables.tf`, `outputs.tf`
-3. Add a feature flag variable in the parent module
-4. Add conditional module instantiation in `main.tf`
+| `/{env}/riai/eks/cluster_name` | EKS cluster name |
+| `/{env}/riai/network/vpc_id` | VPC ID |
+| `/{env}/riai/network/eks_subnet_ids` | EKS private subnet IDs |
+| `/{env}/riai/eks/cluster_security_group_id` | EKS cluster security group ID |
 
 ## Usage
 
@@ -73,7 +66,7 @@ Additional products can be added as submodules under `modules/`. Each product sh
 
 1. Navigate to **Actions** > **OT Products AWS Deployment**
 2. Select the target environment
-3. Check the products you want to enable/disable
+3. Enable the desired products via feature flags
 4. Choose the stage (plan, apply, destroy)
 5. Run the workflow
 
@@ -85,88 +78,88 @@ cd aws/products
 # Initialize
 tofu init -backend-config="key=products/${ENVIRONMENT}/terraform.tfstate"
 
-# Plan with feature flags
+# Plan
 tofu plan \
   -var="environment_name=devops01" \
-  -var="enable_marketplace=true"
+  -var="enable_canvas=true" \
+  -var="enable_enterprise_memory=true" \
+  -var="enable_integration_hub=true" \
+  -var="enable_control_plane=true" \
+  -var="enable_tools=true"
 
 # Apply
 tofu apply \
   -var="environment_name=devops01" \
-  -var="enable_marketplace=true"
+  -var="enable_canvas=true" \
+  -var="enable_enterprise_memory=true" \
+  -var="enable_integration_hub=true" \
+  -var="enable_control_plane=true" \
+  -var="enable_tools=true"
 ```
 
-## Variables
+## Key Variables
 
 ### Feature Flags
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `enable_marketplace` | Enable Marketplace product | `false` |
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `enable_canvas` | `false` | Enable Canvas |
+| `enable_control_plane` | `false` | Enable Control Plane |
+| `enable_enterprise_memory` | `false` | Enable Enterprise Memory + Neptune |
+| `enable_integration_hub` | `false` | Enable Integration Hub |
+| `enable_tools` | `false` | Enable Tools |
+| `enable_secgov` | `false` | Enable SecGov role lookups |
 
 ### Common Configuration
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `environment_name` | Environment identifier | Required |
-| `environment_type` | Environment type | `"development"` |
-| `aws_region` | AWS region | `"us-east-1"` |
-| `domain_name` | Base domain name | `""` |
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `environment_name` | Required | Environment identifier (e.g., `devops01`) |
+| `environment_type` | `"development"` | `sandbox` / `development` / `production` |
+| `aws_region` | `"us-east-1"` | AWS region |
+| `domain_name` | `""` | Base domain name |
 
-### Marketplace Configuration
+### Canvas-specific
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `marketplace_path` | URL path for Marketplace | `"/marketplace"` |
-| `marketplace_keycloak_client_id` | Keycloak client ID | `"marketplace-public-client"` |
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `canvas_enable_irsa` | `false` | Enable IRSA for Canvas backend |
+| `enable_codegen_apps` | `true` | Enable ECS Fargate codegen substrate |
+| `codegen_apps_acm_certificate_arn` | `""` | ACM cert ARN for codegen-apps ALB |
+
+### Integration Hub-specific
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ih_agents_acm_certificate_arn` | `""` | ACM cert ARN for IH-Agents ALB |
+
+### Enterprise Memory-specific
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `neptune_endpoint_recreate_date` | `"2026-07-10"` | Bump to force Neptune endpoint recreation |
+
+## Cross-Product Integrations
+
+The following Keycloak role mappings are automatically created when both modules are enabled:
+
+| Integration | Condition |
+|-------------|-----------|
+| Canvas Backend → Control Plane Backend roles | `enable_canvas && enable_control_plane` |
+| Canvas Backend → Tools Backend roles | `enable_canvas && enable_tools` |
+| Canvas Backend → Integration Hub Backend roles | `enable_canvas && enable_integration_hub` |
+| Canvas Backend → Enterprise Memory Backend roles | `enable_canvas && enable_enterprise_memory` |
+| Integration Hub Backend → Control Plane Backend roles | `enable_integration_hub && enable_control_plane` |
+| Enterprise Memory Backend → Integration Hub Backend roles | `enable_integration_hub && enable_enterprise_memory` |
 
 ## Outputs
 
 | Output | Description |
 |--------|-------------|
 | `enabled_products` | List of enabled product names |
-| `marketplace_enabled` | Whether Marketplace is enabled |
-| `marketplace_keycloak_client_id` | Marketplace Keycloak client ID |
-| `marketplace_url` | Marketplace application URL |
-
-## Adding a New Product
-
-1. Create the submodule directory:
-   ```
-   aws/products/modules/<product_name>/
-   ├── main.tf
-   ├── variables.tf
-   └── outputs.tf
-   ```
-
-2. Add feature flag variable in `aws/products/variables.tf`:
-   ```hcl
-   variable "enable_<product_name>" {
-     description = "Enable <Product Name> product deployment"
-     type        = bool
-     default     = false
-   }
-   ```
-
-3. Add conditional module call in `aws/products/main.tf`:
-   ```hcl
-   module "<product_name>" {
-     source = "./modules/<product_name>"
-     count  = var.enable_<product_name> ? 1 : 0
-     # ... configuration
-   }
-   ```
-
-4. Add outputs in `aws/products/outputs.tf`
-
-5. Update the workflow to include the new product checkbox
-
-## Migration from Standalone Marketplace
-
-If you have an existing standalone `aws/marketplace` deployment:
-
-1. Run the import workflow to import existing resources
-2. Destroy the old `aws/marketplace` state
-3. Deploy using the new `aws/products` module with `enable_marketplace=true`
-
-The standalone `aws/marketplace` module is kept for backward compatibility but new deployments should use the products module.
+| `canvas_url` | Canvas application URL |
+| `control_plane_url` | Control Plane web URL |
+| `enterprise_memory_url` | Enterprise Memory URL |
+| `integration_hub_url` | Integration Hub URL |
+| `keycloak_realm` | Keycloak realm name |
+| `keycloak_url` | Keycloak external URL |
