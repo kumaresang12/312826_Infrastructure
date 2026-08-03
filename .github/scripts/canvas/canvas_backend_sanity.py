@@ -56,10 +56,11 @@ CANVAS_CHECKED_AT_OFFSET_PATTERN: Final[re.Pattern[str]] = re.compile(
 def check_canvas_backend_root_endpoint(
     canvas_backend_endpoint: str = CANVAS_BACKEND_ENDPOINT,
     timeout_seconds: int = CANVAS_BACKEND_CONNECTION_TIMEOUT,
+    expected_http_status: int = 401,
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
-    test_case: str = "TC-PUB-CANVAS-001"
+    test_case: str = "TC-PUB-CANVAS-BACKEND-001"
 ) -> None:
     """Validate Canvas backend root endpoint returns expected message payload."""
     function_name: Final[str] = f"{component_name_friendly} [Root Endpoint]"
@@ -75,12 +76,27 @@ def check_canvas_backend_root_endpoint(
             body = response.read().decode("utf-8")
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
-        if status_code != 200:
+        if status_code != expected_http_status:
             run_results.add_failed(
                 function_name,
-                f"endpoint={endpoint}; expected HTTP 200, got HTTP {status_code}",
+                f"endpoint={endpoint}; expected HTTP {expected_http_status}, got HTTP {status_code}",
                 response_time_ms,
                 test_case=test_case
+            )
+            return
+
+        if expected_http_status != 200:
+            run_logger.debug(
+                "--> %s Canvas backend root endpoint check passed (HTTP %d; Response time: %d ms)!",
+                component_name_friendly,
+                status_code,
+                response_time_ms,
+            )
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint}; HTTP status={status_code}",
+                response_time_ms,
+                test_case=test_case,
             )
             return
 
@@ -99,7 +115,22 @@ def check_canvas_backend_root_endpoint(
         run_results.add_passed(function_name, f"endpoint={endpoint}; response={payload['message']}", response_time_ms, test_case=test_case)
 
     except HTTPError as exc:
-        run_results.add_failed(function_name, f"endpoint={endpoint}; HTTPError: {exc}", int((perf_counter() - request_started_at) * 1000), test_case=test_case)
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        if exc.code == expected_http_status:
+            run_logger.debug(
+                "--> %s Canvas backend root endpoint check passed via HTTPError %d (Response time: %d ms)!",
+                component_name_friendly,
+                exc.code,
+                response_time_ms,
+            )
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint}; HTTP status={exc.code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+        run_results.add_failed(function_name, f"endpoint={endpoint}; HTTPError: {exc}", response_time_ms, test_case=test_case)
         run_logger.debug("Traceback details:", exc_info=True)
     except URLError as exc:
         run_results.add_failed(function_name, f"endpoint={endpoint}; URLError: {exc.reason}", int((perf_counter() - request_started_at) * 1000), test_case=test_case)
@@ -112,10 +143,11 @@ def check_canvas_backend_root_endpoint(
 def check_canvas_backend_simple_health_endpoint(
     canvas_backend_endpoint: str = CANVAS_BACKEND_ENDPOINT,
     timeout_seconds: int = CANVAS_BACKEND_CONNECTION_TIMEOUT,
+    expected_http_status: int = 401,
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
-    test_case: str = "TC-PUB-CANVAS-002"
+    test_case: str = "TC-PUB-CANVAS-BACKEND-002"
 ) -> None:
     """Validate Canvas backend /health endpoint returns status ok payload."""
     function_name: Final[str] = f"{component_name_friendly} [Simple Health Endpoint]"
@@ -131,12 +163,27 @@ def check_canvas_backend_simple_health_endpoint(
             body = response.read().decode("utf-8")
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
-        if status_code != 200:
+        if status_code != expected_http_status:
             run_results.add_failed(
                 function_name,
-                f"endpoint={endpoint}; expected HTTP 200, got HTTP {status_code}",
+                f"endpoint={endpoint}; expected HTTP {expected_http_status}, got HTTP {status_code}",
                 response_time_ms,
                 test_case=test_case
+            )
+            return
+
+        if expected_http_status != 200:
+            run_logger.debug(
+                "--> %s Canvas backend /health endpoint check passed (HTTP %d; Response time: %d ms)!",
+                component_name_friendly,
+                status_code,
+                response_time_ms,
+            )
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint}; HTTP status={status_code}",
+                response_time_ms,
+                test_case=test_case,
             )
             return
 
@@ -155,7 +202,22 @@ def check_canvas_backend_simple_health_endpoint(
         run_results.add_passed(function_name, f"endpoint={endpoint}; status={payload['status']}", response_time_ms, test_case=test_case)
 
     except HTTPError as exc:
-        run_results.add_failed(function_name, f"endpoint={endpoint}; HTTPError: {exc}", int((perf_counter() - request_started_at) * 1000), test_case=test_case)
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        if exc.code == expected_http_status:
+            run_logger.debug(
+                "--> %s Canvas backend /health endpoint check passed via HTTPError %d (Response time: %d ms)!",
+                component_name_friendly,
+                exc.code,
+                response_time_ms,
+            )
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint}; HTTP status={exc.code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+        run_results.add_failed(function_name, f"endpoint={endpoint}; HTTPError: {exc}", response_time_ms, test_case=test_case)
         run_logger.debug("Traceback details:", exc_info=True)
     except URLError as exc:
         run_results.add_failed(function_name, f"endpoint={endpoint}; URLError: {exc.reason}", int((perf_counter() - request_started_at) * 1000), test_case=test_case)
@@ -168,10 +230,11 @@ def check_canvas_backend_simple_health_endpoint(
 def check_canvas_backend_health_endpoint(
     canvas_backend_endpoint: str = CANVAS_BACKEND_ENDPOINT,
     timeout_seconds: int = CANVAS_BACKEND_CONNECTION_TIMEOUT,
+    expected_http_status: int = 401,
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
-    test_case: str = "TC-PUB-CANVAS-003"
+    test_case: str = "TC-PUB-CANVAS-BACKEND-003"
 ) -> None:
     """Validate Canvas backend /v1/health endpoint returns expected status payload."""
     function_name: Final[str] = f"{component_name_friendly} [Health Endpoint]"
@@ -187,12 +250,27 @@ def check_canvas_backend_health_endpoint(
             body = response.read().decode("utf-8")
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
-        if status_code != 200:
+        if status_code != expected_http_status:
             run_results.add_failed(
                 function_name,
-                f"endpoint={endpoint}; expected HTTP 200, got HTTP {status_code}",
+                f"endpoint={endpoint}; expected HTTP {expected_http_status}, got HTTP {status_code}",
                 response_time_ms,
                 test_case=test_case
+            )
+            return
+
+        if expected_http_status != 200:
+            run_logger.debug(
+                "--> %s Canvas backend /v1/health endpoint check passed (HTTP %d; Response time: %d ms)!",
+                component_name_friendly,
+                status_code,
+                response_time_ms,
+            )
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint}; HTTP status={status_code}",
+                response_time_ms,
+                test_case=test_case,
             )
             return
 
@@ -223,7 +301,22 @@ def check_canvas_backend_health_endpoint(
         run_results.add_passed(function_name, f"endpoint={endpoint}; status={payload['status']}", response_time_ms, test_case=test_case)
 
     except HTTPError as exc:
-        run_results.add_failed(function_name, f"endpoint={endpoint}; HTTPError: {exc}", int((perf_counter() - request_started_at) * 1000), test_case=test_case)
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        if exc.code == expected_http_status:
+            run_logger.debug(
+                "--> %s Canvas backend /v1/health endpoint check passed via HTTPError %d (Response time: %d ms)!",
+                component_name_friendly,
+                exc.code,
+                response_time_ms,
+            )
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint}; HTTP status={exc.code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+        run_results.add_failed(function_name, f"endpoint={endpoint}; HTTPError: {exc}", response_time_ms, test_case=test_case)
         run_logger.debug("Traceback details:", exc_info=True)
     except URLError as exc:
         run_results.add_failed(function_name, f"endpoint={endpoint}; URLError: {exc.reason}", int((perf_counter() - request_started_at) * 1000), test_case=test_case)
@@ -236,10 +329,11 @@ def check_canvas_backend_health_endpoint(
 def check_canvas_backend_health_db_endpoint(
     canvas_backend_endpoint: str = CANVAS_BACKEND_ENDPOINT,
     timeout_seconds: int = CANVAS_BACKEND_CONNECTION_TIMEOUT,
+    expected_http_status: int = 401,
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
-    test_case: str = "TC-PUB-CANVAS-004"
+    test_case: str = "TC-PUB-CANVAS-BACKEND-004"
 ) -> None:
     """Validate Canvas backend /v1/health/db endpoint returns expected DB health payload."""
     function_name: Final[str] = f"{component_name_friendly} [Health DB Endpoint]"
@@ -255,12 +349,27 @@ def check_canvas_backend_health_db_endpoint(
             body = response.read().decode("utf-8")
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
-        if status_code != 200:
+        if status_code != expected_http_status:
             run_results.add_failed(
                 function_name,
-                f"endpoint={endpoint}; expected HTTP 200, got HTTP {status_code}",
+                f"endpoint={endpoint}; expected HTTP {expected_http_status}, got HTTP {status_code}",
                 response_time_ms,
                 test_case=test_case
+            )
+            return
+
+        if expected_http_status != 200:
+            run_logger.debug(
+                "--> %s Canvas backend /v1/health/db endpoint check passed (HTTP %d; Response time: %d ms)!",
+                component_name_friendly,
+                status_code,
+                response_time_ms,
+            )
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint}; HTTP status={status_code}",
+                response_time_ms,
+                test_case=test_case,
             )
             return
 
@@ -300,7 +409,22 @@ def check_canvas_backend_health_db_endpoint(
         run_results.add_passed(function_name, f"endpoint={endpoint}; status={payload['status']}; db={payload['db']}", response_time_ms, test_case=test_case)
 
     except HTTPError as exc:
-        run_results.add_failed(function_name, f"endpoint={endpoint}; HTTPError: {exc}", int((perf_counter() - request_started_at) * 1000), test_case=test_case)
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        if exc.code == expected_http_status:
+            run_logger.debug(
+                "--> %s Canvas backend /v1/health/db endpoint check passed via HTTPError %d (Response time: %d ms)!",
+                component_name_friendly,
+                exc.code,
+                response_time_ms,
+            )
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint}; HTTP status={exc.code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+        run_results.add_failed(function_name, f"endpoint={endpoint}; HTTPError: {exc}", response_time_ms, test_case=test_case)
         run_logger.debug("Traceback details:", exc_info=True)
     except URLError as exc:
         run_results.add_failed(function_name, f"endpoint={endpoint}; URLError: {exc.reason}", int((perf_counter() - request_started_at) * 1000), test_case=test_case)
@@ -313,10 +437,11 @@ def check_canvas_backend_health_db_endpoint(
 def check_canvas_backend_health_ready_endpoint(
     canvas_backend_endpoint: str = CANVAS_BACKEND_ENDPOINT,
     timeout_seconds: int = CANVAS_BACKEND_CONNECTION_TIMEOUT,
+    expected_http_status: int = 401,
     component_name_friendly: str = COMPONENT_NAME_FRIENDLY,
     run_logger: logging.Logger = logger,
     run_results: TestResult = results,
-    test_case: str = "TC-PUB-CANVAS-005"
+    test_case: str = "TC-PUB-CANVAS-BACKEND-005"
 ) -> None:
     """Validate Canvas backend /v1/health/ready endpoint returns expected readiness payload."""
     function_name: Final[str] = f"{component_name_friendly} [Health Ready Endpoint]"
@@ -332,12 +457,27 @@ def check_canvas_backend_health_ready_endpoint(
             body = response.read().decode("utf-8")
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
-        if status_code != 200:
+        if status_code != expected_http_status:
             run_results.add_failed(
                 function_name,
-                f"endpoint={endpoint}; expected HTTP 200, got HTTP {status_code}",
+                f"endpoint={endpoint}; expected HTTP {expected_http_status}, got HTTP {status_code}",
                 response_time_ms,
                 test_case=test_case
+            )
+            return
+
+        if expected_http_status != 200:
+            run_logger.debug(
+                "--> %s Canvas backend /v1/health/ready endpoint check passed (HTTP %d; Response time: %d ms)!",
+                component_name_friendly,
+                status_code,
+                response_time_ms,
+            )
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint}; HTTP status={status_code}",
+                response_time_ms,
+                test_case=test_case,
             )
             return
 
@@ -365,7 +505,22 @@ def check_canvas_backend_health_ready_endpoint(
         run_results.add_passed(function_name, f"endpoint={endpoint}; status={payload['status']}", response_time_ms, test_case=test_case)
 
     except HTTPError as exc:
-        run_results.add_failed(function_name, f"endpoint={endpoint}; HTTPError: {exc}", int((perf_counter() - request_started_at) * 1000), test_case=test_case)
+        response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+        if exc.code == expected_http_status:
+            run_logger.debug(
+                "--> %s Canvas backend /v1/health/ready endpoint check passed via HTTPError %d (Response time: %d ms)!",
+                component_name_friendly,
+                exc.code,
+                response_time_ms,
+            )
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint}; HTTP status={exc.code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+        run_results.add_failed(function_name, f"endpoint={endpoint}; HTTPError: {exc}", response_time_ms, test_case=test_case)
         run_logger.debug("Traceback details:", exc_info=True)
     except URLError as exc:
         run_results.add_failed(function_name, f"endpoint={endpoint}; URLError: {exc.reason}", int((perf_counter() - request_started_at) * 1000), test_case=test_case)

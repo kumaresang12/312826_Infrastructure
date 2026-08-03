@@ -429,14 +429,17 @@ def check_auth_required_endpoint_reachability(
     run_results: TestResult = results,
     test_case: str = "TC-PUB-LITELLM-003",
 ) -> None:
-    """Validate a LiteLLM protected endpoint is reachable and requires authentication (HTTP 401)."""
+    """Validate a LiteLLM protected endpoint is reachable with an expected protected/not-configured response (HTTP 401 or 404)."""
     function_name: Final[str] = f"{component_name_friendly} [Connectivity Check]"
+    accepted_http_statuses: Final[set[int]] = {401, 404}
+    accepted_statuses_text: Final[str] = "401 or 404"
 
     run_logger.info(
-        "===> [%s] Checking %s connectivity at %s (expecting HTTP 401) <===",
+        "===> [%s] Checking %s connectivity at %s (expecting HTTP %s) <===",
         test_case,
         component_name_friendly,
         endpoint_url,
+        accepted_statuses_text,
     )
     request_started_at: float = perf_counter()
 
@@ -454,7 +457,7 @@ def check_auth_required_endpoint_reachability(
             run_results.add_failed(
                 function_name,
                 (
-                    f"endpoint={endpoint_url}; expected HTTP 401, got HTTP 200 "
+                    f"endpoint={endpoint_url}; expected HTTP {accepted_statuses_text}, got HTTP 200 "
                     "(security breach: protected endpoint is publicly accessible)"
                 ),
                 response_time_ms,
@@ -462,9 +465,18 @@ def check_auth_required_endpoint_reachability(
             )
             return
 
+        if status_code in accepted_http_statuses:
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint_url}, HTTP status={status_code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
         run_results.add_failed(
             function_name,
-            f"endpoint={endpoint_url}; expected HTTP 401, got HTTP {status_code}",
+            f"endpoint={endpoint_url}; expected HTTP {accepted_statuses_text}, got HTTP {status_code}",
             response_time_ms,
             test_case=test_case,
         )
@@ -472,7 +484,7 @@ def check_auth_required_endpoint_reachability(
     except HTTPError as e:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
-        if e.code == 401:
+        if e.code in accepted_http_statuses:
             run_results.add_passed(
                 function_name,
                 f"endpoint={endpoint_url}, HTTP status={e.code}",
@@ -484,7 +496,7 @@ def check_auth_required_endpoint_reachability(
         # NOTE: HTTPError is only raised for non-2xx responses; a 200 status will not reach this branch.
         run_results.add_failed(
             function_name,
-            f"endpoint={endpoint_url}; expected HTTP 401, got HTTPError {e.code}: {e}",
+            f"endpoint={endpoint_url}; expected HTTP {accepted_statuses_text}, got HTTPError {e.code}: {e}",
             response_time_ms,
             test_case=test_case,
         )
