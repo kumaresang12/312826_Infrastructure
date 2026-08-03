@@ -650,32 +650,48 @@ data "aws_iam_policy_document" "ih_agents_forward_eng" {
   count = var.enable_ih_agents ? 1 : 0
 
   statement {
-    sid    = "BedrockInvokeModel"
+    sid    = "BedrockInvokeApprovedModels"
     effect = "Allow"
     actions = [
       "bedrock:InvokeModel",
       "bedrock:InvokeModelWithResponseStream"
     ]
-    resources = ["*"]
+    resources = [
+      "arn:aws:bedrock:${var.aws_region}::foundation-model/amazon.titan-embed-text-v2:0",
+      "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "arn:aws:bedrock:*::foundation-model/anthropic.claude-opus-4-5-20251101-v1:0",
+      "arn:aws:bedrock:${var.aws_region}:${local.ih_agents_account_id}:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "arn:aws:bedrock:${var.aws_region}:${local.ih_agents_account_id}:inference-profile/global.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "arn:aws:bedrock:${var.aws_region}:${local.ih_agents_account_id}:inference-profile/us.anthropic.claude-opus-4-5-20251101-v1:0"
+    ]
   }
 
   statement {
-    sid    = "S3ArtifactsBucket"
+    sid    = "S3ArtifactsBucketAccess"
     effect = "Allow"
     actions = [
       "s3:PutObject",
       "s3:GetObject",
-      "s3:DeleteObject",
-      "s3:ListBucket"
+      "s3:DeleteObject"
     ]
     resources = [
-      "arn:aws:s3:::${local.ih_agents_artifacts_bucket}",
       "arn:aws:s3:::${local.ih_agents_artifacts_bucket}/*"
     ]
   }
 
   statement {
-    sid    = "LambdaManagement"
+    sid    = "S3ArtifactsBucketList"
+    effect = "Allow"
+    actions = [
+      "s3:ListBucket"
+    ]
+    resources = [
+      "arn:aws:s3:::${local.ih_agents_artifacts_bucket}"
+    ]
+  }
+
+  statement {
+    sid    = "LambdaManageAppFunctions"
     effect = "Allow"
     actions = [
       "lambda:CreateFunction",
@@ -693,26 +709,43 @@ data "aws_iam_policy_document" "ih_agents_forward_eng" {
       "lambda:RemovePermission",
       "lambda:GetPolicy"
     ]
-    resources = ["*"]
+    resources = [
+      "arn:aws:lambda:${var.aws_region}:${local.ih_agents_account_id}:function:agent-deployed-app"
+    ]
   }
 
   statement {
-    sid    = "LambdaExecutionRole"
+    sid    = "IAMReadAndPassExecutionRole"
     effect = "Allow"
     actions = [
       "iam:GetRole",
-      "iam:CreateRole",
-      "iam:AttachRolePolicy",
-      "iam:PutRolePolicy",
       "iam:PassRole"
     ]
     resources = [
       "arn:aws:iam::${local.ih_agents_account_id}:role/lambdaExecutionRole"
     ]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["lambda.amazonaws.com"]
+    }
   }
 
   statement {
-    sid    = "CloudWatchLogs"
+    sid    = "IAMCreateAndManagePrefixedRoles"
+    effect = "Allow"
+    actions = [
+      "iam:CreateRole",
+      "iam:AttachRolePolicy",
+      "iam:PutRolePolicy"
+    ]
+    resources = [
+      "arn:aws:iam::${local.ih_agents_account_id}:role/ih-agent-*"
+    ]
+  }
+
+  statement {
+    sid    = "CloudWatchLogsForAppFunctions"
     effect = "Allow"
     actions = [
       "logs:CreateLogGroup",
@@ -720,7 +753,9 @@ data "aws_iam_policy_document" "ih_agents_forward_eng" {
       "logs:PutLogEvents",
       "logs:DescribeLogGroups"
     ]
-    resources = ["*"]
+    resources = [
+      "arn:aws:logs:${var.aws_region}:${local.ih_agents_account_id}:log-group:/ecs/${var.environment_name}-ih-agents*"
+    ]
   }
 }
 
