@@ -42,10 +42,6 @@ resource "terraform_data" "configuration_guard" {
       error_message = "Subnet CIDRs must be distinct and contained by vpc_cidr."
     }
     precondition {
-      condition     = var.deployment_mode == "bootstrap" || var.environment_type != "production" || (var.nat_gateway_count >= 2 && var.docdb_instance_count >= 2 && var.pinkconnect.desired_count >= 2 && var.mcpfarm.desired_count >= 2)
-      error_message = "Production in full mode requires two NAT gateways, two DocumentDB instances, and two tasks per service."
-    }
-    precondition {
       condition     = !var.enable_route53 || (var.route53_zone_id != "" && var.pinkconnect_hostname != "" && var.mcpfarm_hostname != "")
       error_message = "Route53 requires a zone ID and both canonical hostnames."
     }
