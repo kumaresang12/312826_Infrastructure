@@ -14,7 +14,7 @@ resource "random_password" "audit_db_password" {
   length  = 24
   special = true
   # Avoid characters that may cause issues in connection strings
-  override_special = "!#$%&*()-_=+[]{}:?"
+  override_special = "!%&*()-_=+[]{}:?"
 }
 
 locals {
