@@ -427,7 +427,7 @@ litellm_model_list = [
           "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
         }
     }
-  },  
+  },
   {
     model_name = "vertex-gemini-3.1-flash-image"
     litellm_params = {
@@ -448,7 +448,7 @@ litellm_model_list = [
           "universe_domain"= "os.environ/VERTEX_AI_UNIVERSE_DOMAIN"
         }
     }
-  },  
+  },
   {
     model_name = "auto"
     litellm_params = {
