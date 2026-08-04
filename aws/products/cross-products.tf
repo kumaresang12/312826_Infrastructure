@@ -280,62 +280,6 @@ data "keycloak_role" "workspace_admin" {
   name      = "workspace-admin"
 }
 
-data "keycloak_role" "secgov_tenant_admin" {
-  count     = var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core[0].id
-  name      = "tenant-admin"
-}
-
-data "keycloak_role" "secgov_audit_viewer" {
-  count     = var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core[0].id
-  name      = "audit-viewer"
-}
-
-data "keycloak_role" "secgov_security_admin" {
-  count     = var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core[0].id
-  name      = "security-admin"
-}
-
-data "keycloak_role" "secgov_platform_admin" {
-  count     = var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core[0].id
-  name      = "platform-admin"
-}
-
-data "keycloak_role" "secgov_tenant_policy_manager" {
-  count     = var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core[0].id
-  name      = "tenant-policy-manager"
-}
-
-data "keycloak_role" "secgov_tenant_developer" {
-  count     = var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core[0].id
-  name      = "tenant-developer"
-}
-
-data "keycloak_role" "secgov_control_plane_opa_manager" {
-  count     = var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core[0].id
-  name      = "control-plane-opa-manager"
-}
-
-data "keycloak_role" "secgov_control_tower_opa_manager" {
-  count     = var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core[0].id
-  name      = "control-tower-opa-manager"
-}
-
 data "keycloak_role" "secgov_hub_opa_manager" {
   count     = var.enable_secgov ? 1 : 0
   realm_id  = local.keycloak_realm_name
@@ -348,13 +292,6 @@ data "keycloak_role" "secgov_canvas_opa_manager" {
   realm_id  = local.keycloak_realm_name
   client_id = data.keycloak_openid_client.secgov_backend_core[0].id
   name      = "canvas-opa-manager"
-}
-
-data "keycloak_role" "secgov_ump_opa_manager" {
-  count     = var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = data.keycloak_openid_client.secgov_backend_core[0].id
-  name      = "ump-opa-manager"
 }
 
 data "keycloak_role" "secgov_marketplace_opa_manager" {
@@ -377,69 +314,6 @@ data "keycloak_role" "secgov_enterprise_memory_opa_manager" {
 # Adds SecGov Backend client roles to Control Plane Backend client scope so
 # Control Plane can perform token exchange into sec-gov-control-plane-backend-core.
 
-resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_workspace_admin" {
-  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = module.control_plane[0].keycloak_backend_client_uuid
-  role_id   = data.keycloak_role.workspace_admin[0].id
-}
-
-resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_tenant_admin" {
-  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = module.control_plane[0].keycloak_backend_client_uuid
-  role_id   = data.keycloak_role.secgov_tenant_admin[0].id
-}
-
-resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_audit_viewer" {
-  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = module.control_plane[0].keycloak_backend_client_uuid
-  role_id   = data.keycloak_role.secgov_audit_viewer[0].id
-}
-
-resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_security_admin" {
-  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = module.control_plane[0].keycloak_backend_client_uuid
-  role_id   = data.keycloak_role.secgov_security_admin[0].id
-}
-
-resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_platform_admin" {
-  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = module.control_plane[0].keycloak_backend_client_uuid
-  role_id   = data.keycloak_role.secgov_platform_admin[0].id
-}
-
-resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_tenant_policy_manager" {
-  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = module.control_plane[0].keycloak_backend_client_uuid
-  role_id   = data.keycloak_role.secgov_tenant_policy_manager[0].id
-}
-
-resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_tenant_developer" {
-  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = module.control_plane[0].keycloak_backend_client_uuid
-  role_id   = data.keycloak_role.secgov_tenant_developer[0].id
-}
-
-resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_control_plane_opa_manager" {
-  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = module.control_plane[0].keycloak_backend_client_uuid
-  role_id   = data.keycloak_role.secgov_control_plane_opa_manager[0].id
-}
-
-resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_control_tower_opa_manager" {
-  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = module.control_plane[0].keycloak_backend_client_uuid
-  role_id   = data.keycloak_role.secgov_control_tower_opa_manager[0].id
-}
-
 resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_hub_opa_manager" {
   count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
   realm_id  = local.keycloak_realm_name
@@ -452,13 +326,6 @@ resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_canvas_opa
   realm_id  = local.keycloak_realm_name
   client_id = module.control_plane[0].keycloak_backend_client_uuid
   role_id   = data.keycloak_role.secgov_canvas_opa_manager[0].id
-}
-
-resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_ump_opa_manager" {
-  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
-  realm_id  = local.keycloak_realm_name
-  client_id = module.control_plane[0].keycloak_backend_client_uuid
-  role_id   = data.keycloak_role.secgov_ump_opa_manager[0].id
 }
 
 resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_marketplace_opa_manager" {
