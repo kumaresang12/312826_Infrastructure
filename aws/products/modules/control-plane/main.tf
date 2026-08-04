@@ -335,8 +335,8 @@ resource "keycloak_openid_client" "control_plane_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
-  # Full scope allowed for confidential backend client
-  full_scope_allowed = true
+  # Disable full scope so only explicitly mapped roles appear in the Scope tab
+  full_scope_allowed = false
 
   valid_redirect_uris = compact([
     "http://localhost:3001/auth/callback",
