@@ -314,6 +314,13 @@ data "keycloak_role" "secgov_enterprise_memory_opa_manager" {
 # Adds SecGov Backend client roles to Control Plane Backend client scope so
 # Control Plane can perform token exchange into sec-gov-control-plane-backend-core.
 
+resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_workspace_admin" {
+  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
+  realm_id  = local.keycloak_realm_name
+  client_id = module.control_plane[0].keycloak_backend_client_uuid
+  role_id   = data.keycloak_role.workspace_admin[0].id
+}
+
 resource "keycloak_generic_role_mapper" "control_plane_backend_secgov_hub_opa_manager" {
   count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
   realm_id  = local.keycloak_realm_name
