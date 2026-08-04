@@ -62,6 +62,9 @@ alb_enable_deletion_protection = false
 # Disable access logs for ALB in sandbox
 alb_enable_access_logs = false
 
+# Enable WAF for hostname check (managed rules remain in count/monitoring mode)
+alb_enable_waf = true
+
 # =============================================================================
 # Prisma Cloud Defender Configuration
 # =============================================================================

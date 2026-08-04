@@ -10,7 +10,7 @@ variable "aws_region" {
 # =============================================================================
 
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths and resource naming (e.g., devops03, prod01)"
+  description = "Environment name used for SSM parameter paths and resource naming (e.g., devops18, prod01)"
   type        = string
 }
 
@@ -22,7 +22,7 @@ variable "environment_type" {
 
 # Client Configuration
 variable "client_id" {
-  description = "Client identifier (e.g., devops03, pesb01)"
+  description = "Client identifier (e.g., devops18, pesb01)"
   type        = string
 }
 
@@ -232,6 +232,12 @@ variable "eks_enable_efs_csi_driver" {
 
 variable "eks_enable_cloudwatch_observability" {
   description = "Enable Amazon CloudWatch Observability EKS add-on"
+  type        = bool
+  default     = false
+}
+
+variable "eks_enable_s3_csi_driver" {
+  description = "Enable Mountpoint for Amazon S3 CSI Driver EKS add-on (required for S3-backed PersistentVolumes)"
   type        = bool
   default     = false
 }
@@ -477,7 +483,7 @@ variable "metrics_server_chart_version" {
 # =============================================================================
 # These variables enable dynamic URL construction using the pattern:
 #   https://{environment_name}.{domain_name}/{service}
-# Example: https://devops03.riai.accenture.com/keycloak
+# Example: https://devops18.riai.accenture.com/keycloak
 # =============================================================================
 
 variable "domain_name" {

@@ -10,7 +10,7 @@
 #   - uses: ./.github/actions/opentofu-plan
 #     with:
 #       working-directory: 'aws/foundation'
-#       environment: 'devops03'
+#       environment: 'devops18'
 #       environment-type: 'development'
 #       aws-region: 'us-east-1'
 #       client-id: 'RIAI'

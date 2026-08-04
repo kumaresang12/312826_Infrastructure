@@ -42,12 +42,12 @@ Examples:
 
 | AWS SSM path | Azure Key Vault secret name |
 |---|---|
-| `/devops03/riai/network/vpc_id` | `devops03-riai-network-vpc-id` |
-| `/devops03/riai/eks/cluster_name` | `devops03-riai-eks-cluster-name` |
-| `/devops03/riai/aurora/cluster_endpoint` | `devops03-riai-aurora-cluster-endpoint` |
-| `/devops03/riai/aurora/master_password` | `devops03-riai-aurora-master-password` |
+| `/devops18/riai/network/vpc_id` | `devops18-riai-network-vpc-id` |
+| `/devops18/riai/eks/cluster_name` | `devops18-riai-eks-cluster-name` |
+| `/devops18/riai/aurora/cluster_endpoint` | `devops18-riai-aurora-cluster-endpoint` |
+| `/devops18/riai/aurora/master_password` | `devops18-riai-aurora-master-password` |
 
-> Because all environments for an `account_type` share one vault, the `${environment_name}` prefix is what keeps `devops03` and `devops11` separate inside the same vault.
+> Because all environments for an `account_type` share one vault, the `${environment_name}` prefix is what keeps `devops18` and `devops11` separate inside the same vault.
 
 ## Vault naming
 
@@ -133,11 +133,11 @@ az keyvault create \
 
 # write a handover value (new version on repeat)
 az keyvault secret set --vault-name "$KV" \
-  --name devops03-riai-network-vpc-id --value vnet-0123 --output none
+  --name devops18-riai-network-vpc-id --value vnet-0123 --output none
 
 # read it back
 az keyvault secret show --vault-name "$KV" \
-  --name devops03-riai-network-vpc-id --query value -o tsv
+  --name devops18-riai-network-vpc-id --query value -o tsv
 ```
 
 ## Pending (not in this step)

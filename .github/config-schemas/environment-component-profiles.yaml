@@ -1,0 +1,18 @@
+# Components intentionally not deployed in each environment.
+#
+# This file is used only when the workflow input is `component: all`. Explicit
+# component selections remain strict and are never filtered by these profiles.
+# Missing or malformed profile metadata safely falls back to all supported
+# components.
+profiles:
+  adobe:
+    # Adobe is not the baseline for TimescaleDB because that namespace is not
+    # deployed there.
+    excluded_components:
+      - timescaledb
+  banking:
+    # The Banking environment does not currently include these application
+    # products. Their absence must not hide an explicit component comparison.
+    excluded_components:
+      - enterprise-memory
+      - integration-hub

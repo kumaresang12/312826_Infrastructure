@@ -75,7 +75,7 @@ where `<ACCOUNT_NAME>` can be `SANDBOX`, `ENGINEERING`, or `PRODUCTION`.
 
 #### Environment Variables (Per Environment)
 
-Each GitHub Environment (e.g., `devops03`, `prod01`) must define:
+Each GitHub Environment (e.g., `devops18`, `prod01`) must define:
 
 | Variable | Description | Example |
 |----------|-------------|--------|
@@ -116,7 +116,7 @@ Each GitHub Environment (e.g., `devops03`, `prod01`) must define:
 
 | Environment | Account | Purpose |
 |-------------|---------|--------|
-| `devops03` | SANDBOX | Experimentation and PoCs |
+| `devops18` | SANDBOX | Experimentation and PoCs |
 | `devops11` | SANDBOX | Automation validation |
 | `dev01` | ENGINEERING | Development |
 | `prod01` | PRODUCTION | Production |
@@ -147,7 +147,7 @@ The **ot_riai_all** master workflow orchestrates all infrastructure deployment w
 
 | Input | Description | Default |
 |-------|-------------|---------|
-| `environment` | Target environment (e.g., `devops03`, `prod01`) | `devops03` |
+| `environment` | Target environment (e.g., `devops18`, `prod01`) | `devops18` |
 | `stage` | Deployment stage: `plan`, `apply`, or `destroy` | `plan` |
 | `deploy_keycloak` | Deploy Keycloak | `true` |
 | `deploy_temporal` | Deploy Temporal | `true` |
@@ -191,13 +191,13 @@ Deploy from your local machine:
 cd aws/foundation
 
 # Initialize OpenTofu
-tofu init -backend-config="environments/devops03.tfbackend"
+tofu init -backend-config="environments/devops18.tfbackend"
 
 # Plan changes
-tofu plan -var-file="tfvars/devops03.tfvars"
+tofu plan -var-file="tfvars/devops18.tfvars"
 
 # Apply changes
-tofu apply -var-file="tfvars/devops03.tfvars"
+tofu apply -var-file="tfvars/devops18.tfvars"
 ```
 
 ---
@@ -260,7 +260,7 @@ All service URLs follow a consistent pattern derived from environment configurat
 ```
 
 Examples:
-- `keycloak.devops03.example.com`
+- `keycloak.devops18.example.com`
 - `temporal.prod01.example.com`
 - `milvus.dev01.example.com`
 

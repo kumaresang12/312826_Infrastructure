@@ -35,7 +35,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment (e.g., devops01, devops03, prod01)'
+        description: 'Target Environment (e.g., devops01, devops18, prod01)'
         required: true
         type: string
         default: ''
@@ -155,7 +155,6 @@ jobs:
           [ -n "${{ vars.DOMAIN_NAME }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}domain_name=${{ vars.DOMAIN_NAME }}"$'\n'
           [ -n "${{ vars.MANAGED_BY }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}managed_by=${{ vars.MANAGED_BY }}"$'\n'
           [ -n "${{ vars.AIRID }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}airid=${{ vars.AIRID }}"$'\n'
-          [ -n "${{ vars.DYNATRACE_API_URL }}" ] && ADDITIONAL_VARS="${ADDITIONAL_VARS}dynatrace_api_url=${{ vars.DYNATRACE_API_URL }}"$'\n'
           
           # EKS public access CIDRs
           if [ -n "${{ vars.EKS_PUBLIC_ACCESS_CIDRS }}" ]; then
@@ -907,6 +906,8 @@ jobs:
                 tools) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=true"$'\n' ;;
                 connectors) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=true"$'\n' ;;
                 ump) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=true"$'\n' ;;
+                construct) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=true"$'\n' ;;
+                talent_acquisition) ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_talent_acquisition=true"$'\n' ;;
                 full_platform)
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_marketplace=true"$'\n'
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_canvas=true"$'\n'
@@ -917,6 +918,8 @@ jobs:
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_tools=true"$'\n'
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=true"$'\n'
                   ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=true"$'\n'
+                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=true"$'\n'
+                  ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_talent_acquisition=true"$'\n'
                   ;;
               esac
             done
@@ -960,6 +963,111 @@ jobs:
           echo "PRODUCTS_RESULT=$RESULT" >> $GITHUB_ENV
           echo "PRODUCTS_SUMMARY=$SUMMARY" >> $GITHUB_ENV
           echo "Products: $RESULT - $SUMMARY"
+
+      # ========================================
+      # COMPONENT 13: PINKFISH (per-account model)
+      # ========================================
+      - name: "[Pinkfish] OpenTofu Init"
+        id: pinkfish-init
+        continue-on-error: true
+        working-directory: aws/pinkfish
+        shell: bash
+        env:
+          ACCOUNT_UPPER: ${{ steps.aws-vars.outputs.account_name_upper }}
+        run: |
+          set -euo pipefail
+          ACCOUNT_LOWER="$(echo "$ACCOUNT_UPPER" | tr '[:upper:]' '[:lower:]')"
+          BACKEND_BUCKET="${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}"
+          BACKEND_REGION="${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}"
+          STATE_KEY="pinkfish_${ACCOUNT_LOWER}.tfstate"
+          tofu init -input=false \
+            -backend-config="bucket=${BACKEND_BUCKET}" \
+            -backend-config="key=${STATE_KEY}" \
+            -backend-config="region=${BACKEND_REGION}" \
+            -backend-config="encrypt=true"
+
+      - name: "[Pinkfish] Build Variables"
+        id: pinkfish-vars
+        if: steps.pinkfish-init.outcome == 'success'
+        shell: bash
+        env:
+          ACCOUNT_UPPER: ${{ steps.aws-vars.outputs.account_name_upper }}
+        run: |
+          ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}"
+          ACCOUNT_LOWER="$(echo "$ACCOUNT_UPPER" | tr '[:upper:]' '[:lower:]')"
+
+          # ALB certificate: repo-level AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN (same as foundation)
+          ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+
+          # Determine environment_type from account
+          case "$ACCOUNT_LOWER" in
+            sandbox)     ENV_TYPE="sandbox" ;;
+            engineering) ENV_TYPE="development" ;;
+            staging)     ENV_TYPE="production" ;;
+            production)  ENV_TYPE="production" ;;
+            *)           ENV_TYPE="sandbox" ;;
+          esac
+
+          echo "PINKFISH_ENV_TYPE=$ENV_TYPE" >> "$GITHUB_ENV"
+          echo "PINKFISH_ENV_NAME=$ACCOUNT_LOWER" >> "$GITHUB_ENV"
+
+          {
+            echo 'PINKFISH_VARS<<EOF'
+            echo "deployment_mode=full"
+            echo "expected_aws_account_id=${ACCOUNT_ID}"
+            echo "environment_name=${ACCOUNT_LOWER}"
+            echo "regional_certificate_arn=${ALB_CERT_ARN}"
+            echo EOF
+          } >> "$GITHUB_ENV"
+
+      - name: "[Pinkfish] OpenTofu Plan"
+        id: pinkfish-plan
+        if: steps.pinkfish-init.outcome == 'success'
+        continue-on-error: true
+        working-directory: aws/pinkfish
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Build var args from PINKFISH_VARS (newline-separated key=value)
+          VAR_ARGS=(
+            -var-file="tfvars/base.tfvars"
+            -var-file="tfvars/${PINKFISH_ENV_TYPE}.tfvars"
+            -var="environment_name=${PINKFISH_ENV_NAME}"
+            -var="aws_region=${{ vars.AWS_REGION }}"
+          )
+          while IFS= read -r line; do
+            [ -n "$line" ] && VAR_ARGS+=(-var="$line")
+          done <<< "$PINKFISH_VARS"
+
+          tofu plan -input=false -detailed-exitcode "${VAR_ARGS[@]}" -out=pinkfish.tfplan 2>&1 || EXIT_CODE=$?
+          EXIT_CODE=${EXIT_CODE:-0}
+
+          if [ "$EXIT_CODE" -eq 0 ]; then
+            echo "plan_summary=No changes" >> "$GITHUB_OUTPUT"
+          elif [ "$EXIT_CODE" -eq 2 ]; then
+            SUMMARY="$(tofu show -no-color pinkfish.tfplan | grep -E '^Plan:' || echo 'Changes detected')"
+            echo "plan_summary=${SUMMARY}" >> "$GITHUB_OUTPUT"
+          else
+            echo "plan_summary=Plan failed" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+
+      - name: "[Pinkfish] Record Result"
+        if: always()
+        run: |
+          RESULT="skipped"
+          SUMMARY="-"
+          if [ "${{ steps.pinkfish-init.outcome }}" == "failure" ]; then
+            RESULT="init_failed"
+          elif [ "${{ steps.pinkfish-plan.outcome }}" == "success" ]; then
+            RESULT="success"
+            SUMMARY="${{ steps.pinkfish-plan.outputs.plan_summary }}"
+          elif [ "${{ steps.pinkfish-plan.outcome }}" == "failure" ]; then
+            RESULT="plan_failed"
+          fi
+          echo "PINKFISH_RESULT=$RESULT" >> "$GITHUB_ENV"
+          echo "PINKFISH_SUMMARY=$SUMMARY" >> "$GITHUB_ENV"
+          echo "Pinkfish: $RESULT - $SUMMARY"
 
       # ========================================
       # CLEANUP: Remove Runner IP from EKS
@@ -1048,6 +1156,7 @@ jobs:
           format_status "Kafka" "$KAFKA_RESULT" "$KAFKA_SUMMARY"
           format_status "SecGov" "$SECGOV_RESULT" "$SECGOV_SUMMARY"
           format_status "Products" "$PRODUCTS_RESULT" "$PRODUCTS_SUMMARY"
+          format_status "Pinkfish" "$PINKFISH_RESULT" "$PINKFISH_SUMMARY"
           
           echo "" >> $GITHUB_STEP_SUMMARY
           
@@ -1096,7 +1205,8 @@ jobs:
               "litellm": { "result": "$LITELLM_RESULT", "summary": "$LITELLM_SUMMARY" },
               "kafka": { "result": "$KAFKA_RESULT", "summary": "$KAFKA_SUMMARY" },
               "secgov": { "result": "$SECGOV_RESULT", "summary": "$SECGOV_SUMMARY" },
-              "products": { "result": "$PRODUCTS_RESULT", "summary": "$PRODUCTS_SUMMARY" }
+              "products": { "result": "$PRODUCTS_RESULT", "summary": "$PRODUCTS_SUMMARY" },
+              "pinkfish": { "result": "$PINKFISH_RESULT", "summary": "$PINKFISH_SUMMARY" }
             }
           }
           EOF

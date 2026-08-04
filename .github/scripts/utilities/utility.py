@@ -77,11 +77,26 @@ def log_file(component_name: str, base_dir: Path | None = None, cleanup: bool = 
 
 
 def parse_bool_env(name: str, default: bool = False) -> bool:
-    """Helper to parse boolean environment variables with common truthy values."""
-    raw_value = os.getenv(name)
-    if raw_value is None:
+    """Parse boolean environment variables with safe default fallback.
+
+    Supported values (case-insensitive):
+      - truthy: ``1``, ``true``, ``yes``, ``on``, ``y``
+      - falsy: ``0``, ``false``, ``no``, ``off``, ``n``
+
+    Any missing, empty, or unrecognised value returns ``default``.
+    """
+    raw_value = (os.getenv(name) or "").strip().lower()
+    if not raw_value:
         return default
-    return raw_value.strip().lower() in {"1", "true", "yes", "on", "y"}
+
+    truthy_values = {"1", "true", "yes", "on", "y"}
+    falsy_values = {"0", "false", "no", "off", "n"}
+
+    if raw_value in truthy_values:
+        return True
+    if raw_value in falsy_values:
+        return False
+    return default
 
 
 def unit_test():

@@ -45,7 +45,7 @@ locals {
     production  = ["azprod01"]
     staging     = ["azuat01", "azdemo01", "azdemo02"]
     engineering = ["azdev01", "aztest01"]
-    sandbox     = ["azdevops01", "azdevops02", "azdevops03"]
+    sandbox     = ["azdevops01", "azdevops02", "azdevops18"]
   }
 
   base_environments    = local.environment_patterns[var.account_type]

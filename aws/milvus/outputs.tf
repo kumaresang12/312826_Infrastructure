@@ -122,7 +122,7 @@ output "domain_name" {
 }
 
 output "milvus_external_url" {
-  description = "External URL for Milvus access (e.g., https://devops03.app-coe.com/milvus)"
+  description = "External URL for Milvus access (e.g., https://devops18.app-coe.com/milvus)"
   value       = local.milvus_external_url
   sensitive   = true
 }

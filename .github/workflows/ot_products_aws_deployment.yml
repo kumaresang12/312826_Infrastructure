@@ -8,7 +8,7 @@
 # Format: Comma-separated list of product keys (e.g., "marketplace,canvas,control_tower")
 #
 # Available products: marketplace, canvas, control_tower, ent_memory,
-#                     integration_hub, tools, connectors, ump, construct
+#                     integration_hub, tools, connectors, ump, construct, talent_acquisition
 #
 # This workflow can optionally deploy Kubernetes resources in EKS (module DB init jobs/namespaces)
 # and configures Keycloak clients and related resources via external APIs.
@@ -21,7 +21,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment (e.g., devops01, devops03, pesb01)'
+        description: 'Target Environment (e.g., devops01, devops18, pesb01)'
         required: true
         type: string
         default: ''
@@ -41,20 +41,12 @@ on:
       # Configure in: Settings → Environments → [env] → Variables
       # Format: Comma-separated list (e.g., "marketplace,canvas,control_tower")
       # Available products: marketplace, canvas, control_tower, ent_memory,
-      #                     integration_hub, tools, connectors, ump, construct
+      #                     integration_hub, tools, connectors, ump, construct, talent_acquisition
       # -------------------------------------------------------------------------
       ot_command_arguments:
         description: 'Additional OpenTofu command arguments'
         required: false
         default: ''
-      database_setup:
-        description: 'Enable database setup (EKS cluster access for module DB init jobs)'
-        required: false
-        type: choice
-        options:
-          - 'no'
-          - 'yes'
-        default: 'no'
 
   # Enable calling from master workflow
   workflow_call:
@@ -72,11 +64,6 @@ on:
         required: false
         type: string
         default: ''
-      database_setup:
-        description: 'Enable database setup (EKS cluster access for module DB init jobs)'
-        required: false
-        type: string
-        default: 'no'
     outputs:
       plan_summary:
         description: 'Summary of planned changes'
@@ -113,6 +100,8 @@ jobs:
       enable_connectors: ${{ steps.resolve.outputs.enable_connectors }}
       enable_ump: ${{ steps.resolve.outputs.enable_ump }}
       enable_construct: ${{ steps.resolve.outputs.enable_construct }}
+      enable_secgov: ${{ steps.resolve.outputs.enable_secgov }}
+      enable_talent_acquisition: ${{ steps.resolve.outputs.enable_talent_acquisition }}
       enabled_products: ${{ steps.resolve.outputs.enabled_products }}
     steps:
       - name: Resolve Products from PRODUCTS_INSTALLED
@@ -152,6 +141,8 @@ jobs:
           CONNECTORS=false
           UMP=false
           CONSTRUCT=false
+          SECGOV=false
+          TALENT_ACQUISITION=false
           
           ENABLED_PRODUCTS=""
           
@@ -212,6 +203,11 @@ jobs:
                   ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Construct, "
                   echo "  ✅ Construct: ENABLED"
                   ;;
+                talent_acquisition)
+                  TALENT_ACQUISITION=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Talent Acquisition, "
+                  echo "  ✅ Talent Acquisition: ENABLED"
+                  ;;
                 full_platform)
                   # Enable all products
                   MARKETPLACE=true
@@ -224,7 +220,9 @@ jobs:
                   CONNECTORS=true
                   UMP=true
                   CONSTRUCT=true
-                  ENABLED_PRODUCTS="Marketplace, Canvas, Canvas IDE, Control Tower, Enterprise Memory, Integration Hub, Tools, Connectors, UMP, Construct"
+                  SECGOV=true
+                  TALENT_ACQUISITION=true
+                  ENABLED_PRODUCTS="Marketplace, Canvas, Canvas IDE, Control Tower, Enterprise Memory, Integration Hub, Tools, Connectors, UMP, Construct, SecGov, Talent Acquisition"
                   echo "  ✅ Full Platform: ALL PRODUCTS ENABLED"
                   ;;
                 *)
@@ -255,6 +253,8 @@ jobs:
           echo "enable_connectors=$CONNECTORS" >> $GITHUB_OUTPUT
           echo "enable_ump=$UMP" >> $GITHUB_OUTPUT
           echo "enable_construct=$CONSTRUCT" >> $GITHUB_OUTPUT
+          echo "enable_secgov=$SECGOV" >> $GITHUB_OUTPUT
+          echo "enable_talent_acquisition=$TALENT_ACQUISITION" >> $GITHUB_OUTPUT
           echo "enabled_products=$ENABLED_PRODUCTS" >> $GITHUB_OUTPUT
           
           # Validate at least one product was selected
@@ -356,6 +356,12 @@ jobs:
           else
             echo "  ❌ Construct: DISABLED"
           fi
+          
+          if [ "${{ needs.resolve-products.outputs.enable_talent_acquisition }}" == "true" ]; then
+            echo "  ✅ Talent Acquisition: ENABLED"
+          else
+            echo "  ❌ Talent Acquisition: DISABLED"
+          fi
 
   # ============================================
   # JOB 2: OPENTOFU PLAN
@@ -401,7 +407,6 @@ jobs:
           environment: ${{ inputs.environment }}
 
       - name: Setup EKS Access
-        if: inputs.database_setup == 'yes'
         id: eks-access
         uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
         with:
@@ -410,7 +415,6 @@ jobs:
           whitelist-runner-ip: 'false'
 
       - name: Add runner IP to EKS whitelist
-        if: inputs.database_setup == 'yes'
         id: whitelist-ip
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
@@ -419,7 +423,6 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        if: inputs.database_setup == 'yes'
         uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
@@ -468,6 +471,8 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_secgov=${{ needs.resolve-products.outputs.enable_secgov }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_talent_acquisition=${{ needs.resolve-products.outputs.enable_talent_acquisition }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -491,6 +496,13 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
           fi
 
+          # Keycloak default group mode (controls riai-default-group role assignments)
+          # Set KEYCLOAK_DEFAULT_GROUP_MODE in GitHub environment variables
+          # Values: 'permissive' (all product roles) | 'restricted' (empty, admin assigns manually)
+          if [ -n "${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_default_group_mode=${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}"$'\n'
+          fi
+
           # Optional ALB certificate ARN for codegen-apps
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
@@ -499,6 +511,11 @@ jobs:
           # Optional ALB certificate ARN for ih agents
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for marketplace CDN custom domain
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}marketplace_cdn_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
           fi
 
           # Store in environment file for next step
@@ -535,7 +552,7 @@ jobs:
           retention-days: 5
 
       - name: Restore cluster access (cleanup runner IP)
-        if: always() && inputs.database_setup == 'yes'
+        if: always()
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
@@ -585,14 +602,12 @@ jobs:
           environment: ${{ inputs.environment }}
 
       - name: Update kubeconfig for EKS
-        if: inputs.database_setup == 'yes'
         run: |
           aws eks update-kubeconfig \
             --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
             --region ${{ vars.AWS_REGION }}
 
       - name: Add runner IP to EKS whitelist
-        if: inputs.database_setup == 'yes'
         id: whitelist-ip-apply
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
@@ -601,7 +616,6 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        if: inputs.database_setup == 'yes'
         uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
@@ -631,6 +645,8 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_secgov=${{ needs.resolve-products.outputs.enable_secgov }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_talent_acquisition=${{ needs.resolve-products.outputs.enable_talent_acquisition }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -654,6 +670,13 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
           fi
 
+          # Keycloak default group mode (controls riai-default-group role assignments)
+          # Set KEYCLOAK_DEFAULT_GROUP_MODE in GitHub environment variables
+          # Values: 'permissive' (all product roles) | 'restricted' (empty, admin assigns manually)
+          if [ -n "${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_default_group_mode=${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}"$'\n'
+          fi
+
           # Optional ALB certificate ARN for codegen-apps
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
@@ -662,6 +685,11 @@ jobs:
           # Optional ALB certificate ARN for ih agents
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for marketplace CDN custom domain
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}marketplace_cdn_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
           fi
 
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
@@ -727,7 +755,7 @@ jobs:
           git push origin "$TAG" --force
 
       - name: Restore cluster access (cleanup runner IP)
-        if: always() && inputs.database_setup == 'yes'
+        if: always()
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove
@@ -777,14 +805,12 @@ jobs:
           environment: ${{ inputs.environment }}
 
       - name: Update kubeconfig for EKS
-        if: inputs.database_setup == 'yes'
         run: |
           aws eks update-kubeconfig \
             --name ${{ needs.opentofu-plan.outputs.eks_cluster_name }} \
             --region ${{ vars.AWS_REGION }}
 
       - name: Add runner IP to EKS whitelist
-        if: inputs.database_setup == 'yes'
         id: whitelist-ip-destroy
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
@@ -793,7 +819,6 @@ jobs:
           aws_region: ${{ vars.AWS_REGION }}
 
       - name: Wait for EKS API access propagation
-        if: inputs.database_setup == 'yes'
         uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
         with:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
@@ -823,6 +848,8 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_connectors=${{ needs.resolve-products.outputs.enable_connectors }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_ump=${{ needs.resolve-products.outputs.enable_ump }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_secgov=${{ needs.resolve-products.outputs.enable_secgov }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_talent_acquisition=${{ needs.resolve-products.outputs.enable_talent_acquisition }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -846,6 +873,13 @@ jobs:
             ADDITIONAL_VARS="${ADDITIONAL_VARS}oidc_identity_provider_mapper_sync_mode=${{ vars.OIDC_IDENTITY_PROVIDER_MAPPER_SYNC_MODE }}"$'\n'
           fi
 
+          # Keycloak default group mode (controls riai-default-group role assignments)
+          # Set KEYCLOAK_DEFAULT_GROUP_MODE in GitHub environment variables
+          # Values: 'permissive' (all product roles) | 'restricted' (empty, admin assigns manually)
+          if [ -n "${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_default_group_mode=${{ vars.KEYCLOAK_DEFAULT_GROUP_MODE }}"$'\n'
+          fi
+
           # Optional ALB certificate ARN for codegen-apps
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}codegen_apps_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
@@ -854,6 +888,11 @@ jobs:
           # Optional ALB certificate ARN for ih agents
           if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}ih_agents_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
+          fi
+
+          # Optional ALB certificate ARN for marketplace CDN custom domain
+          if [ -n "${{ vars.ALB_CERTIFICATE_ARN }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}marketplace_cdn_acm_certificate_arn=${{ vars.ALB_CERTIFICATE_ARN }}"$'\n'
           fi
 
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
@@ -881,7 +920,7 @@ jobs:
           additional-args: ${{ inputs.ot_command_arguments }}
 
       - name: Restore cluster access (cleanup runner IP)
-        if: always() && inputs.database_setup == 'yes'
+        if: always()
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: remove

@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment (e.g., devops03, dev01, adobe)'
+        description: 'Target Environment (e.g., devops18, dev01, adobe)'
         required: true
         type: string
       module:
@@ -38,6 +38,7 @@ on:
           - litellm
           - keda
           - opa
+          - pinkfish
       resource_address:
         description: 'Terraform resource address (e.g., module.canvas[0].aws_iam_role.lambda_execution[0])'
         required: true
@@ -89,6 +90,7 @@ jobs:
             litellm)    WORKING_DIR="aws/litellm" ; APP_NAME="litellm" ;;
             keda)       WORKING_DIR="aws/keda" ; APP_NAME="keda" ;;
             opa)        WORKING_DIR="aws/opa" ; APP_NAME="opa" ;;
+            pinkfish)   WORKING_DIR="aws/pinkfish" ; APP_NAME="pinkfish" ;;
             products)   WORKING_DIR="aws/products" ; APP_NAME="products" ;;
             *)          echo "❌ Unknown module: $MODULE" ; exit 1 ;;
           esac
@@ -147,26 +149,45 @@ jobs:
           [ -n "${{ vars.MANAGED_BY }}" ] && VAR_ARGS+=(-var="managed_by=${{ vars.MANAGED_BY }}")
           [ -n "${{ vars.DOMAIN_NAME }}" ] && VAR_ARGS+=(-var="domain_name=${{ vars.DOMAIN_NAME }}")
 
+          if [ "${{ inputs.module }}" == "pinkfish" ]; then
+            ACCOUNT_ID="${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}"
+            ACCOUNT_LOWER="$(echo "${{ steps.aws-vars.outputs.account_name_upper }}" | tr '[:upper:]' '[:lower:]')"
+
+            # ALB certificate: repo-level AWS_<ACCOUNT>_ALB_CERTIFICATE_ARN (required for HTTPS listeners)
+            ALB_CERT_ARN="${{ vars[format('AWS_{0}_ALB_CERTIFICATE_ARN', steps.aws-vars.outputs.account_name_upper)] }}"
+            if [ -z "$ALB_CERT_ARN" ]; then
+              echo "::error::AWS_${{ steps.aws-vars.outputs.account_name_upper }}_ALB_CERTIFICATE_ARN is not configured"
+              exit 1
+            fi
+
+            VAR_ARGS+=(
+              -var="deployment_mode=full"
+              -var="expected_aws_account_id=${ACCOUNT_ID}"
+              -var="environment_name=${ACCOUNT_LOWER}"
+              -var="regional_certificate_arn=${ALB_CERT_ARN}"
+            )
+          fi
+
           # Products-specific variables
           if [ "${{ inputs.module }}" == "products" ]; then
             VAR_ARGS+=(-var="keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}")
 
             if [ -n "$PRODUCTS_INSTALLED" ]; then
               IFS=',' read -ra PRODUCTS <<< "$PRODUCTS_INSTALLED"
-              for p in marketplace canvas canvas_ide control_tower enterprise_memory integration_hub tools connectors ump construct; do
+              for p in marketplace canvas canvas_ide control_tower enterprise_memory integration_hub tools connectors ump construct talent_acquisition; do
                 VAR_ARGS+=(-var="enable_${p}=false")
               done
               for product in "${PRODUCTS[@]}"; do
                 product=$(echo "$product" | xargs | tr '[:upper:]' '[:lower:]')
                 case "$product" in
-                  marketplace|canvas|canvas_ide|control_tower|tools|connectors|ump|construct)
+                  marketplace|canvas|canvas_ide|control_tower|tools|connectors|ump|construct|talent_acquisition)
                     VAR_ARGS+=(-var="enable_${product}=true") ;;
                   ent_memory|enterprise_memory)
                     VAR_ARGS+=(-var="enable_enterprise_memory=true") ;;
                   integration_hub)
                     VAR_ARGS+=(-var="enable_integration_hub=true") ;;
                   full_platform)
-                    for p in marketplace canvas canvas_ide control_tower enterprise_memory integration_hub tools connectors ump construct; do
+                    for p in marketplace canvas canvas_ide control_tower enterprise_memory integration_hub tools connectors ump construct talent_acquisition; do
                       VAR_ARGS+=(-var="enable_${p}=true")
                     done ;;
                 esac

@@ -117,9 +117,27 @@ def _http_get_json(url: str, function_name: str = "FunctionNameNotSpecified") ->
 
 
 def check_oidc_discovery() -> Tuple[Optional[Dict[str, Any]], Optional[str], Optional[str], Optional[str]]:
-    """Step A: OIDC discovery for the configured realm.
-    
-    :return: Tuple of (discovery_data, issuer, token_endpoint, jwks_uri) or (None, None, None, None) on failure
+    """Step A: OIDC discovery for the configured realm via '/.well-known/openid-configuration'.
+
+    Fetches the OpenID Connect discovery document and extracts the minimum
+    endpoints and identifiers required by subsequent validation steps.
+
+    Returns:
+        Tuple with these elements in order:
+        - discovery_data:
+            Full discovery JSON document. Later used to read
+            introspection_endpoint for optional token introspection.
+        - issuer:
+            Expected issuer claim for JWT validation.
+            Passed to validate_jwt_offline for iss claim verification.
+        - token_endpoint:
+            Endpoint to request an access token via client_credentials.
+            Passed to acquire_access_token.
+        - jwks_uri:
+            URL to fetch the JWKS (public signing keys) used to verify
+            JWT signatures offline. Passed to fetch_jwks.
+
+        On failure, returns (None, None, None, None).
     """
     function_name = "OIDC Discovery"
     discovery_url = f"{REALM_BASE_URL}/.well-known/openid-configuration"
@@ -164,10 +182,20 @@ def check_oidc_discovery() -> Tuple[Optional[Dict[str, Any]], Optional[str], Opt
 
 def acquire_access_token(token_endpoint: str) -> Optional[str]:
     """Step B: Acquire access token using client_credentials.
-    
-    :param token_endpoint: The token endpoint URL obtained from OIDC discovery
 
-    :return: Access token string on success, or None on failure
+    Args:
+        token_endpoint:
+            Token endpoint URL obtained from OIDC discovery
+            (returned by check_oidc_discovery).
+
+    Returns:
+        Access token string on success.
+        This value is used by:
+        - validate_jwt_offline for offline signature and claim validation.
+        - introspect_token (optional step) as the token under inspection.
+
+        Returns None on failure, causing keycloak_auth_validation_main
+        to stop early and print current results.
     """
     function_name = "Token Acquisition"
 
@@ -258,10 +286,19 @@ def acquire_access_token(token_endpoint: str) -> Optional[str]:
 
 def fetch_jwks(jwks_uri: str) -> Optional[Dict[str, Any]]:
     """Step C: Fetch JWKS document.
-    
-    :param jwks_uri: The JWKS URI obtained from OIDC discovery
 
-    :return: Parsed JWKS document as a dictionary on success, or None on failure
+    Args:
+        jwks_uri:
+            JWKS URI obtained from OIDC discovery
+            (returned by check_oidc_discovery).
+
+    Returns:
+        Parsed JWKS document dictionary on success.
+        This value is passed to validate_jwt_offline, where a matching
+        key is selected by kid/alg to verify the JWT signature.
+
+        Returns None on failure, causing keycloak_auth_validation_main
+        to stop early and print current results.
     """
     function_name = "JWKS Fetch"
     logger.info(
@@ -342,11 +379,22 @@ def validate_jwt_offline(
     - Verifies issuer and expiration (with small leeway)
     - Optionally verifies audience if KEYCLOAK_EXPECTED_AUD is set
 
-    :param access_token: The JWT access token string to validate
-    :param issuer: The expected issuer string from OIDC discovery
-    :param jwks: The JWKS document dictionary containing public keys
+    Args:
+        access_token:
+            JWT access token string returned by acquire_access_token.
+        issuer:
+            Expected issuer string from OIDC discovery
+            (returned by check_oidc_discovery).
+        jwks:
+            JWKS document dictionary returned by fetch_jwks.
 
-    :return: True if validation succeeds, False if it fails
+    Returns:
+        True when offline JWT validation succeeds.
+        keycloak_auth_validation_main then continues with optional
+        introspection.
+
+        False when validation fails.
+        keycloak_auth_validation_main stops early and prints results.
     """
     function_name = "JWT Validation"
     logger.info("===> [%s] Validating access token offline <===", function_name)
@@ -444,9 +492,18 @@ def validate_jwt_offline(
 
 def introspect_token(introspection_endpoint: str, access_token: str) -> None:
     """Step E: Optional introspection if enabled.
-    
-    :param introspection_endpoint: The introspection endpoint URL from OIDC discovery
-    :param access_token: The JWT access token string to introspect
+
+    Args:
+        introspection_endpoint:
+            Introspection endpoint URL from OIDC discovery
+            (discovery_data["introspection_endpoint"]).
+        access_token:
+            JWT access token string returned by acquire_access_token.
+
+    Returns:
+        None.
+        Result state is recorded via results.add_passed / add_failed /
+        add_skipped under the "Introspection" step.
     """
     function_name = "Introspection"
 
@@ -536,29 +593,47 @@ def introspect_token(introspection_endpoint: str, access_token: str) -> None:
 
 
 def keycloak_auth_validation_main() -> None:
-    """Main function executing all Keycloak auth validation steps."""
+    """Run Keycloak auth validation end-to-end with fail-fast gating.
+
+    Flow:
+    1. OIDC discovery (issuer/token_endpoint/jwks_uri)
+    2. Access token acquisition (client_credentials)
+    3. JWKS retrieval (jwks_uri)
+    4. Offline JWT validation (iss, exp, aud, signature)
+    5. Optional introspection (introspection_endpoint)
+
+    Returns:
+        None.
+        Prints aggregated step results and exits with SanityBase-managed
+        status code.
+    """
     _base.context_info()
 
+    # Step A: OIDC discovery
     discovery_data, issuer, token_endpoint, jwks_uri = check_oidc_discovery()
     if not discovery_data or not issuer or not token_endpoint or not jwks_uri:
         # Required step failed; stop early
         results.print_results()
         return
 
+    # Step B: Acquire access token
     access_token = acquire_access_token(token_endpoint)
     if not access_token:
         results.print_results()
         return
 
+    # Step C: Fetch JWKS
     jwks = fetch_jwks(jwks_uri)
     if not jwks:
         results.print_results()
         return
 
+    # Step D: Validate JWT offline
     if not validate_jwt_offline(access_token, issuer, jwks):
         results.print_results()
         return
 
+    # Step E: Optional introspection
     introspection_endpoint = discovery_data.get("introspection_endpoint")
     introspect_token(introspection_endpoint or "", access_token)
 

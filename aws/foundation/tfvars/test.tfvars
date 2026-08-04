@@ -15,7 +15,7 @@ environment_type = "test"
 kubernetes_version = "1.34"
 eks_instance_types = ["r6i.2xlarge"]
 eks_desired_size   = 2
-eks_max_size       = 4
+eks_max_size       = 6
 eks_min_size       = 2
 eks_disk_size      = 50
 eks_capacity_type  = "ON_DEMAND"
@@ -61,6 +61,9 @@ alb_enable_deletion_protection = false
 
 # Disable access logs for ALB in test
 alb_enable_access_logs = false
+
+# Enable WAF for hostname check (managed rules remain in count/monitoring mode)
+alb_enable_waf = true
 
 # =============================================================================
 # Prisma Cloud Defender Configuration

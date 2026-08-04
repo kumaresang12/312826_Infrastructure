@@ -2,22 +2,50 @@
 # Canvas Sub-Module — Aurora Database Infrastructure
 # =============================================================================
 # This sub-module creates the canvas database infrastructure:
-# - Kubernetes namespace for canvas
+# - Kubernetes namespace for canvas DB
 # - Database initialization job (creates database, user)
 # =============================================================================
 
 # =============================================================================
-# Generate Random Password for canvas DB User (if not provided)
+# Generate Random Password for canvas DB User (default policy)
 # =============================================================================
+# Applies to databases where url_safe_password is not enabled. Retains the
+# original character set so existing databases and their SSM values are
+# unaffected when new URL-safe databases are added.
 resource "random_password" "canvas_db_passwords" {
   for_each = {
     for k, v in var.canvas_databases : k => v
-    if try(v.db_password, "") == ""
+    if try(v.db_password, "") == "" && !try(v.url_safe_password, false)
   }
 
   length           = 24
   special          = true
   override_special = "!#$%&*()-_=+[]{}:?"
+}
+
+# =============================================================================
+# Generate URL-Safe Random Password for canvas DB User
+# =============================================================================
+# Applies to databases where url_safe_password = true. Produces alphanumeric
+# plus '-' and '_' only, so the resulting password can be embedded in a
+# PostgreSQL connection string without URL-encoding.
+#
+# NOTE: The downstream connection string parser cannot handle characters such
+# as '!', '@', '#', '$', '%', '&', '+', '=' (intermittent disconnections), so
+# those are deliberately excluded.
+resource "random_password" "canvas_db_passwords_url_safe" {
+  for_each = {
+    for k, v in var.canvas_databases : k => v
+    if try(v.db_password, "") == "" && try(v.url_safe_password, false)
+  }
+
+  length           = 24
+  special          = true
+  override_special = "-_"
+  min_upper        = 2
+  min_lower        = 2
+  min_numeric      = 2
+  min_special      = 1
 }
 
 # SSM paths use database_name (underscores) for consistency with PostgreSQL naming.
@@ -29,13 +57,25 @@ locals {
       database_name = v.database_name
       db_user       = v.db_user
       db_schema     = v.db_schema
-      db_password   = try(v.db_password, "") != "" ? v.db_password : random_password.canvas_db_passwords[k].result
+      # Password precedence per entry:
+      #   1. explicit db_password from tfvars
+      #   2. URL-safe generator when url_safe_password = true
+      #   3. default generator otherwise
+      db_password = try(v.db_password, "") != "" ? v.db_password : (
+        try(v.url_safe_password, false)
+        ? random_password.canvas_db_passwords_url_safe[k].result
+        : random_password.canvas_db_passwords[k].result
+      )
       resource_name = replace(k, "_", "-")
       job_name_suffix = substr(sha256(jsonencode({
-        database_name       = v.database_name
-        db_user             = v.db_user
-        db_schema           = v.db_schema
-        db_password         = try(v.db_password, "") != "" ? v.db_password : random_password.canvas_db_passwords[k].result
+        database_name = v.database_name
+        db_user       = v.db_user
+        db_schema     = v.db_schema
+        db_password = try(v.db_password, "") != "" ? v.db_password : (
+          try(v.url_safe_password, false)
+          ? random_password.canvas_db_passwords_url_safe[k].result
+          : random_password.canvas_db_passwords[k].result
+        )
         db_init_image       = var.db_init_image
         ttl_seconds         = var.db_init_job_ttl_seconds
         postgresql_ssl_mode = var.postgresql_ssl_mode
@@ -45,14 +85,14 @@ locals {
 }
 
 # =============================================================================
-# Create the canvas Namespace
+# Create the canvas DB Namespace
 # =============================================================================
-resource "kubernetes_namespace" "canvas" {
+resource "kubernetes_namespace" "canvas_db" {
   metadata {
-    name = var.canvas_namespace
+    name = var.canvas_db_namespace
 
     labels = {
-      name        = var.canvas_namespace
+      name        = var.canvas_db_namespace
       environment = var.environment_name
       managed-by  = "terraform"
     }
@@ -66,7 +106,7 @@ resource "kubectl_manifest" "canvas_db_init_script" {
   for_each = local.canvas_databases_resolved
 
   yaml_body = templatefile("${path.module}/canvas-config/canvas-db-init-script.yaml", {
-    namespace          = kubernetes_namespace.canvas.metadata[0].name
+    namespace          = kubernetes_namespace.canvas_db.metadata[0].name
     resource_name      = each.value.resource_name
     database_name      = each.value.database_name
     canvas_db_user     = each.value.db_user
@@ -74,7 +114,7 @@ resource "kubectl_manifest" "canvas_db_init_script" {
     canvas_db_schema   = each.value.db_schema
   })
 
-  depends_on = [kubernetes_namespace.canvas]
+  depends_on = [kubernetes_namespace.canvas_db]
 }
 
 # =============================================================================
@@ -82,14 +122,14 @@ resource "kubectl_manifest" "canvas_db_init_script" {
 # =============================================================================
 resource "kubectl_manifest" "canvas_db_admin_secret" {
   yaml_body = templatefile("${path.module}/canvas-config/canvas-db-admin-secret.yaml", {
-    namespace              = kubernetes_namespace.canvas.metadata[0].name
-    postgresql_admin_user  = base64encode(var.postgresql_admin_user)
-    postgresql_admin_pass  = base64encode(var.postgresql_admin_password)
-    aurora_endpoint        = base64encode(var.aurora_endpoint)
-    postgresql_port        = base64encode(tostring(var.postgresql_port))
+    namespace             = kubernetes_namespace.canvas_db.metadata[0].name
+    postgresql_admin_user = base64encode(var.postgresql_admin_user)
+    postgresql_admin_pass = base64encode(var.postgresql_admin_password)
+    aurora_endpoint       = base64encode(var.aurora_endpoint)
+    postgresql_port       = base64encode(tostring(var.postgresql_port))
   })
 
-  depends_on = [kubernetes_namespace.canvas]
+  depends_on = [kubernetes_namespace.canvas_db]
 }
 
 # =============================================================================
@@ -104,18 +144,18 @@ resource "kubectl_manifest" "canvas_db_init_job" {
   for_each = local.canvas_databases_resolved
 
   yaml_body = templatefile("${path.module}/canvas-config/canvas-db-init-job.yaml", {
-    namespace               = kubernetes_namespace.canvas.metadata[0].name
-    resource_name           = each.value.resource_name
-    job_name_suffix         = each.value.job_name_suffix
-    database_name           = each.value.database_name
-    db_init_image           = var.db_init_image
-    ttl_seconds             = var.db_init_job_ttl_seconds
-    postgresql_ssl_mode     = var.postgresql_ssl_mode
-    canvas_db_schema        = each.value.db_schema
+    namespace           = kubernetes_namespace.canvas_db.metadata[0].name
+    resource_name       = each.value.resource_name
+    job_name_suffix     = each.value.job_name_suffix
+    database_name       = each.value.database_name
+    db_init_image       = var.db_init_image
+    ttl_seconds         = var.db_init_job_ttl_seconds
+    postgresql_ssl_mode = var.postgresql_ssl_mode
+    canvas_db_schema    = each.value.db_schema
   })
 
   depends_on = [
-    kubernetes_namespace.canvas,
+    kubernetes_namespace.canvas_db,
     kubectl_manifest.canvas_db_init_script,
     kubectl_manifest.canvas_db_admin_secret
   ]
@@ -130,7 +170,7 @@ resource "null_resource" "wait_for_db_init" {
   triggers = {
     job_id    = kubectl_manifest.canvas_db_init_job[each.key].id
     job_name  = "canvas-db-init-${each.value.resource_name}-${each.value.job_name_suffix}"
-    namespace = var.canvas_namespace
+    namespace = var.canvas_db_namespace
   }
 
   provisioner "local-exec" {

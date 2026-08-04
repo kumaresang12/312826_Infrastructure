@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target Environment (e.g., devops01, devops03, prod01)'
+        description: 'Target Environment (e.g., devops01, devops18, prod01)'
         required: true
         type: string
         default: ''

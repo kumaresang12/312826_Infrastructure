@@ -120,6 +120,7 @@ module "keycloak_realm" {
 
   realm_name                    = var.secgov_realm_name
   secgov_backend_core_client_id = var.secgov_backend_core_client_id
+  environment_base_url          = local.environment_base_url
 }
 
 # =============================================================================

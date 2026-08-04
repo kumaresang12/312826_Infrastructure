@@ -7,17 +7,45 @@
 # =============================================================================
 
 # =============================================================================
-# Generate Random Password for Integration Hub DB User (if not provided)
+# Generate Random Password for Integration Hub DB User (default policy)
 # =============================================================================
+# Applies to databases where url_safe_password is not enabled. Retains the
+# original character set so existing databases and their SSM values are
+# unaffected when new URL-safe databases are added.
 resource "random_password" "integrationhub_db_passwords" {
   for_each = {
     for k, v in var.integrationhub_databases : k => v
-    if try(v.db_password, "") == ""
+    if try(v.db_password, "") == "" && !try(v.url_safe_password, false)
   }
 
   length           = 24
   special          = true
   override_special = "!#$%&*()-_=+[]{}:?"
+}
+
+# =============================================================================
+# Generate URL-Safe Random Password for Integration Hub DB User
+# =============================================================================
+# Applies to databases where url_safe_password = true. Produces alphanumeric
+# plus '-' and '_' only, so the resulting password can be embedded in a
+# PostgreSQL connection string without URL-encoding.
+#
+# NOTE: The downstream connection string parser cannot handle characters such
+# as '!', '@', '#', '$', '%', '&', '+', '=' (intermittent disconnections), so
+# those are deliberately excluded.
+resource "random_password" "integrationhub_db_passwords_url_safe" {
+  for_each = {
+    for k, v in var.integrationhub_databases : k => v
+    if try(v.db_password, "") == "" && try(v.url_safe_password, false)
+  }
+
+  length           = 24
+  special          = true
+  override_special = "-_"
+  min_upper        = 2
+  min_lower        = 2
+  min_numeric      = 2
+  min_special      = 1
 }
 
 locals {
@@ -26,13 +54,25 @@ locals {
       database_name = v.database_name
       db_user       = v.db_user
       db_schema     = v.db_schema
-      db_password   = try(v.db_password, "") != "" ? v.db_password : random_password.integrationhub_db_passwords[k].result
+      # Password precedence per entry:
+      #   1. explicit db_password from tfvars
+      #   2. URL-safe generator when url_safe_password = true
+      #   3. default generator otherwise
+      db_password = try(v.db_password, "") != "" ? v.db_password : (
+        try(v.url_safe_password, false)
+        ? random_password.integrationhub_db_passwords_url_safe[k].result
+        : random_password.integrationhub_db_passwords[k].result
+      )
       resource_name = replace(k, "_", "-")
       job_name_suffix = substr(sha256(jsonencode({
-        database_name       = v.database_name
-        db_user             = v.db_user
-        db_schema           = v.db_schema
-        db_password         = try(v.db_password, "") != "" ? v.db_password : random_password.integrationhub_db_passwords[k].result
+        database_name = v.database_name
+        db_user       = v.db_user
+        db_schema     = v.db_schema
+        db_password = try(v.db_password, "") != "" ? v.db_password : (
+          try(v.url_safe_password, false)
+          ? random_password.integrationhub_db_passwords_url_safe[k].result
+          : random_password.integrationhub_db_passwords[k].result
+        )
         db_init_image       = var.db_init_image
         ttl_seconds         = var.db_init_job_ttl_seconds
         postgresql_ssl_mode = var.postgresql_ssl_mode
@@ -42,14 +82,14 @@ locals {
 }
 
 # =============================================================================
-# Create the Integration Hub Namespace
+# Create the Integration Hub DB Namespace
 # =============================================================================
-resource "kubernetes_namespace" "integrationhub" {
+resource "kubernetes_namespace" "integrationhub_db" {
   metadata {
-    name = var.integration_hub_namespace
+    name = var.integration_hub_db_namespace
 
     labels = {
-      name        = var.integration_hub_namespace
+      name        = var.integration_hub_db_namespace
       environment = var.environment_name
       managed-by  = "terraform"
     }
@@ -63,15 +103,15 @@ resource "kubectl_manifest" "integrationhub_db_init_script" {
   for_each = local.integrationhub_databases_resolved
 
   yaml_body = templatefile("${path.module}/integrationhub-config/integrationhub-db-init-script.yaml", {
-    namespace          = kubernetes_namespace.integrationhub.metadata[0].name
-    resource_name      = each.value.resource_name
-    database_name      = each.value.database_name
+    namespace                  = kubernetes_namespace.integrationhub_db.metadata[0].name
+    resource_name              = each.value.resource_name
+    database_name              = each.value.database_name
     integrationhub_db_user     = each.value.db_user
     integrationhub_db_password = each.value.db_password
     integrationhub_db_schema   = each.value.db_schema
   })
 
-  depends_on = [kubernetes_namespace.integrationhub]
+  depends_on = [kubernetes_namespace.integrationhub_db]
 }
 
 # =============================================================================
@@ -79,14 +119,14 @@ resource "kubectl_manifest" "integrationhub_db_init_script" {
 # =============================================================================
 resource "kubectl_manifest" "integrationhub_db_admin_secret" {
   yaml_body = templatefile("${path.module}/integrationhub-config/integrationhub-db-admin-secret.yaml", {
-    namespace              = kubernetes_namespace.integrationhub.metadata[0].name
-    postgresql_admin_user  = base64encode(var.postgresql_admin_user)
-    postgresql_admin_pass  = base64encode(var.postgresql_admin_password)
-    aurora_endpoint        = base64encode(var.aurora_endpoint)
-    postgresql_port        = base64encode(tostring(var.postgresql_port))
+    namespace             = kubernetes_namespace.integrationhub_db.metadata[0].name
+    postgresql_admin_user = base64encode(var.postgresql_admin_user)
+    postgresql_admin_pass = base64encode(var.postgresql_admin_password)
+    aurora_endpoint       = base64encode(var.aurora_endpoint)
+    postgresql_port       = base64encode(tostring(var.postgresql_port))
   })
 
-  depends_on = [kubernetes_namespace.integrationhub]
+  depends_on = [kubernetes_namespace.integrationhub_db]
 }
 
 # =============================================================================
@@ -101,18 +141,18 @@ resource "kubectl_manifest" "integrationhub_db_init_job" {
   for_each = local.integrationhub_databases_resolved
 
   yaml_body = templatefile("${path.module}/integrationhub-config/integrationhub-db-init-job.yaml", {
-    namespace               = kubernetes_namespace.integrationhub.metadata[0].name
-    resource_name           = each.value.resource_name
-    job_name_suffix         = each.value.job_name_suffix
-    database_name           = each.value.database_name
-    db_init_image           = var.db_init_image
-    ttl_seconds             = var.db_init_job_ttl_seconds
-    postgresql_ssl_mode     = var.postgresql_ssl_mode
-    integrationhub_db_schema        = each.value.db_schema
+    namespace                = kubernetes_namespace.integrationhub_db.metadata[0].name
+    resource_name            = each.value.resource_name
+    job_name_suffix          = each.value.job_name_suffix
+    database_name            = each.value.database_name
+    db_init_image            = var.db_init_image
+    ttl_seconds              = var.db_init_job_ttl_seconds
+    postgresql_ssl_mode      = var.postgresql_ssl_mode
+    integrationhub_db_schema = each.value.db_schema
   })
 
   depends_on = [
-    kubernetes_namespace.integrationhub,
+    kubernetes_namespace.integrationhub_db,
     kubectl_manifest.integrationhub_db_init_script,
     kubectl_manifest.integrationhub_db_admin_secret
   ]
@@ -127,7 +167,7 @@ resource "null_resource" "wait_for_integrationhub_db_init" {
   triggers = {
     job_id    = kubectl_manifest.integrationhub_db_init_job[each.key].id
     job_name  = "integrationhub-db-init-${each.value.resource_name}-${each.value.job_name_suffix}"
-    namespace = var.integration_hub_namespace
+    namespace = var.integration_hub_db_namespace
   }
 
   provisioner "local-exec" {

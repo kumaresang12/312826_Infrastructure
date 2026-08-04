@@ -1,6 +1,6 @@
 # AWS Config (output from other modules)
 
-eks_cluster_name = "eks-devops03-sb-01"
+eks_cluster_name = "eks-devops18-sb-01"
 aws_region       = "us-east-1"
 environment      = "dev"
 
@@ -9,7 +9,7 @@ temporal_namespace      = "temporal"
 temporal_release_name   = "riai-temporal"
 
 # PostgreSQL/Aurora Configuration for DB initialization
-postgresql_host     = "sql-devops03-s-01.cluster-cghsqs04ijs9.us-east-1.rds.amazonaws.com"
+postgresql_host     = "sql-devops18-s-01.cluster-cghsqs04ijs9.us-east-1.rds.amazonaws.com"
 postgresql_port     = "5432"
 postgresql_user     = "admincoe"
 # postgresql_password should be passed via environment variable TF_VAR_postgresql_password or pipeline secret

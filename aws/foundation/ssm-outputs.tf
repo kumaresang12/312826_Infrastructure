@@ -140,6 +140,20 @@ resource "aws_ssm_parameter" "eks_node_role_arn" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "eks_cluster_security_group_id" {
+  name        = "${local.ssm_prefix}/eks/cluster_security_group_id"
+  type        = "String"
+  value       = module.eks.cluster_security_group_id
+  description = "EKS cluster security group ID"
+  overwrite   = true
+
+  tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
+}
+
 # -----------------------------------------------------------------------------
 # Network Subnet Configuration
 # NOTE: eks_subnet_ids and gateway_subnet_ids are managed by the Network module
@@ -375,7 +389,7 @@ resource "aws_ssm_parameter" "environment_base_url" {
   name        = "${local.ssm_prefix}/environment/base_url"
   type        = "String"
   value       = local.environment_base_url
-  description = "Base URL for the environment (e.g., https://devops03.riai.accenture.com)"
+  description = "Base URL for the environment (e.g., https://devops18.riai.accenture.com)"
   overwrite   = true
 
   tags = local.common_tags

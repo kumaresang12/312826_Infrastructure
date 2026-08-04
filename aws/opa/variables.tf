@@ -8,7 +8,7 @@ variable "aws_region" {
 }
 
 variable "environment_name" {
-  description = "Environment name used for SSM parameter paths (e.g., devops03, prod01)"
+  description = "Environment name used for SSM parameter paths (e.g., devops18, prod01)"
   type        = string
 }
 
@@ -42,28 +42,16 @@ variable "opa_sync_interval_seconds" {
   default     = 60
 }
 
-variable "opa_policy_version" {
-  description = "OPA policy version (e.g., v1, v2)"
-  type        = string
-  default     = "v1"
+variable "opa_persist_interval_seconds" {
+  description = "Interval in seconds for the persistence sidecar to snapshot the OPA Data API state to the S3-mounted volume. Lower values reduce data loss on crash but increase S3 PutObject request costs (each cycle writes one file per data key)."
+  type        = number
+  default     = 5
 }
 
-variable "opa_semantic_version" {
-  description = "OPA bundle semantic version (e.g., 0.0.1-alpha)"
-  type        = string
-  default     = "0.0.1-alpha"
-}
-
-variable "opa_revision" {
-  description = "Git revision (short SHA) of the policies repository"
-  type        = string
-  default     = "unknown"
-}
-
-variable "opa_github_run_id" {
-  description = "GitHub Actions run ID that built this bundle"
-  type        = string
-  default     = "manual"
+variable "opa_s3_noncurrent_version_days" {
+  description = "Days to retain non-current S3 object versions. The data-persistence sidecar writes every opa_persist_interval_seconds, so versions accumulate quickly. Set higher in production for a longer audit window."
+  type        = number
+  default     = 30
 }
 
 variable "opa_bearer_token" {
@@ -78,7 +66,7 @@ variable "opa_bearer_token" {
 # =============================================================================
 
 variable "client_id" {
-  description = "Client identifier (e.g., devops03, pesb01)"
+  description = "Client identifier (e.g., devops18, pesb01)"
   type        = string
 }
 
@@ -111,7 +99,7 @@ variable "tags" {
 # =============================================================================
 # These variables enable dynamic URL construction for OPA.
 # URLs are derived using the pattern: https://{environment_name}.{domain_name}/opa
-# Example: https://devops03.app-coe.com/opa
+# Example: https://devops18.app-coe.com/opa
 # =============================================================================
 
 variable "domain_name" {
@@ -158,4 +146,26 @@ variable "opa_limits_memory" {
   description = "Memory limit for OPA container"
   type        = string
   default     = "384Mi"
+}
+
+# =============================================================================
+# OPA Management Application (ALB Ingress)
+# =============================================================================
+
+variable "enable_opa_management" {
+  description = "Whether to create ALB listener rules for OPA Management app"
+  type        = bool
+  default     = true
+}
+
+variable "opa_management_api_priority" {
+  description = "ALB listener rule priority for OPA Management backend API"
+  type        = number
+  default     = 140
+}
+
+variable "opa_management_web_priority" {
+  description = "ALB listener rule priority for OPA Management frontend web"
+  type        = number
+  default     = 141
 }

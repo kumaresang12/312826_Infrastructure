@@ -3,7 +3,7 @@
 # =============================================================================
 
 variable "environment_name" {
-  description = "Name of the environment (e.g., devops01, devops03, prod01)"
+  description = "Name of the environment (e.g., devops01, devops18, prod01)"
   type        = string
 }
 
@@ -61,6 +61,18 @@ variable "enable_oidc_role_mappers" {
   default     = true
 }
 
+variable "keycloak_default_group_mode" {
+  description = "Controls creation of new generic groups. 'restricted' creates them; 'permissive' skips them."
+  type        = string
+  default     = "restricted"
+}
+
+variable "enable_granular_env_access" {
+  description = "Whether to create the authorized_idp data source lookup and new generic groups."
+  type        = bool
+  default     = false
+}
+
 variable "keycloak_client_id" {
   description = "Keycloak client ID for Enterprise Memory"
   type        = string
@@ -90,7 +102,7 @@ variable "enterprise_memory_path" {
 }
 
 variable "environment_base_url" {
-  description = "Base URL for the environment (e.g., https://devops03.riai.rockwellautomation.com)"
+  description = "Base URL for the environment (e.g., https://devops18.riai.rockwellautomation.com)"
   type        = string
   default     = ""
 }
@@ -99,19 +111,44 @@ variable "environment_base_url" {
 # Enterprise Memory Module Aurora Database Configuration
 # =============================================================================
 
+variable "enterprisememory_db_namespace" {
+  description = "Kubernetes namespace for Enterprise Memory DB"
+  type        = string
+  default     = "enterprisememory-db"
+}
+
 variable "enterprisememory_databases" {
-  description = "Enterprise Memory databases to initialize. Key is a logical identifier; value defines database, user, schema, and optional password."
+  description = <<-EOT
+    Enterprise Memory databases to initialize. Key is a logical identifier;
+    value defines database, user, schema, and optional password.
+
+    Set url_safe_password = true for any database whose downstream consumer
+    cannot handle URL-encoded characters in the connection string. When true,
+    an auto-generated password will contain only [A-Za-z0-9_-]. Any explicit
+    db_password supplied for such an entry must also stay inside that charset.
+  EOT
   type = map(object({
-    database_name = string
-    db_user       = string
-    db_schema     = string
-    db_password   = optional(string, "")
+    database_name     = string
+    db_user           = string
+    db_schema         = string
+    db_password       = optional(string, "")
+    url_safe_password = optional(bool, false)
   }))
   default = {}
 
   validation {
     condition     = alltrue([for db in values(var.enterprisememory_databases) : try(db.db_password, "") == "" || !strcontains(try(db.db_password, ""), "'")])
     error_message = "enterprisememory_databases db_password values must not contain single quotes."
+  }
+
+  validation {
+    condition = alltrue([
+      for db in values(var.enterprisememory_databases) :
+      !try(db.url_safe_password, false) ||
+      try(db.db_password, "") == "" ||
+      can(regex("^[A-Za-z0-9_-]+$", db.db_password))
+    ])
+    error_message = "enterprisememory_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
   }
 }
 
@@ -175,4 +212,32 @@ variable "enterprisememory_namespace" {
   description = "Kubernetes namespace for Enterprise Memory"
   type        = string
   default     = "enterprise-memory"
+}
+
+# =============================================================================
+# Neptune Analytics Configuration
+# =============================================================================
+
+variable "vpc_id" {
+  description = "VPC ID for Neptune Analytics Graph"
+  type        = string
+  default     = ""
+}
+
+variable "private_subnet_ids" {
+  description = "Private subnet IDs for Neptune Analytics Graph (requires 2 subnets)"
+  type        = list(string)
+  default     = []
+}
+
+variable "eks_cluster_security_group_id" {
+  description = "EKS cluster security group ID for Neptune Analytics ingress rules"
+  type        = string
+  default     = ""
+}
+
+variable "neptune_endpoint_recreate_date" {
+  description = "Bump this date (YYYY-MM-DD) to force Neptune private graph endpoint recreation"
+  type        = string
+  default     = "2026-07-10"
 }

@@ -15,7 +15,7 @@ import os
 from pathlib import Path
 from typing import Callable, Final
 
-from utilities.utility import log_file                                              # noqa: E402  # pylint: disable=import-error
+from utilities.utility import log_file, parse_bool_env                              # noqa: E402  # pylint: disable=import-error
 from utilities.test_result import TestResult                                        # noqa: E402  # pylint: disable=import-error
 from utilities.k8s_command_helpers import KubernetesCommandHelpers, CloudProvider   # noqa: E402  # pylint: disable=import-error
 from utilities.log_formatters import JsonLogFormatter                               # noqa: E402  # pylint: disable=import-error
@@ -32,6 +32,7 @@ class SanityBase:
     REGION_NAME: str
     ENVIRONMENT_NAME: str
     ENVIRONMENT_TYPE: str
+    MUTATING_LIFECYCLE_CHECKS: bool
     DOMAIN_NAME: str
     SUBDOMAIN_NAME: str
 
@@ -54,6 +55,11 @@ class SanityBase:
         if not environment_type or environment_type == "None":
             environment_type = self.UNKNOWN_ENVIRONMENT_TYPE
         self.ENVIRONMENT_TYPE: Final[str] = environment_type
+
+        self.MUTATING_LIFECYCLE_CHECKS: Final[bool] = parse_bool_env(
+            "MUTATING_LIFECYCLE_CHECKS",
+            default=True,
+        )
 
         domain_name = (os.getenv("DOMAIN_NAME") or "").strip()
         if not domain_name or domain_name == "None":
@@ -156,6 +162,19 @@ class SanityBase:
                 return True
             case _:
                 return False
+
+    def can_run_mutating_lifecycle_checks(self) -> bool:
+        """Return True only when mutating checks are globally enabled and env is non-production."""
+        return self.MUTATING_LIFECYCLE_CHECKS and not self.is_production()
+
+    def mutating_lifecycle_skip_reason(self) -> str:
+        """Return a consistent, explicit reason for skipping mutating lifecycle checks."""
+        if self.is_production():
+            return (
+                f"Skipped because ENVIRONMENT_TYPE={self.ENVIRONMENT_TYPE} "
+                "is treated as production/read-only; mutating lifecycle checks are disabled"
+            )
+        return "Skipped because MUTATING_LIFECYCLE_CHECKS=false; mutating lifecycle checks are globally disabled"
 
     def context_info(self) -> None:
         """Logs contextual information about the sanity check (environment, region, component, endpoint).
