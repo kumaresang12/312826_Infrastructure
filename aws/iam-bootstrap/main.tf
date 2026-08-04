@@ -724,6 +724,7 @@ data "aws_iam_policy_document" "iam_access" {
         "rds.amazonaws.com",
         "elasticloadbalancing.amazonaws.com",
         "autoscaling.amazonaws.com",
+        "application-autoscaling.amazonaws.com",
         "eks.amazonaws.com",
         "eks-nodegroup.amazonaws.com",
         "eks-fargate.amazonaws.com",
