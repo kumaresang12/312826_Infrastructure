@@ -800,8 +800,10 @@ jobs:
                 done
 
                 if [ -n "$MAPPER_CLIENT_UUID" ] && [ -n "$MAPPER_UUID" ]; then
-                  # realm_id in Tofu state = Keycloak realm name (from SSM), not a UUID
-                  KEYCLOAK_IMPORT_ID="${REALM}/${MAPPER_CLIENT_UUID}/${MAPPER_UUID}"
+                  # Import ID format for keycloak_openid_audience_protocol_mapper:
+                  #   {realmId}/client/{clientUUID}/{mapperUUID}
+                  # realm_id = Keycloak realm name (from SSM), matching local.keycloak_realm_name in Tofu
+                  KEYCLOAK_IMPORT_ID="${REALM}/client/${MAPPER_CLIENT_UUID}/${MAPPER_UUID}"
                   IMPORTS="${IMPORTS}keycloak_openid_audience_protocol_mapper.canvas_backend_control_tower_backend_audience[0]=${KEYCLOAK_IMPORT_ID}"$'\n'
                   echo "  📥 Queued: Keycloak canvas-backend control-tower audience mapper (${KEYCLOAK_IMPORT_ID})"
                 else
