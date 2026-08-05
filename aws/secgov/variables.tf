@@ -681,7 +681,7 @@ variable "kafka_ssl_key_password" {
   description = "Password for the client TLS key (KAFKA_SSL_KEY_PASSWORD). Written as SecureString; only created when non-empty."
   type        = string
   sensitive   = true
-  default     = ""
+  default     = "default"
 }
 
 # =============================================================================
@@ -1197,7 +1197,7 @@ variable "opa_mgmt_github_pat" {
   description = "GitHub Personal Access Token for OPA Management. Pass via TF_VAR_opa_mgmt_github_pat. Empty when using GitHub App auth."
   type        = string
   sensitive   = true
-  default     = ""
+  default     = "default"
 }
 
 variable "opa_mgmt_github_owner" {
@@ -1215,7 +1215,7 @@ variable "opa_mgmt_github_repo" {
 variable "opa_mgmt_github_target_branch" {
   description = "Target branch for OPA policy commits (GITHUB_TARGET_BRANCH). When empty, defaults to env/<environment_name>."
   type        = string
-  default     = ""
+  default     = "dev"
 }
 
 variable "opa_mgmt_github_app_id" {
@@ -1269,7 +1269,7 @@ variable "opa_mgmt_github_api_url" {
 variable "opa_mgmt_github_app_private_key_path" {
   description = "Path to GitHub App private key file inside the container — leave empty when using GITHUB_APP_PRIVATE_KEY env var (GITHUB_APP_PRIVATE_KEY_PATH)"
   type        = string
-  default     = ""
+  default     = "default"
 }
 
 # ── Keycloak (OPA Management–specific) ───────────────────────────────────────
