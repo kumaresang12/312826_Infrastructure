@@ -668,13 +668,13 @@ variable "secgov_postgres_table_evidence_packs" {
 variable "kafka_ssl_certificate_location" {
   description = "Path or PEM content for the client TLS certificate (KAFKA_SSL_CERTIFICATE_LOCATION). Empty in PLAINTEXT/SASL_PLAINTEXT environments."
   type        = string
-  default     = ""
+  default     = "default"
 }
 
 variable "kafka_ssl_key_location" {
   description = "Path or PEM content for the client TLS key (KAFKA_SSL_KEY_LOCATION). Empty in PLAINTEXT/SASL_PLAINTEXT environments."
   type        = string
-  default     = ""
+  default     = "default"
 }
 
 variable "kafka_ssl_key_password" {
