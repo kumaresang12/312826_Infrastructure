@@ -18,6 +18,7 @@ we need ISD-relief. Ultimately of course this switch will be removed.
 Usage:
 
     $ ./eks_fix_imds_hop_limit.py --cluster my-cluster --profile my-aws-profile
+    $ ./eks_fix_imds_hop_limit.py --cluster my-cluster --profile my-aws-profile --region eu-west-1
     $ ./eks_fix_imds_hop_limit.py --cluster my-cluster --profile my-aws-profile --dry-run
 """
 
@@ -35,7 +36,7 @@ def run(cmd: list[str]) -> dict:
     return json.loads(result.stdout)
 
 
-def get_nodes(cluster: str, profile: str) -> list[dict]:
+def get_nodes(cluster: str, profile: str, region: str) -> list[dict]:
     data = run([
         "aws", "ec2", "describe-instances",
         "--filters",
@@ -44,6 +45,7 @@ def get_nodes(cluster: str, profile: str) -> list[dict]:
         "--query", "Reservations[].Instances[].[InstanceId, PrivateDnsName, MetadataOptions.HttpPutResponseHopLimit]",
         "--output", "json",
         "--profile", profile,
+        "--region", region,
     ])
     return [
         {"id": row[0], "name": row[1], "hop_limit": row[2]}
@@ -51,7 +53,7 @@ def get_nodes(cluster: str, profile: str) -> list[dict]:
     ]
 
 
-def set_hop_limit(instance_id: str, profile: str) -> int:
+def set_hop_limit(instance_id: str, profile: str, region: str) -> int:
     data = run([
         "aws", "ec2", "modify-instance-metadata-options",
         "--instance-id", instance_id,
@@ -59,6 +61,7 @@ def set_hop_limit(instance_id: str, profile: str) -> int:
         "--http-tokens", "required",
         "--output", "json",
         "--profile", profile,
+        "--region", region,
     ])
     return data["InstanceMetadataOptions"]["HttpPutResponseHopLimit"]
 
@@ -67,15 +70,17 @@ def main():
     parser = argparse.ArgumentParser(description="Fix IMDS hop limit on EKS cluster nodes")
     parser.add_argument("--cluster", required=True, help="EKS cluster name")
     parser.add_argument("--profile", required=True, help="AWS CLI profile")
+    parser.add_argument("--region", default="us-east-1", help="AWS region (default: us-east-1)")
     parser.add_argument("--dry-run", action="store_true", help="Report current state only, make no changes")
     args = parser.parse_args()
 
     print(f"Cluster : {args.cluster}")
     print(f"Profile : {args.profile}")
+    print(f"Region  : {args.region}")
     print(f"Dry-run : {args.dry_run}")
     print()
 
-    nodes = get_nodes(args.cluster, args.profile)
+    nodes = get_nodes(args.cluster, args.profile, args.region)
     if not nodes:
         print("No running nodes found for this cluster.")
         sys.exit(0)
@@ -104,7 +109,7 @@ def main():
     print()
     updated = 0
     for n in needs_fix:
-        new_limit = set_hop_limit(n["id"], args.profile)
+        new_limit = set_hop_limit(n["id"], args.profile, args.region)
         print(f"  {n['id']} → hop limit now {new_limit}")
         updated += 1
 

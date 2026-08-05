@@ -287,7 +287,7 @@ resource "aws_iam_openid_connect_provider" "eks" {
 resource "aws_launch_template" "eks_nodes" {
   count = var.enable_imds_hop_limit_fix ? 1 : 0
 
-  name_prefix = "${var.cluster_name}-nodes-"
+  name = "${var.cluster_name}-nodes-imds"
 
   block_device_mappings {
     # /dev/xvda is the AL2023 root device; gp3 matches the existing cluster storage
@@ -350,6 +350,10 @@ resource "aws_eks_node_group" "main" {
     aws_iam_role_policy_attachment.eks_cni_policy,
     aws_iam_role_policy_attachment.eks_container_registry_policy,
   ]
+
+  lifecycle {
+    create_before_destroy = false
+  }
 
   tags = merge(var.tags, {
     isto_containers = "aws_eks"
