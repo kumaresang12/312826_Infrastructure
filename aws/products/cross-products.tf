@@ -281,28 +281,28 @@ data "keycloak_role" "workspace_admin" {
 }
 
 data "keycloak_role" "secgov_hub_opa_manager" {
-  count     = var.enable_secgov ? 1 : 0
+  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
   realm_id  = local.keycloak_realm_name
   client_id = data.keycloak_openid_client.secgov_backend_core[0].id
   name      = "hub-opa-manager"
 }
 
 data "keycloak_role" "secgov_canvas_opa_manager" {
-  count     = var.enable_secgov ? 1 : 0
+  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
   realm_id  = local.keycloak_realm_name
   client_id = data.keycloak_openid_client.secgov_backend_core[0].id
   name      = "canvas-opa-manager"
 }
 
 data "keycloak_role" "secgov_marketplace_opa_manager" {
-  count     = var.enable_secgov ? 1 : 0
+  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
   realm_id  = local.keycloak_realm_name
   client_id = data.keycloak_openid_client.secgov_backend_core[0].id
   name      = "marketplace-opa-manager"
 }
 
 data "keycloak_role" "secgov_enterprise_memory_opa_manager" {
-  count     = var.enable_secgov ? 1 : 0
+  count     = var.enable_control_plane && var.enable_secgov ? 1 : 0
   realm_id  = local.keycloak_realm_name
   client_id = data.keycloak_openid_client.secgov_backend_core[0].id
   name      = "enterprise-memory-opa-manager"
