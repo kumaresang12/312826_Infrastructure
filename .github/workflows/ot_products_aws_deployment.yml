@@ -698,6 +698,38 @@ jobs:
           
           echo "🎯 Enabled Products: ${{ needs.resolve-products.outputs.enabled_products }}"
 
+      - name: Import Existing IAM Role (Integration Hub Forward Eng Agents)
+        if: needs.resolve-products.outputs.enable_integration_hub == 'true'
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          ROLE_NAME="${{ inputs.environment }}-integration-hub-forward-eng-agents-irsa"
+          RESOURCE_ADDRESS='module.integration_hub[0].aws_iam_role.ih_agents_forward_eng[0]'
+
+          echo "🔍 Checking if '${RESOURCE_ADDRESS}' is already in Tofu state..."
+          if tofu state show "${RESOURCE_ADDRESS}" > /dev/null 2>&1; then
+            echo "✅ Resource already in Tofu state, skipping import"
+            exit 0
+          fi
+
+          echo "🔍 Checking if IAM role '${ROLE_NAME}' exists in AWS..."
+          if ! aws iam get-role --role-name "${ROLE_NAME}" > /dev/null 2>&1; then
+            echo "ℹ️ IAM role '${ROLE_NAME}' not found in AWS, skipping import"
+            exit 0
+          fi
+
+          echo "📥 Importing '${ROLE_NAME}' as '${RESOURCE_ADDRESS}'..."
+
+          # Build -var arguments from ADDITIONAL_VARS env variable
+          VAR_ARGS=()
+          while IFS='=' read -r key value; do
+            if [ -n "$key" ]; then
+              VAR_ARGS+=("-var" "${key}=${value}")
+            fi
+          done <<< "$ADDITIONAL_VARS"
+
+          tofu import "${VAR_ARGS[@]}" "${RESOURCE_ADDRESS}" "${ROLE_NAME}"
+          echo "✅ IAM role imported successfully"
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
