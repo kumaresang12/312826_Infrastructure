@@ -684,6 +684,7 @@ variable "kafka_ssl_key_password" {
   default     = "not-configured"
 }
 
+
 # =============================================================================
 # Maintenance Jobs Configuration
 # Controls the waiver expiry CronJob that runs inside the
