@@ -97,13 +97,8 @@ inputs:
     required: false
     default: 'true'
 
-  import-address:
-    description: 'OpenTofu resource address to import (e.g. module.foo[0].aws_iam_role.bar[0]). Skipped when empty.'
-    required: false
-    default: ''
-
-  import-id:
-    description: 'Cloud resource ID to import (e.g. IAM role name). Skipped when empty.'
+  imports:
+    description: 'Newline-separated list of resources to import (format: tofu_address=cloud_resource_id). Skipped when empty.'
     required: false
     default: ''
 
@@ -160,21 +155,13 @@ runs:
         echo "✅ OpenTofu initialized"
 
     - name: OpenTofu Import (if required)
-      if: inputs.import-address != '' && inputs.import-id != ''
+      if: inputs.imports != ''
       shell: bash
       working-directory: ${{ inputs.working-directory }}
+      env:
+        IMPORTS_LIST: ${{ inputs.imports }}
       run: |
-        RESOURCE_ADDRESS='${{ inputs.import-address }}'
-        RESOURCE_ID='${{ inputs.import-id }}'
         ENV_TYPE="${{ inputs.environment-type }}"
-
-        echo "🔍 Checking if '${RESOURCE_ADDRESS}' is already in Tofu state..."
-        if tofu state show "${RESOURCE_ADDRESS}" > /dev/null 2>&1; then
-          echo "✅ Resource already in Tofu state, skipping import"
-          exit 0
-        fi
-
-        echo "📥 Importing '${RESOURCE_ID}' as '${RESOURCE_ADDRESS}'..."
 
         # Determine tfvars file matching Regenerate Plan logic
         case "$ENV_TYPE" in
@@ -212,14 +199,28 @@ runs:
         fi
         if [ -n "${{ inputs.additional-vars }}" ]; then
           while IFS= read -r var_line; do
-            if [ -n "$var_line" ]; then
-              IMPORT_ARGS+=(-var="$var_line")
-            fi
+            [ -n "$var_line" ] && IMPORT_ARGS+=(-var="$var_line")
           done <<< "${{ inputs.additional-vars }}"
         fi
 
-        tofu import "${IMPORT_ARGS[@]}" "${RESOURCE_ADDRESS}" "${RESOURCE_ID}"
-        echo "✅ Import completed successfully"
+        # Process each address=id pair
+        while IFS= read -r import_line; do
+          # Skip blank lines
+          [ -z "$import_line" ] && continue
+
+          RESOURCE_ADDRESS="${import_line%%=*}"
+          RESOURCE_ID="${import_line#*=}"
+
+          echo "🔍 Checking if '${RESOURCE_ADDRESS}' is already in Tofu state..."
+          if tofu state show "${RESOURCE_ADDRESS}" > /dev/null 2>&1; then
+            echo "✅ '${RESOURCE_ADDRESS}' already in state, skipping"
+            continue
+          fi
+
+          echo "📥 Importing '${RESOURCE_ID}' as '${RESOURCE_ADDRESS}'..."
+          tofu import "${IMPORT_ARGS[@]}" "${RESOURCE_ADDRESS}" "${RESOURCE_ID}"
+          echo "✅ Import completed: ${RESOURCE_ADDRESS}"
+        done <<< "$IMPORTS_LIST"
 
     - name: Regenerate Plan
       id: plan

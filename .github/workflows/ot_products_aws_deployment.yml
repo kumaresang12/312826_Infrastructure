@@ -708,6 +708,113 @@ jobs:
           
           echo "🎯 Enabled Products: ${{ needs.resolve-products.outputs.enabled_products }}"
 
+      - name: Resolve Import IDs
+        id: resolve-imports
+        env:
+          KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+        run: |
+          IMPORTS=""
+
+          # Integration Hub: Forward Eng Agents IRSA role
+          if [ "${{ needs.resolve-products.outputs.enable_integration_hub }}" == "true" ]; then
+            ROLE="${{ inputs.environment }}-integration-hub-forward-eng-agents-irsa"
+            if aws iam get-role --role-name "$ROLE" > /dev/null 2>&1; then
+              IMPORTS="${IMPORTS}module.integration_hub[0].aws_iam_role.ih_agents_forward_eng[0]=${ROLE}"$'\n'
+              echo "  📥 Queued: Integration Hub forward-eng agents IRSA (${ROLE})"
+            fi
+          fi
+
+          # Enterprise Memory: Cognee Backend IRSA + Neptune SSM params
+          if [ "${{ needs.resolve-products.outputs.enable_enterprise_memory }}" == "true" ]; then
+            ROLE="${{ inputs.environment }}-cognee-backend-irsa"
+            if aws iam get-role --role-name "$ROLE" > /dev/null 2>&1; then
+              IMPORTS="${IMPORTS}module.enterprise_memory[0].aws_iam_role.cognee_backend=${ROLE}"$'\n'
+              echo "  📥 Queued: Enterprise Memory cognee-backend IRSA (${ROLE})"
+            fi
+
+            SSM_PATH="/${{ inputs.environment }}/riai/enterprise_memory/neptune/graph_id"
+            if aws ssm get-parameter --name "$SSM_PATH" > /dev/null 2>&1; then
+              IMPORTS="${IMPORTS}module.enterprise_memory[0].aws_ssm_parameter.neptune_graph_id=${SSM_PATH}"$'\n'
+              echo "  📥 Queued: Enterprise Memory neptune graph_id SSM param"
+            fi
+
+            SSM_PATH="/${{ inputs.environment }}/riai/enterprise_memory/neptune/graph_database_name"
+            if aws ssm get-parameter --name "$SSM_PATH" > /dev/null 2>&1; then
+              IMPORTS="${IMPORTS}module.enterprise_memory[0].aws_ssm_parameter.neptune_graph_database_name=${SSM_PATH}"$'\n'
+              echo "  📥 Queued: Enterprise Memory neptune graph_database_name SSM param"
+            fi
+          fi
+
+          # Canvas + Control Tower cross-product: Keycloak audience mapper
+          if [ "${{ needs.resolve-products.outputs.enable_canvas }}" == "true" ] && \
+             [ "${{ needs.resolve-products.outputs.enable_control_tower }}" == "true" ]; then
+            echo "  🔑 Looking up Keycloak mapper ID..."
+
+            KEYCLOAK_URL=$(aws ssm get-parameter \
+              --name "/${{ inputs.environment }}/riai/keycloak/external_url" \
+              --query "Parameter.Value" --output text 2>/dev/null || echo "")
+            REALM=$(aws ssm get-parameter \
+              --name "/${{ inputs.environment }}/riai/keycloak/realm_name" \
+              --query "Parameter.Value" --output text 2>/dev/null || echo "")
+            ADMIN_USER=$(aws ssm get-parameter \
+              --name "/${{ inputs.environment }}/riai/keycloak/admin_user" \
+              --query "Parameter.Value" --output text 2>/dev/null || echo "")
+
+            if [ -n "$KEYCLOAK_URL" ] && [ -n "$REALM" ] && [ -n "$ADMIN_USER" ]; then
+              TOKEN=$(curl -sf --max-time 30 -X POST \
+                "${KEYCLOAK_URL}/realms/master/protocol/openid-connect/token" \
+                -H "Content-Type: application/x-www-form-urlencoded" \
+                --data-urlencode "client_id=admin-cli" \
+                --data-urlencode "username=${ADMIN_USER}" \
+                --data-urlencode "password=${KEYCLOAK_ADMIN_PASSWORD}" \
+                --data-urlencode "grant_type=password" \
+                2>/dev/null | jq -r '.access_token // empty' || echo "")
+
+              if [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ]; then
+                REALM_UUID=$(curl -sf --max-time 15 \
+                  "${KEYCLOAK_URL}/admin/realms/${REALM}" \
+                  -H "Authorization: Bearer ${TOKEN}" 2>/dev/null | jq -r '.id // empty' || echo "")
+
+                CLIENT_UUID=$(curl -sf --max-time 15 \
+                  "${KEYCLOAK_URL}/admin/realms/${REALM}/clients?clientId=canvas-backend" \
+                  -H "Authorization: Bearer ${TOKEN}" 2>/dev/null | jq -r '.[0].id // empty' || echo "")
+
+                if [ -n "$REALM_UUID" ] && [ -n "$CLIENT_UUID" ]; then
+                  MAPPER_UUID=$(curl -sf --max-time 15 \
+                    "${KEYCLOAK_URL}/admin/realms/${REALM}/clients/${CLIENT_UUID}/protocol-mappers/models" \
+                    -H "Authorization: Bearer ${TOKEN}" 2>/dev/null | \
+                    jq -r '.[] | select(.name=="control-tower-backend-core-audience") | .id // empty' || echo "")
+
+                  if [ -n "$MAPPER_UUID" ]; then
+                    KEYCLOAK_IMPORT_ID="${REALM_UUID}/${CLIENT_UUID}/${MAPPER_UUID}"
+                    IMPORTS="${IMPORTS}keycloak_openid_audience_protocol_mapper.canvas_backend_control_tower_backend_audience[0]=${KEYCLOAK_IMPORT_ID}"$'\n'
+                    echo "  📥 Queued: Keycloak canvas-backend control-tower audience mapper"
+                  else
+                    echo "  ⚠️ Mapper 'control-tower-backend-core-audience' not found in Keycloak, skipping"
+                  fi
+                else
+                  echo "  ⚠️ Could not resolve Keycloak realm/client UUIDs, skipping mapper import"
+                fi
+              else
+                echo "  ⚠️ Could not authenticate to Keycloak, skipping mapper import"
+              fi
+            else
+              echo "  ⚠️ Keycloak SSM parameters not found, skipping mapper import"
+            fi
+          fi
+
+          echo "IMPORTS<<EOF" >> $GITHUB_ENV
+          printf '%s' "$IMPORTS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+          if [ -n "$IMPORTS" ]; then
+            echo ""
+            echo "📋 Resources queued for import:"
+            echo "$IMPORTS"
+          else
+            echo "ℹ️ No resources to import"
+          fi
+
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
@@ -725,8 +832,7 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
-          import-address: ${{ needs.resolve-products.outputs.enable_integration_hub == 'true' && 'module.integration_hub[0].aws_iam_role.ih_agents_forward_eng[0]' || '' }}
-          import-id: ${{ needs.resolve-products.outputs.enable_integration_hub == 'true' && format('{0}-integration-hub-forward-eng-agents-irsa', inputs.environment) || '' }}
+          imports: ${{ env.IMPORTS }}
 
       - name: Export outputs to YAML
         working-directory: ${{ env.WORKING_DIRECTORY }}
