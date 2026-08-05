@@ -261,6 +261,24 @@ kafka_consumer_poll_timeout_seconds  = "1.0"
 # Feature flag — set true in environments where OPA Management is deployed
 enable_opa_management = true
 
+# ── OPA Management Backend Pod Resources & Replicas ────────────────────────────
+opa_management_backend_resources = {
+  requests_cpu    = "100m"
+  requests_memory = "256Mi"
+  limits_cpu      = "500m"
+  limits_memory   = "512Mi"
+}
+opa_management_backend_replicas = 1
+
+# ── OPA Management Web (Frontend) Pod Resources & Replicas ─────────────────────
+opa_management_web_resources = {
+  requests_cpu    = "50m"
+  requests_memory = "128Mi"
+  limits_cpu      = "250m"
+  limits_memory   = "256Mi"
+}
+opa_management_web_replicas = 1
+
 # ── Observability & pod sizing ────────────────────────────────────────────────
 opa_management_log_level                 = "INFO"
 opa_management_consumer_replicas         = 1
