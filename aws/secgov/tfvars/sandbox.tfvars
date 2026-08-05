@@ -33,6 +33,24 @@ kafka_topic_min_insync_replicas = 1
 # Audit - Keep jobs longer for debugging
 db_init_job_ttl_seconds = 600
 
+# ── OPA Management Pod Resources (Sandbox - Minimal) ────────────────────────
+# Sandbox uses minimal resources for testing
+opa_management_backend_resources = {
+  requests_cpu    = "50m"
+  requests_memory = "128Mi"
+  limits_cpu      = "200m"
+  limits_memory   = "256Mi"
+}
+opa_management_backend_replicas = 1
+
+opa_management_web_resources = {
+  requests_cpu    = "25m"
+  requests_memory = "64Mi"
+  limits_cpu      = "100m"
+  limits_memory   = "128Mi"
+}
+opa_management_web_replicas = 1
+
 # =============================================================================
 # Shared Application Configuration — Sandbox Overrides
 # =============================================================================

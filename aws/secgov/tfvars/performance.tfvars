@@ -14,6 +14,24 @@ kafka_topic_replication_factor  = 3
 kafka_topic_retention_ms        = 1209600000  # 14 days
 kafka_topic_min_insync_replicas = 2
 
+# ── OPA Management Pod Resources (Performance - High Capacity) ──────────────
+# Performance testing environment uses high capacity for stress testing
+opa_management_backend_resources = {
+  requests_cpu    = "500m"
+  requests_memory = "1Gi"
+  limits_cpu      = "2000m"
+  limits_memory   = "2Gi"
+}
+opa_management_backend_replicas = 2
+
+opa_management_web_resources = {
+  requests_cpu    = "200m"
+  requests_memory = "512Mi"
+  limits_cpu      = "1000m"
+  limits_memory   = "1Gi"
+}
+opa_management_web_replicas = 2
+
 # =============================================================================
 # Shared Application Configuration — Performance Overrides
 # =============================================================================

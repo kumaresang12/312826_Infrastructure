@@ -1717,66 +1717,130 @@ resource "aws_ssm_parameter" "opa_mgmt_kafka_ssl_ca_location" {
 }
 
 # ── Pod Resources & Scaling ──────────────────────────────────────────────────
+# Separated by component: backend and web (frontend)
 
-resource "aws_ssm_parameter" "opa_mgmt_requests_cpu" {
+# Backend resources
+resource "aws_ssm_parameter" "opa_management_backend_requests_cpu" {
   count = var.enable_opa_management ? 1 : 0
 
-  name        = "${local.ssm_prefix}/opa-management/requests_cpu"
+  name        = "${local.ssm_prefix}/opa-management/backend_requests_cpu"
   type        = "String"
-  value       = var.opa_mgmt_resources.requests_cpu
-  description = "CPU request for OPA Management backend pods (CPU_REQUEST)"
+  value       = var.opa_management_backend_resources.requests_cpu
+  description = "CPU request for OPA Management backend pods (OPA_MANAGEMENT_BACKEND_REQUESTS_CPU)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "opa_mgmt_requests_memory" {
+resource "aws_ssm_parameter" "opa_management_backend_requests_memory" {
   count = var.enable_opa_management ? 1 : 0
 
-  name        = "${local.ssm_prefix}/opa-management/requests_memory"
+  name        = "${local.ssm_prefix}/opa-management/backend_requests_memory"
   type        = "String"
-  value       = var.opa_mgmt_resources.requests_memory
-  description = "Memory request for OPA Management backend pods (MEMORY_REQUEST)"
+  value       = var.opa_management_backend_resources.requests_memory
+  description = "Memory request for OPA Management backend pods (OPA_MANAGEMENT_BACKEND_REQUESTS_MEMORY)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "opa_mgmt_limits_cpu" {
+resource "aws_ssm_parameter" "opa_management_backend_limits_cpu" {
   count = var.enable_opa_management ? 1 : 0
 
-  name        = "${local.ssm_prefix}/opa-management/limits_cpu"
+  name        = "${local.ssm_prefix}/opa-management/backend_limits_cpu"
   type        = "String"
-  value       = var.opa_mgmt_resources.limits_cpu
-  description = "CPU limit for OPA Management backend pods (CPU_LIMIT)"
+  value       = var.opa_management_backend_resources.limits_cpu
+  description = "CPU limit for OPA Management backend pods (OPA_MANAGEMENT_BACKEND_LIMITS_CPU)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "opa_mgmt_limits_memory" {
+resource "aws_ssm_parameter" "opa_management_backend_limits_memory" {
   count = var.enable_opa_management ? 1 : 0
 
-  name        = "${local.ssm_prefix}/opa-management/limits_memory"
+  name        = "${local.ssm_prefix}/opa-management/backend_limits_memory"
   type        = "String"
-  value       = var.opa_mgmt_resources.limits_memory
-  description = "Memory limit for OPA Management backend pods (MEMORY_LIMIT)"
+  value       = var.opa_management_backend_resources.limits_memory
+  description = "Memory limit for OPA Management backend pods (OPA_MANAGEMENT_BACKEND_LIMITS_MEMORY)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "opa_mgmt_replicas" {
+resource "aws_ssm_parameter" "opa_management_backend_replicas" {
   count = var.enable_opa_management ? 1 : 0
 
-  name        = "${local.ssm_prefix}/opa-management/replicas"
+  name        = "${local.ssm_prefix}/opa-management/backend_replicas"
   type        = "String"
-  value       = tostring(var.opa_mgmt_replicas)
-  description = "Number of OPA Management backend pod replicas (REPLICAS)"
+  value       = tostring(var.opa_management_backend_replicas)
+  description = "Number of OPA Management backend pod replicas (OPA_MANAGEMENT_BACKEND_REPLICAS)"
   overwrite   = true
 
   tags = local.common_tags
 }
+
+# Web (Frontend) resources
+resource "aws_ssm_parameter" "opa_management_web_requests_cpu" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/web_requests_cpu"
+  type        = "String"
+  value       = var.opa_management_web_resources.requests_cpu
+  description = "CPU request for OPA Management web (frontend) pods (OPA_MANAGEMENT_WEB_REQUESTS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_web_requests_memory" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/web_requests_memory"
+  type        = "String"
+  value       = var.opa_management_web_resources.requests_memory
+  description = "Memory request for OPA Management web (frontend) pods (OPA_MANAGEMENT_WEB_REQUESTS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_web_limits_cpu" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/web_limits_cpu"
+  type        = "String"
+  value       = var.opa_management_web_resources.limits_cpu
+  description = "CPU limit for OPA Management web (frontend) pods (OPA_MANAGEMENT_WEB_LIMITS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_web_limits_memory" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/web_limits_memory"
+  type        = "String"
+  value       = var.opa_management_web_resources.limits_memory
+  description = "Memory limit for OPA Management web (frontend) pods (OPA_MANAGEMENT_WEB_LIMITS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_web_replicas" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/web_replicas"
+  type        = "String"
+  value       = tostring(var.opa_management_web_replicas)
+  description = "Number of OPA Management web (frontend) pod replicas (OPA_MANAGEMENT_WEB_REPLICAS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 
 # ── Kafka Signal Topics (OPA Management backend) ─────────────────────────────
 
