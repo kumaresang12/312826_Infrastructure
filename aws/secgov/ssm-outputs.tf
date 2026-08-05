@@ -980,7 +980,7 @@ resource "aws_ssm_parameter" "secgov_kafka_ssl_certificate_location" {
   #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
   name        = "${local.ssm_prefix}/secgov/kafka/ssl_certificate_location"
   type        = "SecureString"
-  value       = var.kafka_ssl_certificate_location
+  value       = var.kafka_ssl_certificate_location != "" ? var.kafka_ssl_certificate_location : "not-configured"
   description = "Client TLS certificate path/PEM for Kafka mTLS (KAFKA_SSL_CERTIFICATE_LOCATION)"
   overwrite   = true
 
@@ -991,7 +991,7 @@ resource "aws_ssm_parameter" "secgov_kafka_ssl_key_location" {
   #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
   name        = "${local.ssm_prefix}/secgov/kafka/ssl_key_location"
   type        = "SecureString"
-  value       = var.kafka_ssl_key_location
+  value       = var.kafka_ssl_key_location != "" ? var.kafka_ssl_key_location : "not-configured"
   description = "Client TLS private key path/PEM for Kafka mTLS (KAFKA_SSL_KEY_LOCATION)"
   overwrite   = true
 
@@ -1002,7 +1002,7 @@ resource "aws_ssm_parameter" "secgov_kafka_ssl_key_password" {
   #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
   name        = "${local.ssm_prefix}/secgov/kafka/ssl_key_password"
   type        = "SecureString"
-  value       = var.kafka_ssl_key_password
+  value       = var.kafka_ssl_key_password != "" ? var.kafka_ssl_key_password : "not-configured"
   description = "Password for the Kafka client TLS private key (KAFKA_SSL_KEY_PASSWORD)"
   overwrite   = true
 
@@ -1525,12 +1525,9 @@ resource "aws_ssm_parameter" "opa_mgmt_github_api_url" {
 }
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key_path" {
-  # Only created when a file-based key path is provided (empty string = inline key used instead)
-  count = var.enable_opa_management ? 1 : 0
-
   name        = "${local.ssm_prefix}/opa-management/github_app_private_key_path"
   type        = "String"
-  value       = var.opa_mgmt_github_app_private_key_path
+  value       = var.opa_mgmt_github_app_private_key_path != "" ? var.opa_mgmt_github_app_private_key_path : "not-configured"
   description = "Path to GitHub App private key file inside the container (GITHUB_APP_PRIVATE_KEY_PATH)"
   overwrite   = true
 

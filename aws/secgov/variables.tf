@@ -668,20 +668,20 @@ variable "secgov_postgres_table_evidence_packs" {
 variable "kafka_ssl_certificate_location" {
   description = "Path or PEM content for the client TLS certificate (KAFKA_SSL_CERTIFICATE_LOCATION). Empty in PLAINTEXT/SASL_PLAINTEXT environments."
   type        = string
-  default     = "sample"
+  default     = "not-configured"
 }
 
 variable "kafka_ssl_key_location" {
   description = "Path or PEM content for the client TLS key (KAFKA_SSL_KEY_LOCATION). Empty in PLAINTEXT/SASL_PLAINTEXT environments."
   type        = string
-  default     = "sample"
+  default     = "not-configured"
 }
 
 variable "kafka_ssl_key_password" {
   description = "Password for the client TLS key (KAFKA_SSL_KEY_PASSWORD). Written as SecureString; only created when non-empty."
   type        = string
   sensitive   = true
-  default     = "sample"
+  default     = "not-configured"
 }
 
 # =============================================================================
@@ -1269,7 +1269,7 @@ variable "opa_mgmt_github_api_url" {
 variable "opa_mgmt_github_app_private_key_path" {
   description = "Path to GitHub App private key file inside the container — leave empty when using GITHUB_APP_PRIVATE_KEY env var (GITHUB_APP_PRIVATE_KEY_PATH)"
   type        = string
-  default     = "default"
+  default     = "not-configured"
 }
 
 # ── Keycloak (OPA Management–specific) ───────────────────────────────────────
