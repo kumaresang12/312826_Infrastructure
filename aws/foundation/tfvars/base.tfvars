@@ -77,6 +77,11 @@ eks_addons_versions = {
   "aws-ebs-csi-driver"              = "v1.56.0-eksbuild.1"
 }
 
+# Attach a launch template to permanently set HttpPutResponseHopLimit=2 on all nodes.
+# Requires a full node group replacement — only enable during a planned maintenance window.
+# Set to true in the target environment's tfvars when ready to apply.
+eks_enable_imds_hop_limit_fix = false
+
 # =============================================================================
 # EFS Configuration
 # =============================================================================

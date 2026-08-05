@@ -81,7 +81,8 @@ module "eks" {
   desired_size      = var.eks_desired_size
   max_size          = var.eks_max_size
   min_size          = var.eks_min_size
-  disk_size         = var.eks_disk_size
+  disk_size                 = var.eks_disk_size
+  enable_imds_hop_limit_fix = var.eks_enable_imds_hop_limit_fix
 
   # EKS Add-ons configuration
   enable_coredns                  = var.eks_enable_coredns
