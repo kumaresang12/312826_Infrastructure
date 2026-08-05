@@ -621,16 +621,6 @@ jobs:
           eks-cluster-name: ${{ needs.opentofu-plan.outputs.eks_cluster_name }}
           aws-region: ${{ vars.AWS_REGION }}
 
-      - name: OpenTofu Init
-        uses: ./.github/actions/opentofu-init
-        with:
-          working-directory: ${{ env.WORKING_DIRECTORY }}
-          application-name: ${{ env.APPLICATION_NAME }}
-          environment: ${{ inputs.environment }}
-          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
-          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
-          aws-region: ${{ vars.AWS_REGION }}
-
       - name: Build Product Variables
         id: products
         run: |
@@ -708,127 +698,6 @@ jobs:
           
           echo "🎯 Enabled Products: ${{ needs.resolve-products.outputs.enabled_products }}"
 
-      - name: Resolve Import IDs
-        id: resolve-imports
-        env:
-          KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
-        run: |
-          IMPORTS=""
-
-          # Integration Hub: Forward Eng Agents IRSA role
-          if [ "${{ needs.resolve-products.outputs.enable_integration_hub }}" == "true" ]; then
-            ROLE="${{ inputs.environment }}-integration-hub-forward-eng-agents-irsa"
-            if aws iam get-role --role-name "$ROLE" > /dev/null 2>&1; then
-              IMPORTS="${IMPORTS}module.integration_hub[0].aws_iam_role.ih_agents_forward_eng[0]=${ROLE}"$'\n'
-              echo "  📥 Queued: Integration Hub forward-eng agents IRSA (${ROLE})"
-            fi
-          fi
-
-          # Enterprise Memory: Cognee Backend IRSA + Neptune SSM params
-          if [ "${{ needs.resolve-products.outputs.enable_enterprise_memory }}" == "true" ]; then
-            ROLE="${{ inputs.environment }}-cognee-backend-irsa"
-            if aws iam get-role --role-name "$ROLE" > /dev/null 2>&1; then
-              IMPORTS="${IMPORTS}module.enterprise_memory[0].aws_iam_role.cognee_backend=${ROLE}"$'\n'
-              echo "  📥 Queued: Enterprise Memory cognee-backend IRSA (${ROLE})"
-            fi
-
-            SSM_PATH="/${{ inputs.environment }}/riai/enterprise_memory/cognee/irsa/role_arn"
-            if aws ssm get-parameter --name "$SSM_PATH" > /dev/null 2>&1; then
-              IMPORTS="${IMPORTS}module.enterprise_memory[0].aws_ssm_parameter.cognee_irsa_role_arn=${SSM_PATH}"$'\n'
-              echo "  📥 Queued: Enterprise Memory cognee IRSA role_arn SSM param"
-            fi
-
-            SSM_PATH="/${{ inputs.environment }}/riai/enterprise_memory/neptune/graph_id"
-            if aws ssm get-parameter --name "$SSM_PATH" > /dev/null 2>&1; then
-              IMPORTS="${IMPORTS}module.enterprise_memory[0].aws_ssm_parameter.neptune_graph_id=${SSM_PATH}"$'\n'
-              echo "  📥 Queued: Enterprise Memory neptune graph_id SSM param"
-            fi
-
-            SSM_PATH="/${{ inputs.environment }}/riai/enterprise_memory/neptune/graph_database_name"
-            if aws ssm get-parameter --name "$SSM_PATH" > /dev/null 2>&1; then
-              IMPORTS="${IMPORTS}module.enterprise_memory[0].aws_ssm_parameter.neptune_graph_database_name=${SSM_PATH}"$'\n'
-              echo "  📥 Queued: Enterprise Memory neptune graph_database_name SSM param"
-            fi
-          fi
-
-          # Canvas + Control Tower cross-product: Keycloak audience mapper
-          if [ "${{ needs.resolve-products.outputs.enable_canvas }}" == "true" ] && \
-             [ "${{ needs.resolve-products.outputs.enable_control_tower }}" == "true" ]; then
-            echo "  🔑 Looking up Keycloak mapper ID..."
-
-            KEYCLOAK_URL=$(aws ssm get-parameter \
-              --name "/${{ inputs.environment }}/riai/keycloak/external_url" \
-              --query "Parameter.Value" --output text 2>/dev/null || echo "")
-            REALM=$(aws ssm get-parameter \
-              --name "/${{ inputs.environment }}/riai/keycloak/realm_name" \
-              --query "Parameter.Value" --output text 2>/dev/null || echo "")
-            ADMIN_USER=$(aws ssm get-parameter \
-              --name "/${{ inputs.environment }}/riai/keycloak/admin_user" \
-              --query "Parameter.Value" --output text 2>/dev/null || echo "")
-
-            if [ -n "$KEYCLOAK_URL" ] && [ -n "$REALM" ] && [ -n "$ADMIN_USER" ]; then
-              TOKEN=$(curl -sf --max-time 30 -X POST \
-                "${KEYCLOAK_URL}/realms/master/protocol/openid-connect/token" \
-                -H "Content-Type: application/x-www-form-urlencoded" \
-                --data-urlencode "client_id=admin-cli" \
-                --data-urlencode "username=${ADMIN_USER}" \
-                --data-urlencode "password=${KEYCLOAK_ADMIN_PASSWORD}" \
-                --data-urlencode "grant_type=password" \
-                2>/dev/null | jq -r '.access_token // empty' || echo "")
-
-              if [ -n "$TOKEN" ] && [ "$TOKEN" != "null" ]; then
-                # Search all clients in the realm for the mapper by name
-                # This avoids hardcoding the canvas-backend client_id (which may include an env prefix)
-                echo "  🔍 Searching all clients for mapper 'control-tower-backend-core-audience'..."
-                ALL_CLIENT_UUIDS=$(curl -sf --max-time 30 \
-                  "${KEYCLOAK_URL}/admin/realms/${REALM}/clients?max=200" \
-                  -H "Authorization: Bearer ${TOKEN}" 2>/dev/null | jq -r '.[].id' || echo "")
-
-                MAPPER_CLIENT_UUID=""
-                MAPPER_UUID=""
-                for CID in $ALL_CLIENT_UUIDS; do
-                  MID=$(curl -sf --max-time 10 \
-                    "${KEYCLOAK_URL}/admin/realms/${REALM}/clients/${CID}/protocol-mappers/models" \
-                    -H "Authorization: Bearer ${TOKEN}" 2>/dev/null | \
-                    jq -r '.[] | select(.name=="control-tower-backend-core-audience") | .id // empty' || echo "")
-                  if [ -n "$MID" ]; then
-                    MAPPER_CLIENT_UUID="$CID"
-                    MAPPER_UUID="$MID"
-                    echo "  ✅ Found mapper in client UUID: ${CID}"
-                    break
-                  fi
-                done
-
-                if [ -n "$MAPPER_CLIENT_UUID" ] && [ -n "$MAPPER_UUID" ]; then
-                  # Import ID format for keycloak_openid_audience_protocol_mapper:
-                  #   {realmId}/client/{clientUUID}/{mapperUUID}
-                  # realm_id = Keycloak realm name (from SSM), matching local.keycloak_realm_name in Tofu
-                  KEYCLOAK_IMPORT_ID="${REALM}/client/${MAPPER_CLIENT_UUID}/${MAPPER_UUID}"
-                  IMPORTS="${IMPORTS}keycloak_openid_audience_protocol_mapper.canvas_backend_control_tower_backend_audience[0]=${KEYCLOAK_IMPORT_ID}"$'\n'
-                  echo "  📥 Queued: Keycloak canvas-backend control-tower audience mapper (${KEYCLOAK_IMPORT_ID})"
-                else
-                  echo "  ⚠️ Mapper 'control-tower-backend-core-audience' not found in any client, skipping"
-                fi
-              else
-                echo "  ⚠️ Could not authenticate to Keycloak, skipping mapper import"
-              fi
-            else
-              echo "  ⚠️ Keycloak SSM parameters not found, skipping mapper import"
-            fi
-          fi
-
-          echo "IMPORTS<<EOF" >> $GITHUB_ENV
-          printf '%s' "$IMPORTS" >> $GITHUB_ENV
-          echo "EOF" >> $GITHUB_ENV
-
-          if [ -n "$IMPORTS" ]; then
-            echo ""
-            echo "📋 Resources queued for import:"
-            echo "$IMPORTS"
-          else
-            echo "ℹ️ No resources to import"
-          fi
-
       - name: OpenTofu Apply
         uses: ./.github/actions/opentofu-apply
         with:
@@ -846,7 +715,6 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: ${{ inputs.ot_command_arguments }}
-          imports: ${{ env.IMPORTS }}
 
       - name: Export outputs to YAML
         working-directory: ${{ env.WORKING_DIRECTORY }}

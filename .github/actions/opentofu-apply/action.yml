@@ -97,11 +97,6 @@ inputs:
     required: false
     default: 'true'
 
-  imports:
-    description: 'Newline-separated list of resources to import (format: tofu_address=cloud_resource_id). Skipped when empty.'
-    required: false
-    default: ''
-
 outputs:
   applied:
     description: 'Whether apply was successful'
@@ -153,74 +148,6 @@ runs:
           -backend-config="encrypt=true"
         
         echo "✅ OpenTofu initialized"
-
-    - name: OpenTofu Import (if required)
-      if: inputs.imports != ''
-      shell: bash
-      working-directory: ${{ inputs.working-directory }}
-      env:
-        IMPORTS_LIST: ${{ inputs.imports }}
-      run: |
-        ENV_TYPE="${{ inputs.environment-type }}"
-
-        # Determine tfvars file matching Regenerate Plan logic
-        case "$ENV_TYPE" in
-          sandbox)     TF_VARS_FILE="tfvars/sandbox.tfvars" ;;
-          development) TF_VARS_FILE="tfvars/development.tfvars" ;;
-          test)        TF_VARS_FILE="tfvars/test.tfvars" ;;
-          performance) TF_VARS_FILE="tfvars/performance.tfvars" ;;
-          production)  TF_VARS_FILE="tfvars/production.tfvars" ;;
-          *)           TF_VARS_FILE="tfvars/sandbox.tfvars" ;;
-        esac
-
-        # Environment-specific override (same sanitization as Regenerate Plan)
-        ENV_NAME='${{ inputs.environment }}'
-        SAFE_ENV_NAME="${ENV_NAME##*/}"
-        SAFE_ENV_NAME="${SAFE_ENV_NAME//[^A-Za-z0-9._-]/}"
-        ENV_SPECIFIC_FILE="tfvars/${SAFE_ENV_NAME}.tfvars"
-
-        # Build var args (mirrors Regenerate Plan)
-        IMPORT_ARGS=(
-          -var-file="tfvars/base.tfvars"
-          -var-file="${TF_VARS_FILE}"
-        )
-        if [ -f "${ENV_SPECIFIC_FILE}" ]; then
-          IMPORT_ARGS+=(-var-file="${ENV_SPECIFIC_FILE}")
-        fi
-        IMPORT_ARGS+=(
-          -var="environment_name=${{ inputs.environment }}"
-          -var="aws_region=${{ inputs.aws-region }}"
-          -var="client_id=${{ inputs.client-id }}"
-          -var="product=${{ inputs.product }}"
-          -var="owner=${{ inputs.owner }}"
-        )
-        if [ -n "${{ inputs.managed-by }}" ]; then
-          IMPORT_ARGS+=(-var="managed_by=${{ inputs.managed-by }}")
-        fi
-        if [ -n "${{ inputs.additional-vars }}" ]; then
-          while IFS= read -r var_line; do
-            [ -n "$var_line" ] && IMPORT_ARGS+=(-var="$var_line")
-          done <<< "${{ inputs.additional-vars }}"
-        fi
-
-        # Process each address=id pair
-        while IFS= read -r import_line; do
-          # Skip blank lines
-          [ -z "$import_line" ] && continue
-
-          RESOURCE_ADDRESS="${import_line%%=*}"
-          RESOURCE_ID="${import_line#*=}"
-
-          echo "🔍 Checking if '${RESOURCE_ADDRESS}' is already in Tofu state..."
-          if tofu state show "${RESOURCE_ADDRESS}" > /dev/null 2>&1; then
-            echo "✅ '${RESOURCE_ADDRESS}' already in state, skipping"
-            continue
-          fi
-
-          echo "📥 Importing '${RESOURCE_ID}' as '${RESOURCE_ADDRESS}'..."
-          tofu import "${IMPORT_ARGS[@]}" "${RESOURCE_ADDRESS}" "${RESOURCE_ID}"
-          echo "✅ Import completed: ${RESOURCE_ADDRESS}"
-        done <<< "$IMPORTS_LIST"
 
     - name: Regenerate Plan
       id: plan
