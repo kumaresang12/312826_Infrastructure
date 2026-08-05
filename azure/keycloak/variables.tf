@@ -248,6 +248,12 @@ variable "appgw_ssl_cert_name" {
   default     = ""
 }
 
+variable "appgw_rewrite_rule_set_name" {
+  description = "Name of the App Gateway rewrite rule set that injects the HSTS response header (created in azure/foundation). Applied only when appgw_ssl_cert_name is set. Must match azure/foundation app_gateway_rewrite_rule_set_name."
+  type        = string
+  default     = "security-response-headers"
+}
+
 # =============================================================================
 # Tagging Configuration
 # =============================================================================

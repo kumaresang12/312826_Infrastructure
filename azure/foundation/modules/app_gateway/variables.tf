@@ -53,6 +53,18 @@ variable "waf_mode" {
   default = "Detection"
 }
 
+variable "rewrite_rule_set_name" {
+  type        = string
+  default     = "security-response-headers"
+  description = "Name of the rewrite rule set that injects security response headers (HSTS). AGIC ingresses reference it via the appgw.ingress.kubernetes.io/rewrite-rule-set annotation."
+}
+
+variable "hsts_header_value" {
+  type        = string
+  default     = "max-age=31536000; includeSubDomains"
+  description = "Value for the Strict-Transport-Security (HSTS) response header. max-age must be >= 31536000 to satisfy the Accenture Application Security Standard."
+}
+
 variable "tags" {
   type    = map(string)
   default = {}

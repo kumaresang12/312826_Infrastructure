@@ -146,8 +146,6 @@ resource "keycloak_realm" "riai" {
   access_token_lifespan_for_implicit_flow  = "15m"
   sso_session_idle_timeout                 = "30m"
   sso_session_max_lifespan                 = "10h"
-  client_session_idle_timeout              = "30m"
-  client_session_max_lifespan              = "10h"
   offline_session_idle_timeout             = "720h"
   offline_session_max_lifespan_enabled     = false
   access_code_lifespan                     = "1m"
