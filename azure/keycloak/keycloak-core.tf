@@ -106,9 +106,10 @@ resource "kubectl_manifest" "keycloak_ingress" {
   count = var.enable_ingress ? 1 : 0
 
   yaml_body = templatefile("${path.module}/keycloak-config/keycloak-ingress.yaml.tftpl", {
-    namespace           = kubernetes_namespace.keycloak.metadata[0].name
-    service_port        = var.keycloak_service_port
-    appgw_ssl_cert_name = var.appgw_ssl_cert_name
+    namespace                   = kubernetes_namespace.keycloak.metadata[0].name
+    service_port                = var.keycloak_service_port
+    appgw_ssl_cert_name         = var.appgw_ssl_cert_name
+    appgw_rewrite_rule_set_name = var.appgw_rewrite_rule_set_name
   })
 
   depends_on = [

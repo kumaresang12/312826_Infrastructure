@@ -7,7 +7,7 @@
 #
 # Secret names follow the step-3 convention:
 #   ${environment_name}-${client_id}-network-<key>
-# e.g. devops18-riai-network-aks-subnet-id
+# e.g. devops03-riai-network-aks-subnet-id
 # =============================================================================
 
 locals {

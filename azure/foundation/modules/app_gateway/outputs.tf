@@ -21,3 +21,8 @@ output "public_ip_address" {
 output "waf_policy_id" {
   value = var.enable_waf ? azurerm_web_application_firewall_policy.agw[0].id : ""
 }
+
+output "rewrite_rule_set_name" {
+  value       = var.rewrite_rule_set_name
+  description = "Name of the security-headers rewrite rule set; ingresses reference it via appgw.ingress.kubernetes.io/rewrite-rule-set."
+}

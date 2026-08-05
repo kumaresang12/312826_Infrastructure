@@ -96,6 +96,9 @@ module "app_gateway" {
   enable_waf   = var.app_gateway_enable_waf
   waf_mode     = var.app_gateway_waf_mode
 
+  rewrite_rule_set_name = var.app_gateway_rewrite_rule_set_name
+  hsts_header_value     = var.app_gateway_hsts_header_value
+
   tags = local.common_tags
 
   depends_on = [azurerm_resource_group.main]

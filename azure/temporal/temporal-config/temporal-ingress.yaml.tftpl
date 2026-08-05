@@ -30,6 +30,9 @@ metadata:
 %{ if appgw_ssl_cert_name != "" ~}
     appgw.ingress.kubernetes.io/appgw-ssl-certificate: "${appgw_ssl_cert_name}"
     appgw.ingress.kubernetes.io/ssl-redirect: "true"
+    # Attach the gateway's HSTS rewrite rule set so responses carry
+    # Strict-Transport-Security (Accenture Application Security Standard).
+    appgw.ingress.kubernetes.io/rewrite-rule-set: "${appgw_rewrite_rule_set_name}"
 %{ endif ~}
 spec:
   rules:
