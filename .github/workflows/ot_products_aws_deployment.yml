@@ -732,6 +732,12 @@ jobs:
               echo "  📥 Queued: Enterprise Memory cognee-backend IRSA (${ROLE})"
             fi
 
+            SSM_PATH="/${{ inputs.environment }}/riai/enterprise_memory/cognee/irsa/role_arn"
+            if aws ssm get-parameter --name "$SSM_PATH" > /dev/null 2>&1; then
+              IMPORTS="${IMPORTS}module.enterprise_memory[0].aws_ssm_parameter.cognee_irsa_role_arn=${SSM_PATH}"$'\n'
+              echo "  📥 Queued: Enterprise Memory cognee IRSA role_arn SSM param"
+            fi
+
             SSM_PATH="/${{ inputs.environment }}/riai/enterprise_memory/neptune/graph_id"
             if aws ssm get-parameter --name "$SSM_PATH" > /dev/null 2>&1; then
               IMPORTS="${IMPORTS}module.enterprise_memory[0].aws_ssm_parameter.neptune_graph_id=${SSM_PATH}"$'\n'

@@ -625,6 +625,7 @@ data "aws_iam_policy_document" "iam_access" {
       "iam:DeleteRole",
       "iam:GetRole",
       "iam:UpdateRole",
+      "iam:UpdateRoleDescription",
       "iam:TagRole",
       "iam:UntagRole",
       "iam:ListRoleTags",

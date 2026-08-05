@@ -67,10 +67,6 @@ resource "aws_iam_role" "cognee_backend" {
   tags = merge(local.module_tags, {
     Name = "${var.environment_name}-cognee-backend-irsa"
   })
-
-  lifecycle {
-    ignore_changes = [description]
-  }
 }
 
 
