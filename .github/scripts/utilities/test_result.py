@@ -98,9 +98,10 @@ class TestResult:
             rendered_status = self.__render_status(status.value)
             formatted_response_time = f" [{result['response_time_ms']} ms]" if result["response_time_ms"] is not None else ""
 
-            row = f"| {rendered_status} {formatted_check}{formatted_response_time}"
+            row = f"| {rendered_status} {formatted_check}"
             if result["details"]:
                 row += f" -> [{result['details']}]"
+            row += formatted_response_time
 
             self.__logger.info(row)
 
