@@ -1384,7 +1384,7 @@ def keycloak_auth_flow_main() -> None:
                     )
 
     # Print all results and return appropriate exit code based on overall success
-    results.print_results()
+    results.print_results(sort_by_test_case=True)
 
     _log_perf_counters()
 

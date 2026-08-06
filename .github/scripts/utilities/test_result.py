@@ -1,7 +1,5 @@
 """Test result tracking for component sanity scripts."""
 import logging
-import os
-import sys
 from enum import Enum
 from threading import Lock
 from typing import cast
@@ -17,11 +15,6 @@ class TestStatus(Enum):
 
 
 class TestResult:
-    _ANSI_RESET = "\033[0m"
-    _ANSI_GREEN = "\033[32m"
-    _ANSI_YELLOW = "\033[33m"
-    _ANSI_RED = "\033[31m"
-
     _ICON_PASSED = "✅"
     _ICON_WARNED = "⚠️"
     _ICON_FAILED = "❌"
@@ -73,19 +66,21 @@ class TestResult:
 
     # --- Reporting ------------------------------------------------------------
 
-    def print_results(self) -> None:
+    def print_results(self, sort_by_test_case: bool = False) -> None:
 
         self.__logger.info("%s%s%s", f"{'=' * 20}", f"{self.__component_name_friendly: ^40}", f"{'=' * 20}")
 
         check_column_width = 30  # Default width if no checks recorded
-        sorted_results = sorted(self.__results.items(), key=self.__result_sort_key)
+        rendered_results = list(self.__results.items())
+        if sort_by_test_case:
+            rendered_results = sorted(rendered_results, key=self.__result_sort_key)
         
         # Dynamically adjust column width based on longest rendered check label.
         # If a test_case is set, render as: "<test_case> : <check_name>" to improve readability of results with multiple test cases.
         # Else render as: "<check_name>" for simplicity when test_case is not used.
-        if sorted_results:
+        if rendered_results:
             rendered_check_names: list[str] = []
-            for check_name, result in sorted_results:
+            for check_name, result in rendered_results:
                 test_case = result.get("test_case")
                 test_case_value = str(test_case) if test_case is not None else ""
                 if test_case_value and test_case_value != "None":
@@ -94,7 +89,7 @@ class TestResult:
                     rendered_check_names.append(check_name)
             check_column_width = max(len(check_name) for check_name in rendered_check_names)
 
-        for check, result in sorted_results:
+        for check, result in rendered_results:
             test_case = result.get("test_case")
             test_case_value = str(test_case) if test_case is not None else ""
             status: TestStatus = result["status"]  # type: ignore[assignment]
@@ -206,7 +201,7 @@ class TestResult:
         return (1, "", check_name)
 
     def __render_status(self, status_value: str) -> str:
-        """Render status symbols with ANSI colors in interactive terminals only."""
+        """Render status symbols without ANSI escapes for clean logs."""
 
         # Determine the appropriate icon for the given status value.
         if status_value == TestStatus.PASSED.value:
@@ -219,17 +214,4 @@ class TestResult:
             icon = self._ICON_SKIPPED
         else:
             return status_value
-
-        if os.getenv("NO_COLOR"):
-            return icon
-        if not getattr(sys.stdout, "isatty", lambda: False)():
-            return icon
-
-        # Render ANSI colors for interactive terminals only.
-        if status_value == TestStatus.PASSED.value:
-            return f"{self._ANSI_GREEN}{icon}{self._ANSI_RESET}"
-        if status_value == TestStatus.WARNED.value:
-            return f"{self._ANSI_YELLOW}{icon}{self._ANSI_RESET}"
-        if status_value == TestStatus.FAILED.value:
-            return f"{self._ANSI_RED}{icon}{self._ANSI_RESET}"
         return icon
