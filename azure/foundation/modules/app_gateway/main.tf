@@ -211,6 +211,27 @@ resource "azurerm_application_gateway" "main" {
         header_value = var.hsts_header_value
       }
     }
+
+    # Keycloak's root "/" -> "/keycloak/" redirect is emitted by Quarkus using the
+    # backend-hostname (backend.internal), which KC_HOSTNAME does not override.
+    # Rewrite such Location headers to a host-relative path so the browser
+    # resolves them against the public host instead of backend.internal.
+    rewrite_rule {
+      name          = "relative-backend-internal-location"
+      rule_sequence = 90
+
+      condition {
+        variable    = "http_resp_Location"
+        pattern     = ".*//backend\\.internal(.*)"
+        ignore_case = true
+        negate      = false
+      }
+
+      response_header_configuration {
+        header_name  = "Location"
+        header_value = "{http_resp_Location_1}"
+      }
+    }
   }
 
   lifecycle {
