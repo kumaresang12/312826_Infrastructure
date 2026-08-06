@@ -122,7 +122,7 @@ resource "aws_eks_fargate_profile" "agent" {
   count = var.enable_agent_substrate ? 1 : 0
 
   cluster_name           = var.agent_cluster_name
-  fargate_profile_name   = "canvas-agents-${var.agent_tier}"
+  fargate_profile_name   = "canvas-agents-${var.environment_name}-${var.agent_tier}"
   pod_execution_role_arn = aws_iam_role.agent_fargate_pod_execution[0].arn
 
   selector {
