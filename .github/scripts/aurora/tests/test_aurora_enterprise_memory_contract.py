@@ -249,6 +249,48 @@ def _write_test_file(root: Path, relative_path: str, content: str) -> None:
 
 
 @contextmanager
+def _terraform_contract_files():
+    """Create minimal Terraform inputs without tracking environment files."""
+    root = Path(__file__).resolve().parent / (
+        f".tmp-terraform-contract-{uuid.uuid4().hex}"
+    )
+    tfvars = root / "enterprise-memory.tfvars"
+    init_script = root / "enterprise-memory-db-init.yaml"
+    _write_test_file(
+        root,
+        tfvars.name,
+        '''
+enterprisememory_databases = {
+  memory = {
+    database_name = "memory_db"
+    db_user       = "memory_role"
+    db_schema     = "memory_schema"
+    db_password   = "must-not-be-extracted"
+  }
+}
+''',
+    )
+    _write_test_file(
+        root,
+        init_script.name,
+        '''
+data:
+  init.sql: |
+    CREATE SCHEMA IF NOT EXISTS ${enterprisememory_db_schema}
+      AUTHORIZATION ${enterprisememory_db_user};
+    GRANT CONNECT ON DATABASE ${database_name}
+      TO ${enterprisememory_db_user};
+    GRANT USAGE, CREATE ON SCHEMA public
+      TO ${enterprisememory_db_user};
+''',
+    )
+    try:
+        yield tfvars, init_script
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
+@contextmanager
 def _application_contract_repositories():
     """Create minimal cross-repository inputs without tracking copied app files."""
     root = Path(__file__).resolve().parent / (
@@ -417,14 +459,11 @@ CREATE TABLE IF NOT EXISTS {schema}.policy_templates (
 
 def test_contract_loader_extracts_values_and_grants_without_password():
     module = _load_module()
-    fixtures = Path(__file__).resolve().parent / "fixtures"
-    tfvars = fixtures / "enterprise-memory.tfvars"
-    init_script = fixtures / "enterprise-memory-db-init.yaml"
-
-    contracts = module.load_enterprise_memory_database_contract(
-        [tfvars],
-        init_script,
-    )
+    with _terraform_contract_files() as (tfvars, init_script):
+        contracts = module.load_enterprise_memory_database_contract(
+            [tfvars],
+            init_script,
+        )
 
     assert contracts == _contract()
     assert "must-not-be-extracted" not in repr(contracts)

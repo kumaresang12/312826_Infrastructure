@@ -10,7 +10,9 @@ import sys
 import os
 import csv
 import inspect
+import shutil
 import unittest.mock
+import uuid
 from pathlib import Path
 
 # Ensure the utilities module is importable
@@ -7157,17 +7159,49 @@ def test_opa_schema_template_and_prompts_are_safe():
 
 
 def test_extract_tfvars_object_map_uses_precedence_and_field_allowlist():
-    fixture_root = (
-        Path(__file__).resolve().parent / "fixtures" / "tfvars-precedence"
+    fixture_root = Path(__file__).resolve().parent / (
+        f".tmp-tfvars-precedence-{uuid.uuid4().hex}"
     )
-    base = fixture_root / "tfvars" / "base.tfvars"
-    override = fixture_root / "tfvars" / "development.tfvars"
+    try:
+        tfvars_dir = fixture_root / "tfvars"
+        tfvars_dir.mkdir(parents=True)
+        base = tfvars_dir / "base.tfvars"
+        override = tfvars_dir / "development.tfvars"
+        base.write_text(
+            '''
+example_databases = {
+  primary = {
+    database_name = "base_db"
+    db_user       = "base_role"
+    db_schema     = "base_schema"
+    db_password   = "never-return-this"
+  }
+}
+'''.strip(),
+            encoding="utf-8",
+        )
+        override.write_text(
+            '''
+# A brace in a comment must not terminate extraction: }
+example_databases = {
+  "override-entry" = {
+    database_name = "override_db"
+    db_user       = "override_role"
+    db_schema     = "override_schema"
+    note          = "ignored { field }"
+  }
+}
+'''.strip(),
+            encoding="utf-8",
+        )
 
-    extracted = ec.extract_tfvars_object_map(
-        [base, override],
-        "example_databases",
-        {"database_name", "db_user", "db_schema"},
-    )
+        extracted = ec.extract_tfvars_object_map(
+            [base, override],
+            "example_databases",
+            {"database_name", "db_user", "db_schema"},
+        )
+    finally:
+        shutil.rmtree(fixture_root, ignore_errors=True)
 
     assert extracted == {
         "override-entry": {
@@ -7180,19 +7214,28 @@ def test_extract_tfvars_object_map_uses_precedence_and_field_allowlist():
 
 
 def test_resolve_tfvars_files_matches_deployment_order():
-    fixture_root = (
-        Path(__file__).resolve().parent / "fixtures" / "tfvars-precedence"
+    fixture_root = Path(__file__).resolve().parent / (
+        f".tmp-tfvars-resolution-{uuid.uuid4().hex}"
     )
-    tfvars_dir = fixture_root / "tfvars"
+    try:
+        tfvars_dir = fixture_root / "tfvars"
+        tfvars_dir.mkdir(parents=True)
+        for name in ("base.tfvars", "development.tfvars", "demo01.tfvars"):
+            (tfvars_dir / name).write_text(
+                "# temporary test input\n",
+                encoding="utf-8",
+            )
 
-    resolved = ec.resolve_tfvars_files(
-        fixture_root,
-        environment_type="development",
-        environment_name="demo01",
-    )
+        resolved = ec.resolve_tfvars_files(
+            fixture_root,
+            environment_type="development",
+            environment_name="demo01",
+        )
 
-    assert resolved == [
-        tfvars_dir / "base.tfvars",
-        tfvars_dir / "development.tfvars",
-        tfvars_dir / "demo01.tfvars",
-    ]
+        assert resolved == [
+            tfvars_dir / "base.tfvars",
+            tfvars_dir / "development.tfvars",
+            tfvars_dir / "demo01.tfvars",
+        ]
+    finally:
+        shutil.rmtree(fixture_root, ignore_errors=True)
