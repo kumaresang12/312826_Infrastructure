@@ -75,6 +75,19 @@ resource "azurerm_application_gateway" "main" {
     max_capacity = var.max_capacity
   }
 
+  # ---- TLS / SSL policy --------------------------------------------------
+  # Required by the "azure-363-custom-ssl-policy" subscription policy, which
+  # DENIES any Application Gateway that does not enforce TLS 1.2 with an
+  # approved cipher suite set. A Custom policy pins the minimum protocol to
+  # TLSv1_2 and lists only strong ECDHE/AES-GCM suites, none of which are in
+  # the policy's banned list (3DES / DHE_DSS / plain-SHA suites).
+  ssl_policy {
+    policy_type          = var.ssl_policy_type
+    policy_name          = var.ssl_policy_type == "Predefined" ? var.ssl_policy_name : null
+    min_protocol_version = var.ssl_policy_type == "Custom" ? var.ssl_min_protocol_version : null
+    cipher_suites        = var.ssl_policy_type == "Custom" ? var.ssl_cipher_suites : null
+  }
+
   gateway_ip_configuration {
     name      = "gateway-ip-config"
     subnet_id = var.subnet_id
@@ -98,8 +111,8 @@ resource "azurerm_application_gateway" "main" {
   backend_http_settings {
     name                  = local.http_setting_name
     cookie_based_affinity = "Disabled"
-    port                  = 80
-    protocol              = "Http"
+    port                  = 443
+    protocol              = "Https"
     request_timeout       = 30
   }
 

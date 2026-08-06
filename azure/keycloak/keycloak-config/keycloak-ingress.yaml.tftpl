@@ -37,6 +37,19 @@ metadata:
     appgw.ingress.kubernetes.io/rewrite-rule-set: "${appgw_rewrite_rule_set_name}"
 %{ endif ~}
 spec:
+%{ if enable_root_default_backend ~}
+  # Catch-all for the single App Gateway host: unmatched paths (including the
+  # root "/", which AGIC otherwise answers with a gateway-generated 502 that
+  # can't carry HSTS) are served by Keycloak, so the response includes
+  # Strict-Transport-Security (Accenture Application Security Standard). Only
+  # ONE ingress may own this default per host — disable if a dedicated root
+  # service takes over.
+  defaultBackend:
+    service:
+      name: keycloak
+      port:
+        number: ${service_port}
+%{ endif ~}
   rules:
     - http:
         paths:
