@@ -95,7 +95,7 @@ tofu init \
   -backend-config="resource_group_name=<OT_BACKEND_RG_*>" \
   -backend-config="storage_account_name=<OT_BACKEND_STORAGE_ACCOUNT_*>" \
   -backend-config="container_name=tfstate" \
-  -backend-config="key=foundation_devops18.tfstate" \
+  -backend-config="key=foundation_devops03.tfstate" \
   -backend-config="use_azuread_auth=true"
 
 tofu plan -out tfplan

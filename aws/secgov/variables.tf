@@ -668,21 +668,22 @@ variable "secgov_postgres_table_evidence_packs" {
 variable "kafka_ssl_certificate_location" {
   description = "Path or PEM content for the client TLS certificate (KAFKA_SSL_CERTIFICATE_LOCATION). Empty in PLAINTEXT/SASL_PLAINTEXT environments."
   type        = string
-  default     = ""
+  default     = "not-configured"
 }
 
 variable "kafka_ssl_key_location" {
   description = "Path or PEM content for the client TLS key (KAFKA_SSL_KEY_LOCATION). Empty in PLAINTEXT/SASL_PLAINTEXT environments."
   type        = string
-  default     = ""
+  default     = "not-configured"
 }
 
 variable "kafka_ssl_key_password" {
   description = "Password for the client TLS key (KAFKA_SSL_KEY_PASSWORD). Written as SecureString; only created when non-empty."
   type        = string
   sensitive   = true
-  default     = ""
+  default     = "not-configured"
 }
+
 
 # =============================================================================
 # Maintenance Jobs Configuration
@@ -1197,7 +1198,7 @@ variable "opa_mgmt_github_pat" {
   description = "GitHub Personal Access Token for OPA Management. Pass via TF_VAR_opa_mgmt_github_pat. Empty when using GitHub App auth."
   type        = string
   sensitive   = true
-  default     = ""
+  default     = "default"
 }
 
 variable "opa_mgmt_github_owner" {
@@ -1215,7 +1216,7 @@ variable "opa_mgmt_github_repo" {
 variable "opa_mgmt_github_target_branch" {
   description = "Target branch for OPA policy commits (GITHUB_TARGET_BRANCH). When empty, defaults to env/<environment_name>."
   type        = string
-  default     = ""
+  default     = "dev"
 }
 
 variable "opa_mgmt_github_app_id" {
@@ -1269,7 +1270,7 @@ variable "opa_mgmt_github_api_url" {
 variable "opa_mgmt_github_app_private_key_path" {
   description = "Path to GitHub App private key file inside the container — leave empty when using GITHUB_APP_PRIVATE_KEY env var (GITHUB_APP_PRIVATE_KEY_PATH)"
   type        = string
-  default     = ""
+  default     = "not-configured"
 }
 
 # ── Keycloak (OPA Management–specific) ───────────────────────────────────────
@@ -1346,9 +1347,9 @@ variable "opa_mgmt_postgres_dsn" {
   default     = ""
 }
 
-# ── Pod Resources & Scaling ──────────────────────────────────────────────────
+# ── Pod Resources & Scaling (Backend + Frontend) ──────────────────────────
 
-variable "opa_mgmt_resources" {
+variable "opa_management_backend_resources" {
   description = "CPU/memory requests and limits for OPA Management backend pods"
   type = object({
     requests_cpu    = string
@@ -1364,8 +1365,53 @@ variable "opa_mgmt_resources" {
   }
 }
 
-variable "opa_mgmt_replicas" {
+variable "opa_management_backend_replicas" {
   description = "Number of OPA Management backend pod replicas"
+  type        = number
+  default     = 1
+}
+
+variable "opa_management_web_resources" {
+  description = "CPU/memory requests and limits for OPA Management web (frontend) pods"
+  type = object({
+    requests_cpu    = string
+    requests_memory = string
+    limits_cpu      = string
+    limits_memory   = string
+  })
+  default = {
+    requests_cpu    = "100m"
+    requests_memory = "128Mi"
+    limits_cpu      = "500m"
+    limits_memory   = "256Mi"
+  }
+}
+
+variable "opa_management_web_replicas" {
+  description = "Number of OPA Management web (frontend) pod replicas"
+  type        = number
+  default     = 1
+}
+
+# Legacy aliases for backward compatibility (deprecated)
+variable "opa_mgmt_resources" {
+  description = "DEPRECATED: Use opa_management_backend_resources instead"
+  type = object({
+    requests_cpu    = string
+    requests_memory = string
+    limits_cpu      = string
+    limits_memory   = string
+  })
+  default = {
+    requests_cpu    = "250m"
+    requests_memory = "256Mi"
+    limits_cpu      = "500m"
+    limits_memory   = "512Mi"
+  }
+}
+
+variable "opa_mgmt_replicas" {
+  description = "DEPRECATED: Use opa_management_backend_replicas instead"
   type        = number
   default     = 1
 }

@@ -21,6 +21,24 @@ kafka_topic_replication_factor  = 2
 kafka_topic_retention_ms        = 1209600000  # 14 days
 kafka_topic_min_insync_replicas = 1
 
+# ── OPA Management Pod Resources (Test - Standard) ────────────────────────
+# Test environment uses standard resources for integration testing
+opa_management_backend_resources = {
+  requests_cpu    = "100m"
+  requests_memory = "256Mi"
+  limits_cpu      = "500m"
+  limits_memory   = "512Mi"
+}
+opa_management_backend_replicas = 1
+
+opa_management_web_resources = {
+  requests_cpu    = "50m"
+  requests_memory = "128Mi"
+  limits_cpu      = "250m"
+  limits_memory   = "256Mi"
+}
+opa_management_web_replicas = 1
+
 # =============================================================================
 # Shared Application Configuration — Test Overrides
 # =============================================================================

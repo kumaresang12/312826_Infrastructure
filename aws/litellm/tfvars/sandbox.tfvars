@@ -429,9 +429,9 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "vertex-gemini-3.1-flash-image-preview"
+    model_name = "vertex-gemini-3.1-flash-image"
     litellm_params = {
-      model       = "vertex_ai/gemini-3.1-flash-image-preview"
+      model       = "vertex_ai/gemini-3.1-flash-image"
       vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
       vertex_location    = "global"
       vertex_credentials = {

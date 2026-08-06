@@ -12,7 +12,7 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = ">= 4.0.0"
+      version = "~> 4.0"
     }
   }
 }
@@ -117,6 +117,28 @@ resource "azurerm_application_gateway" "main" {
     http_listener_name         = local.listener_name
     backend_address_pool_name  = local.backend_pool_name
     backend_http_settings_name = local.http_setting_name
+  }
+
+  # ---- Security response headers (HSTS) ----------------------------------
+  # AGIC does not manage this rule set; it stays Terraform-owned and AGIC only
+  # ATTACHES it to the routing rules it generates (via the
+  # appgw.ingress.kubernetes.io/rewrite-rule-set annotation on the ingresses).
+  # Injecting HSTS here satisfies the Accenture Application Security Standard
+  # (max-age >= 31536000; includeSubDomains) so every environment is compliant
+  # on (re)deploy without touching the app pods. Kept OUT of ignore_changes so
+  # Terraform keeps the header value authoritative.
+  rewrite_rule_set {
+    name = var.rewrite_rule_set_name
+
+    rewrite_rule {
+      name          = "add-hsts-header"
+      rule_sequence = 100
+
+      response_header_configuration {
+        header_name  = "Strict-Transport-Security"
+        header_value = var.hsts_header_value
+      }
+    }
   }
 
   lifecycle {
