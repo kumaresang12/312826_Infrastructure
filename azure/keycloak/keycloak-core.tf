@@ -110,6 +110,7 @@ resource "kubectl_manifest" "keycloak_ingress" {
     service_port                = var.keycloak_service_port
     appgw_ssl_cert_name         = var.appgw_ssl_cert_name
     appgw_rewrite_rule_set_name = var.appgw_rewrite_rule_set_name
+    enable_root_default_backend = var.enable_root_default_backend
   })
 
   depends_on = [

@@ -254,6 +254,12 @@ variable "appgw_rewrite_rule_set_name" {
   default     = "security-response-headers"
 }
 
+variable "enable_root_default_backend" {
+  description = "Make Keycloak the App Gateway catch-all (spec.defaultBackend) so unmatched paths incl. root '/' return a real response with HSTS instead of a gateway 502. Only one ingress may own this per host; set false if a dedicated root service takes over."
+  type        = bool
+  default     = true
+}
+
 # =============================================================================
 # Tagging Configuration
 # =============================================================================
