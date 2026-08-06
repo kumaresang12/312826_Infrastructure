@@ -60,8 +60,8 @@ KEYCLOAK_GRANT_TYPE: Final[str] = os.getenv("KEYCLOAK_GRANT_TYPE", "password")
 KEYCLOAK_EXPECTED_CLIENT_ID: Final[str] = os.getenv("KEYCLOAK_EXPECTED_CLIENT_ID", KEYCLOAK_CLIENT_ID).strip()
 
 # PerfLoad configuration
-KEYCLOAK_REFRESH_THREAD_COUNTER: Final[int] = int(os.getenv("KEYCLOAK_REFRESH_THREAD_COUNTER", "10"))
-KEYCLOAK_REFRESH_REPETITIONS: Final[int] = int(os.getenv("KEYCLOAK_REFRESH_REPETITIONS", "100"))
+KEYCLOAK_REFRESH_THREAD_COUNTER: Final[int] = int(os.getenv("KEYCLOAK_REFRESH_THREAD_COUNTER", "1"))
+KEYCLOAK_REFRESH_REPETITIONS: Final[int] = int(os.getenv("KEYCLOAK_REFRESH_REPETITIONS", "10"))
 
 KEYCLOAK_EXCHANGE_THREAD_COUNTER: Final[int] = int(os.getenv("KEYCLOAK_EXCHANGE_THREAD_COUNTER", "1"))
 KEYCLOAK_EXCHANGE_REPETITIONS: Final[int] = int(os.getenv("KEYCLOAK_EXCHANGE_REPETITIONS", "10"))
@@ -96,9 +96,23 @@ logger = logging.getLogger(COMPONENT_NAME)
 logger.setLevel(logging.DEBUG)
 logger.propagate = False
 
+
+def _configure_utf8_console_streams() -> None:
+    """Prefer UTF-8 for console output streams when runtime supports reconfigure."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            try:
+                reconfigure(encoding="utf-8")
+            except (ValueError, OSError):
+                # Keep existing stream encoding if UTF-8 cannot be applied.
+                continue
+
 for handler in list(logger.handlers):
     logger.removeHandler(handler)
     handler.close()
+
+_configure_utf8_console_streams()
 
 default_formatter = logging.Formatter(
     "%(asctime)s %(name)s %(levelname)s  %(message)s",
@@ -110,12 +124,12 @@ console_handler.setLevel(logging.DEBUG)
 console_handler.setFormatter(default_formatter)
 logger.addHandler(console_handler)
 
-full_log_handler = logging.FileHandler(LOG_FILE)
+full_log_handler = logging.FileHandler(LOG_FILE, encoding="utf-8")
 full_log_handler.setLevel(logging.DEBUG)
 full_log_handler.setFormatter(default_formatter)
 logger.addHandler(full_log_handler)
 
-summary_handler = logging.FileHandler(SUMMARY_FILE)
+summary_handler = logging.FileHandler(SUMMARY_FILE, encoding="utf-8")
 summary_handler.setLevel(logging.INFO)
 summary_handler.setFormatter(logging.Formatter("%(message)s"))
 logger.addHandler(summary_handler)

@@ -22,6 +22,11 @@ class TestResult:
     _ANSI_YELLOW = "\033[33m"
     _ANSI_RED = "\033[31m"
 
+    _ICON_PASSED = "✅"
+    _ICON_WARNED = "⚠️"
+    _ICON_FAILED = "❌"
+    _ICON_SKIPPED = "⏭️"
+
     def __init__(self, component_name: str, component_name_friendly: str, test: str | None = None) -> None:
         self.__component_name: str = component_name
         self.__component_name_friendly: str = component_name_friendly
@@ -201,16 +206,30 @@ class TestResult:
         return (1, "", check_name)
 
     def __render_status(self, status_value: str) -> str:
-        """Render status with ANSI colors in interactive terminals only."""
-        if os.getenv("NO_COLOR"):
-            return status_value
-        if not getattr(sys.stdout, "isatty", lambda: False)():
+        """Render status symbols with ANSI colors in interactive terminals only."""
+
+        # Determine the appropriate icon for the given status value.
+        if status_value == TestStatus.PASSED.value:
+            icon = self._ICON_PASSED
+        elif status_value == TestStatus.WARNED.value:
+            icon = self._ICON_WARNED
+        elif status_value == TestStatus.FAILED.value:
+            icon = self._ICON_FAILED
+        elif status_value == TestStatus.SKIPPED.value:
+            icon = self._ICON_SKIPPED
+        else:
             return status_value
 
+        if os.getenv("NO_COLOR"):
+            return icon
+        if not getattr(sys.stdout, "isatty", lambda: False)():
+            return icon
+
+        # Render ANSI colors for interactive terminals only.
         if status_value == TestStatus.PASSED.value:
-            return f"{self._ANSI_GREEN}{status_value}{self._ANSI_RESET}"
+            return f"{self._ANSI_GREEN}{icon}{self._ANSI_RESET}"
         if status_value == TestStatus.WARNED.value:
-            return f"{self._ANSI_YELLOW}{status_value}{self._ANSI_RESET}"
+            return f"{self._ANSI_YELLOW}{icon}{self._ANSI_RESET}"
         if status_value == TestStatus.FAILED.value:
-            return f"{self._ANSI_RED}{status_value}{self._ANSI_RESET}"
-        return status_value
+            return f"{self._ANSI_RED}{icon}{self._ANSI_RESET}"
+        return icon
