@@ -5,6 +5,7 @@
 # pods deployed via deploy-agent-to-eks.yml. Scoped subset of the products
 # pipeline — targets only the Canvas agent substrate resources.
 #
+# 
 # Resources managed (per environment):
 #   * {env}-canvas-agents-sandbox namespace + agent-secrets
 #   * {env}-canvas-agents-production namespace + agent-secrets
