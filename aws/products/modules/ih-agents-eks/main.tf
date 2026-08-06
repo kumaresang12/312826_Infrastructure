@@ -80,18 +80,19 @@ resource "aws_security_group_rule" "nodes_from_alb" {
   description              = "NodePort access from ih-agents internal ALB"
 }
 
-#checkov:skip=CKV2_AWS_20:Internal ALB — callers are within the same VPC; HTTP is intentional, no HTTPS redirect needed
-#checkov:skip=CKV_AWS_150:Deletion protection is caller-controlled via alb_enable_deletion_protection (false for dev/test envs)
 resource "aws_lb" "ih_agents" {
+  #checkov:skip=CKV2_AWS_20:Internal ALB — callers are within the same VPC; HTTP is intentional, no HTTPS redirect needed
+  #checkov:skip=CKV_AWS_150:Deletion protection is caller-controlled via alb_enable_deletion_protection (false for dev/test envs)
+  #checkov:skip=CKV_AWS_91:Access logging is caller-controlled via alb_enable_access_logs (opt-in per environment)
   name               = local.alb_name
   internal           = true
   load_balancer_type = "application"
   security_groups    = [aws_security_group.alb.id]
   subnets            = local.resolved_subnet_ids
 
-  idle_timeout                     = 600
-  enable_deletion_protection       = var.alb_enable_deletion_protection
-  drop_invalid_header_fields       = true
+  idle_timeout               = 600
+  enable_deletion_protection = var.alb_enable_deletion_protection
+  drop_invalid_header_fields = true
 
   dynamic "access_logs" {
     for_each = var.alb_enable_access_logs ? [1] : []
@@ -107,10 +108,10 @@ resource "aws_lb" "ih_agents" {
   })
 }
 
-#checkov:skip=CKV_AWS_2:Internal ALB — HTTP only by design; traffic stays within the VPC
-#checkov:skip=CKV_AWS_103:Internal ALB — HTTP listener, TLS not applicable
 # HTTP listener — default 404; the deployment pipeline adds per-agent rules
 resource "aws_lb_listener" "http" {
+  #checkov:skip=CKV_AWS_2:Internal ALB — HTTP only by design; traffic stays within the VPC
+  #checkov:skip=CKV_AWS_103:Internal ALB — HTTP listener, TLS not applicable
   load_balancer_arn = aws_lb.ih_agents.arn
   port              = 80
   protocol          = "HTTP"
