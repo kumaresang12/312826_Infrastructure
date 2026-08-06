@@ -95,16 +95,14 @@ class TestResult:
             status: TestStatus = result["status"]  # type: ignore[assignment]
             rendered_check = f"{test_case_value} : {check}" if test_case_value and test_case_value != "None" else check
             formatted_check = f"{rendered_check:<{check_column_width}}"
+            rendered_status = self.__render_status(status.value)
             formatted_response_time = f" [{result['response_time_ms']} ms]" if result["response_time_ms"] is not None else ""
-            formatted_details = f" [{result['details']}]" if result["details"] else ""
 
-            self.__logger.info(
-                "| %s -> %s%s%s",
-                formatted_check,
-                self.__render_status(status.value),
-                formatted_response_time,
-                formatted_details,
-            )
+            row = f"| {rendered_status} {formatted_check}{formatted_response_time}"
+            if result["details"]:
+                row += f" -> [{result['details']}]"
+
+            self.__logger.info(row)
 
         overall = self.__derive_overall_status()
         self.__logger.info(

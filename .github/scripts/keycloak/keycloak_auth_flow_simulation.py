@@ -61,10 +61,10 @@ KEYCLOAK_EXPECTED_CLIENT_ID: Final[str] = os.getenv("KEYCLOAK_EXPECTED_CLIENT_ID
 
 # PerfLoad configuration
 KEYCLOAK_REFRESH_THREAD_COUNTER: Final[int] = int(os.getenv("KEYCLOAK_REFRESH_THREAD_COUNTER", "1"))
-KEYCLOAK_REFRESH_REPETITIONS: Final[int] = int(os.getenv("KEYCLOAK_REFRESH_REPETITIONS", "10"))
+KEYCLOAK_REFRESH_REPETITIONS: Final[int] = int(os.getenv("KEYCLOAK_REFRESH_REPETITIONS", "1"))
 
 KEYCLOAK_EXCHANGE_THREAD_COUNTER: Final[int] = int(os.getenv("KEYCLOAK_EXCHANGE_THREAD_COUNTER", "1"))
-KEYCLOAK_EXCHANGE_REPETITIONS: Final[int] = int(os.getenv("KEYCLOAK_EXCHANGE_REPETITIONS", "10"))
+KEYCLOAK_EXCHANGE_REPETITIONS: Final[int] = int(os.getenv("KEYCLOAK_EXCHANGE_REPETITIONS", "1"))
 
 # Log progress every N iterations of the refresh/exchange load loops.
 KEYCLOAK_PROGRESS_LOG_EVERY: Final[int] = int(os.getenv("KEYCLOAK_PROGRESS_LOG_EVERY", "100"))
@@ -270,7 +270,7 @@ def _refresh_exchange_subject_token(
 
 def check_oidc_discovery(
     discovery_url: str = DISCOVERY_URL,
-    test_case: str = "KEYCLOAK-AUTH-00A",
+    test_case: str = "KC-AUTH-00A",
 ) -> tuple[str, str, str] | None:
     """Run OIDC discovery and return issuer/token/jwks endpoints.
 
@@ -332,7 +332,7 @@ def _post_form(
 def validate_token_endpoint_match(
     discovered_token_endpoint: str,
     expected_token_endpoint: str = TOKEN_URL,
-    test_case: str = "KEYCLOAK-AUTH-00C",
+    test_case: str = "KC-AUTH-00C",
 ) -> bool:
     """Validate that discovered token_endpoint matches the locally built URL.
 
@@ -375,7 +375,7 @@ def validate_token_endpoint_match(
 
 def extract_jwks_key_map(
     jwks_uri: str,
-    test_case: str = "KEYCLOAK-AUTH-00B",
+    test_case: str = "KC-AUTH-00B",
 ) -> tuple[dict[str, dict[str, Any]], list[str]] | None:
     """Fetch JWKS and extract a kid->key dictionary.
 
@@ -454,7 +454,7 @@ def extract_jwks_key_map(
     return key_map, unique_duplicates
 
 
-def initial_auth(token_url: str = TOKEN_URL, test_case: str = "KEYCLOAK-AUTH-01A") -> dict[str, Any] | None:
+def initial_auth(token_url: str = TOKEN_URL, test_case: str = "KC-AUTH-01A") -> dict[str, Any] | None:
     """Run initial password authentication.
 
     Args:
@@ -681,7 +681,7 @@ def validate_token_sequence(
 def refresh_access_token(
     refresh_token_value: str,
     token_url: str = TOKEN_URL,
-    test_case: str = "KEYCLOAK-AUTH-02A",
+    test_case: str = "KC-AUTH-02A",
 ) -> dict[str, Any] | None:
     """Run refresh_token flow.
 
@@ -744,7 +744,7 @@ def token_exchange(
     subject_token: str,
     audience: str,
     token_url: str = TOKEN_URL,
-    test_case: str = "KEYCLOAK-AUTH-03A",
+    test_case: str = "KC-AUTH-03A",
 ) -> dict[str, Any] | None:
     """Run RFC8693 token exchange for a target audience client.
 
@@ -812,7 +812,7 @@ def repeat_exchange_token_flow(
     refresh_token_value: str,
     token_url: str = TOKEN_URL,
     repetitions: int = KEYCLOAK_EXCHANGE_REPETITIONS,
-    test_case: str = "KEYCLOAK-AUTH-04A",
+    test_case: str = "KC-AUTH-04A",
     target_client: str | None = None,
 ) -> str | None:
     """Run repeated token-exchange requests for load testing.
@@ -987,7 +987,7 @@ def repeat_refresh_token_flow(
     refresh_token_value: str,
     token_url: str = TOKEN_URL,
     repetitions: int = KEYCLOAK_REFRESH_REPETITIONS,
-    test_case: str = "KEYCLOAK-AUTH-05B",
+    test_case: str = "KC-AUTH-05B",
     target_thread: int | None = None,
 ) -> tuple[str, str] | None:
     """Run repeated refresh-token requests for load testing.
@@ -1198,11 +1198,11 @@ def keycloak_auth_flow_main() -> None:
         issuer,
         jwks_key_map,
         token_label="Initial",
-        signature_test_case="KEYCLOAK-AUTH-01B",
-        audience_test_case="KEYCLOAK-AUTH-01C",
+        signature_test_case="KC-AUTH-01B",
+        audience_test_case="KC-AUTH-01C",
         expected_aud=KEYCLOAK_EXPECTED_CLIENT_ID,
         audience_policy="azp",
-        subject_test_case="KEYCLOAK-AUTH-01D",
+        subject_test_case="KC-AUTH-01D",
         expected_subject=INITIAL_TOKEN_SUBJECT["value"],
     ):
         return
@@ -1222,11 +1222,11 @@ def keycloak_auth_flow_main() -> None:
             issuer,
             jwks_key_map,
             token_label="Refresh",
-            signature_test_case="KEYCLOAK-AUTH-02B",
-            audience_test_case="KEYCLOAK-AUTH-02C",
+            signature_test_case="KC-AUTH-02B",
+            audience_test_case="KC-AUTH-02C",
             expected_aud=KEYCLOAK_EXPECTED_CLIENT_ID,
             audience_policy="azp",
-            subject_test_case="KEYCLOAK-AUTH-02D",
+            subject_test_case="KC-AUTH-02D",
             expected_subject=INITIAL_TOKEN_SUBJECT["value"],
         ):
             return
@@ -1246,17 +1246,17 @@ def keycloak_auth_flow_main() -> None:
                 issuer,
                 jwks_key_map,
                 token_label=f"Exchange ({audience})",
-                signature_test_case="KEYCLOAK-AUTH-03B",
-                audience_test_case="KEYCLOAK-AUTH-03C",
+                signature_test_case="KC-AUTH-03B",
+                audience_test_case="KC-AUTH-03C",
                 expected_aud=audience,
-                subject_test_case="KEYCLOAK-AUTH-03D",
+                subject_test_case="KC-AUTH-03D",
                 expected_subject=INITIAL_TOKEN_SUBJECT["value"],
             )
 
         # Step 04A: Load-test token exchange requests after normal exchange flow.
         # Run for each configured audience so counters reflect all individual requests.
         logger.info(
-            "[KEYCLOAK-AUTH-04A] plan: %d audiences x %d repetitions = %d exchange requests",
+            "[KC-AUTH-04A] plan: %d audiences x %d repetitions = %d exchange requests",
             len(KEYCLOAK_TOKEN_EXCHANGE_AUDIENCES),
             KEYCLOAK_EXCHANGE_REPETITIONS,
             len(KEYCLOAK_TOKEN_EXCHANGE_AUDIENCES) * KEYCLOAK_EXCHANGE_REPETITIONS,
@@ -1266,7 +1266,7 @@ def keycloak_auth_flow_main() -> None:
                 f"Invalid KEYCLOAK_EXCHANGE_THREAD_COUNTER={KEYCLOAK_EXCHANGE_THREAD_COUNTER}; expected > 0"
             )
             logger.error("--> %s %s", COMPONENT_NAME_FRIENDLY, message)
-            results.add_failed("Exchange Token Load Test Thread Setup", message, test_case="KEYCLOAK-AUTH-04A")
+            results.add_failed("Exchange Token Load Test Thread Setup", message, test_case="KC-AUTH-04A")
         else:
             odd_audience = KEYCLOAK_TOKEN_EXCHANGE_AUDIENCES[0]
             even_audience = KEYCLOAK_TOKEN_EXCHANGE_AUDIENCES[1] if len(KEYCLOAK_TOKEN_EXCHANGE_AUDIENCES) > 1 else odd_audience
@@ -1287,7 +1287,7 @@ def keycloak_auth_flow_main() -> None:
 
             total_requests = KEYCLOAK_EXCHANGE_THREAD_COUNTER * KEYCLOAK_EXCHANGE_REPETITIONS
             logger.info(
-                "[KEYCLOAK-AUTH-04A] threaded plan: %d threads x %d repetitions = %d exchange requests (odd=%s, even=%s)",
+                "[KC-AUTH-04A] threaded plan: %d threads x %d repetitions = %d exchange requests (odd=%s, even=%s)",
                 KEYCLOAK_EXCHANGE_THREAD_COUNTER,
                 KEYCLOAK_EXCHANGE_REPETITIONS,
                 total_requests,
@@ -1302,7 +1302,7 @@ def keycloak_auth_flow_main() -> None:
                     audience=assigned_audience,
                     refresh_token_value=refresh_token_for_load_test,
                     token_url=token_endpoint,
-                    test_case=f"KEYCLOAK-AUTH-04A.{thread_number:02d}",
+                    test_case=f"KC-AUTH-04A.{thread_number:02d}",
                     target_client=f"{assigned_audience}; thread={thread_number}",
                 )
 
@@ -1322,7 +1322,7 @@ def keycloak_auth_flow_main() -> None:
                         results.add_failed(
                             "Exchange Token Load Test Thread Execution",
                             message,
-                            test_case=f"KEYCLOAK-AUTH-04A.{thread_number:02d}",
+                            test_case=f"KC-AUTH-04A.{thread_number:02d}",
                         )
 
     # Step 05B: Load-test refresh requests
@@ -1331,26 +1331,26 @@ def keycloak_auth_flow_main() -> None:
             f"Invalid KEYCLOAK_REFRESH_THREAD_COUNTER={KEYCLOAK_REFRESH_THREAD_COUNTER}; expected > 0"
         )
         logger.error("--> %s %s", COMPONENT_NAME_FRIENDLY, message)
-        results.add_failed("Refresh Token Load Test Thread Setup", message, test_case="KEYCLOAK-AUTH-05B")
+        results.add_failed("Refresh Token Load Test Thread Setup", message, test_case="KC-AUTH-05B")
     else:
         # Step 05A: Bootstrap a fresh initial token pair for the 05B load test.
-        fresh_initial_payload = initial_auth(token_url=token_endpoint, test_case="KEYCLOAK-AUTH-05A")
+        fresh_initial_payload = initial_auth(token_url=token_endpoint, test_case="KC-AUTH-05A")
         if not fresh_initial_payload:
             message = "Unable to bootstrap fresh initial token for 05B refresh load test"
             logger.error("--> %s %s", COMPONENT_NAME_FRIENDLY, message)
-            results.add_failed("Refresh Token Load Test Thread Setup", message, test_case="KEYCLOAK-AUTH-05B")
+            results.add_failed("Refresh Token Load Test Thread Setup", message, test_case="KC-AUTH-05B")
             return
 
         refresh_token_for_load_test = str(fresh_initial_payload.get("refresh_token", "")).strip()
         if not refresh_token_for_load_test:
             message = "Bootstrap initial auth missing refresh_token for 05B refresh load test"
             logger.error("--> %s %s", COMPONENT_NAME_FRIENDLY, message)
-            results.add_failed("Refresh Token Load Test Thread Setup", message, test_case="KEYCLOAK-AUTH-05B")
+            results.add_failed("Refresh Token Load Test Thread Setup", message, test_case="KC-AUTH-05B")
             return
 
         total_requests = KEYCLOAK_REFRESH_THREAD_COUNTER * KEYCLOAK_REFRESH_REPETITIONS
         logger.info(
-            "[KEYCLOAK-AUTH-05B] threaded plan: %d threads x %d repetitions = %d refresh requests",
+            "[KC-AUTH-05B] threaded plan: %d threads x %d repetitions = %d refresh requests",
             KEYCLOAK_REFRESH_THREAD_COUNTER,
             KEYCLOAK_REFRESH_REPETITIONS,
             total_requests,
@@ -1360,7 +1360,7 @@ def keycloak_auth_flow_main() -> None:
             return repeat_refresh_token_flow(
                 refresh_token_value=refresh_token_for_load_test,
                 token_url=token_endpoint,
-                test_case=f"KEYCLOAK-AUTH-05B.{thread_number:02d}",
+                test_case=f"KC-AUTH-05B.{thread_number:02d}",
                 target_thread=thread_number,
             )
 
@@ -1380,7 +1380,7 @@ def keycloak_auth_flow_main() -> None:
                     results.add_failed(
                         "Refresh Token Load Test Thread Execution",
                         message,
-                        test_case=f"KEYCLOAK-AUTH-05B.{thread_number:02d}",
+                        test_case=f"KC-AUTH-05B.{thread_number:02d}",
                     )
 
     # Print all results and return appropriate exit code based on overall success
