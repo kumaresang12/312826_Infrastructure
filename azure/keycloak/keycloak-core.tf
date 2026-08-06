@@ -109,9 +109,9 @@ resource "kubectl_manifest" "keycloak_deployment" {
     namespace       = kubernetes_namespace.keycloak.metadata[0].name,
     aurora_endpoint = local.aurora_endpoint
     backend_https   = var.enable_backend_https
-    # Public base URL so Keycloak emits correct absolute URLs even though
-    # backend-hostname rewrites the Host header to the backend cert CN.
-    hostname_url = local.environment_base_url
+    # Full public URL incl. the /keycloak path: KC_HOSTNAME as a bare host makes
+    # Keycloak drop KC_HTTP_RELATIVE_PATH on redirects (root -> /admin/ 404s).
+    hostname_url = local.keycloak_external_url
   })
 
   depends_on = [
