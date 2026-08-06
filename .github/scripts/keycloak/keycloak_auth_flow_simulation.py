@@ -52,9 +52,9 @@ KEYCLOAK_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("KEYCLOAK_CONNECTION_TIM
 
 # Keycloak client credentials and user authentication
 KEYCLOAK_CLIENT_ID: Final[str] = os.getenv("KEYCLOAK_CLIENT_ID", "canvas-backend-core")
-KEYCLOAK_CLIENT_SECRET: Final[str] = os.getenv("KEYCLOAK_CLIENT_SECRET", "eenwDnswc3d49bfrWEhRIqAADh8HC2AY")
-KEYCLOAK_USERNAME: Final[str] = os.getenv("KEYCLOAK_USERNAME", "test_cbr")
-KEYCLOAK_PASSWORD: Final[str] = os.getenv("KEYCLOAK_PASSWORD", "Go4TestingRiai!")
+KEYCLOAK_CLIENT_SECRET: Final[str] = os.getenv("KEYCLOAK_CLIENT_SECRET", "")
+KEYCLOAK_USERNAME: Final[str] = os.getenv("KEYCLOAK_USERNAME", "")
+KEYCLOAK_PASSWORD: Final[str] = os.getenv("KEYCLOAK_PASSWORD", "")
 KEYCLOAK_SCOPE: Final[str] = os.getenv("KEYCLOAK_SCOPE", "openid")
 KEYCLOAK_GRANT_TYPE: Final[str] = os.getenv("KEYCLOAK_GRANT_TYPE", "password")
 KEYCLOAK_EXPECTED_CLIENT_ID: Final[str] = os.getenv("KEYCLOAK_EXPECTED_CLIENT_ID", KEYCLOAK_CLIENT_ID).strip()
