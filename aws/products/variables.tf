@@ -271,37 +271,31 @@ variable "enable_codegen_apps" {
   default     = true
 }
 
-variable "enable_agent_sandbox_eks" {
-  description = "Enable a dedicated EKS cluster for agent sandbox workloads. When false, the agent sandbox substrate targets the primary cluster."
-  type        = bool
-  default     = false
-}
-
-variable "agent_sandbox_cluster_name_override" {
-  description = "Explicit EKS cluster name for the agent sandbox substrate. Use to point at a shared cross-environment cluster. Overrides primary and dedicated defaults. Leave empty to use derived name."
+variable "agent_cluster_name_override" {
+  description = "Explicit EKS cluster name for the agent substrate. Use to point at a shared cross-environment cluster. Leave empty to use the primary cluster."
   type        = string
   default     = ""
 }
 
-variable "enable_agent_sandbox_tavily" {
+variable "enable_agent_substrate" {
+  description = "Enable the Canvas agent substrate (namespace + shared secret) on the target EKS cluster. Defaults to false."
+  type        = bool
+  default     = false
+}
+
+variable "agent_tier" {
+  description = "Agent tier to provision: 'sandbox' or 'production'. Determines namespace name and SSM output path."
+  type        = string
+  default     = "sandbox"
+}
+
+variable "enable_agent_tavily" {
   description = "Read Tavily API key from SSM and include it in agent-secrets. Set false for environments where the SSM parameter does not exist."
   type        = bool
   default     = false
 }
 
-variable "enable_agent_sandbox_substrate" {
-  description = "Enable the EKS agent sandbox substrate (namespace + shared secret) for on-demand agent pods deployed via deploy-agent-to-eks.yml. Defaults to false."
-  type        = bool
-  default     = false
-}
-
-variable "agent_sandbox_namespace" {
-  description = "Kubernetes namespace for on-demand agent pods. Defaults to '{environment_name}-agents' if empty."
-  type        = string
-  default     = ""
-}
-
-variable "agent_sandbox_parallel_api_key" {
+variable "agent_parallel_api_key" {
   description = "Parallel AI API key for agent web search. Passed as a secret variable — not stored in SSM."
   type        = string
   sensitive   = true

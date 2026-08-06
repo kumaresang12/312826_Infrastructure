@@ -243,25 +243,30 @@ variable "agent_sandbox_cluster_name_override" {
   default     = ""
 }
 
-variable "enable_agent_sandbox_tavily" {
+variable "enable_agent_substrate" {
+  description = "Enable the Canvas agent substrate (namespace + shared secret) on the target EKS cluster. Defaults to false."
+  type        = bool
+  default     = false
+}
+
+variable "agent_tier" {
+  description = "Agent tier to provision: 'sandbox' or 'production'. Determines namespace name and SSM output path."
+  type        = string
+  default     = "sandbox"
+
+  validation {
+    condition     = contains(["sandbox", "production"], var.agent_tier)
+    error_message = "agent_tier must be 'sandbox' or 'production'."
+  }
+}
+
+variable "enable_agent_tavily" {
   description = "Read Tavily API key from SSM and include it in agent-secrets. Set false for environments where the SSM parameter does not exist."
   type        = bool
   default     = false
 }
 
-variable "enable_agent_sandbox_substrate" {
-  description = "Enable the EKS agent sandbox substrate (namespace + shared secret) for on-demand agent pods deployed via deploy-agent-to-eks.yml. Defaults to false."
-  type        = bool
-  default     = false
-}
-
-variable "agent_sandbox_namespace" {
-  description = "Kubernetes namespace for on-demand agent pods. Defaults to '{environment_name}-agents' if empty."
-  type        = string
-  default     = ""
-}
-
-variable "agent_sandbox_parallel_api_key" {
+variable "agent_parallel_api_key" {
   description = "Parallel AI API key for agent web search. Passed as a secret variable (GitHub Secret source) — not stored in SSM."
   type        = string
   sensitive   = true
