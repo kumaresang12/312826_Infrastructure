@@ -238,6 +238,32 @@ module "integration_hub" {
 # UMP Module
 # =============================================================================
 
+# =============================================================================
+# IH-Agents EKS Module
+# =============================================================================
+
+module "ih_agents_eks" {
+  source = "./modules/ih-agents-eks"
+  count  = var.enable_ih_agents_eks ? 1 : 0
+
+  environment_name = var.environment_name
+  client_id        = var.client_id
+  aws_region       = var.aws_region
+
+  kubernetes_version              = var.ih_agents_eks_kubernetes_version
+  instance_types                  = var.ih_agents_eks_instance_types
+  ami_type                        = var.ih_agents_eks_ami_type
+  capacity_type                   = var.ih_agents_eks_capacity_type
+  desired_size                    = var.ih_agents_eks_desired_size
+  max_size                        = var.ih_agents_eks_max_size
+  min_size                        = var.ih_agents_eks_min_size
+  disk_size                       = var.ih_agents_eks_disk_size
+  enable_cloudwatch_observability = var.ih_agents_eks_enable_cloudwatch_observability
+  addons_versions                 = var.ih_agents_eks_addons_versions
+
+  tags = local.common_tags
+}
+
 module "ump" {
   source = "./modules/ump"
   count  = var.enable_ump ? 1 : 0

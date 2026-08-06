@@ -277,6 +277,78 @@ variable "integration_hub_path" {
   default     = "/riai/integration-hub"
 }
 
+variable "enable_ih_agents_eks" {
+  description = "Deploy a dedicated EKS cluster for IH-Agents (replaces ECS-based ih-agents)"
+  type        = bool
+  default     = false
+}
+
+variable "ih_agents_eks_kubernetes_version" {
+  description = "Kubernetes version for the IH-Agents EKS cluster"
+  type        = string
+  default     = "1.34"
+}
+
+variable "ih_agents_eks_instance_types" {
+  description = "EC2 instance types for the IH-Agents EKS node group"
+  type        = list(string)
+  default     = ["r6i.xlarge"]
+}
+
+variable "ih_agents_eks_ami_type" {
+  description = "AMI type for IH-Agents EKS node group"
+  type        = string
+  default     = "AL2023_x86_64_STANDARD"
+}
+
+variable "ih_agents_eks_capacity_type" {
+  description = "Capacity type for the IH-Agents EKS node group (ON_DEMAND or SPOT)"
+  type        = string
+  default     = "ON_DEMAND"
+}
+
+variable "ih_agents_eks_desired_size" {
+  description = "Desired number of nodes in the IH-Agents EKS node group"
+  type        = number
+  default     = 2
+}
+
+variable "ih_agents_eks_max_size" {
+  description = "Maximum number of nodes in the IH-Agents EKS node group"
+  type        = number
+  default     = 4
+}
+
+variable "ih_agents_eks_min_size" {
+  description = "Minimum number of nodes in the IH-Agents EKS node group"
+  type        = number
+  default     = 2
+}
+
+variable "ih_agents_eks_disk_size" {
+  description = "Disk size in GiB for IH-Agents EKS worker nodes"
+  type        = number
+  default     = 50
+}
+
+variable "ih_agents_eks_enable_cloudwatch_observability" {
+  description = "Enable CloudWatch Observability add-on on the IH-Agents EKS cluster"
+  type        = bool
+  default     = true
+}
+
+variable "ih_agents_eks_addons_versions" {
+  description = "Pinned add-on versions for the IH-Agents EKS cluster"
+  type        = map(string)
+  default = {
+    "amazon-cloudwatch-observability" = "v4.10.3-eksbuild.1"
+    "coredns"                         = "v1.12.3-eksbuild.1"
+    "kube-proxy"                      = "v1.34.0-eksbuild.2"
+    "vpc-cni"                         = "v1.20.4-eksbuild.2"
+    "aws-ebs-csi-driver"              = "v1.56.0-eksbuild.1"
+  }
+}
+
 variable "ih_agents_acm_certificate_arn" {
   description = "ACM certificate ARN for the ih agents ALB HTTPS listener. Same mechanism as foundation — pass via -var from a GitHub Environment variable. Required when enable_ih_agents is true."
   type        = string
