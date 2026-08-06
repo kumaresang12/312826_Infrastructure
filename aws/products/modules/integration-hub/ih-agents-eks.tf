@@ -1,14 +1,20 @@
 # =============================================================================
-# Integration Hub Agents — EKS Cluster (replacement for the ECS Fargate substrate)
+# Integration Hub Agents — EKS Auto Mode Cluster (replaces the ECS substrate)
 # =============================================================================
 #
-# A dedicated EKS cluster for Integration Hub agent workloads, plus an internal
-# HTTP ALB that fronts NodePort services on the nodes. The cluster is provisioned
-# through the shared foundation EKS module.
+# A dedicated EKS cluster for Integration Hub agent workloads, running in
+# EKS Auto Mode, plus an internal HTTP ALB fronting the agent services.
 #
-# Everything here is gated by var.enable_ih_agents_eks so Integration Hub can be
-# deployed to an environment without bringing up the EKS agents substrate. This
-# lives alongside the ECS substrate (ih-agents.tf) during the ECS→EKS migration.
+# This cluster is self-contained (it does NOT use the shared foundation EKS
+# module, which is a classic managed-node-group cluster). It is inspired by the
+# core-cluster Auto Mode ADR (RIAI-8981): AWS manages compute + block storage +
+# load balancing together, nodes are Bottlerocket, and the CoreDNS / kube-proxy /
+# VPC CNI / EBS CSI add-ons are owned by Auto Mode (so we do not install them).
+# CloudWatch Observability is retained as an opt-in add-on.
+#
+# Everything is gated by var.enable_ih_agents_eks so Integration Hub can be
+# deployed without bringing up the EKS agents substrate. This lives alongside
+# the ECS substrate (ih-agents.tf) during the ECS→EKS migration.
 #
 # Network inputs (VPC, CIDR, subnets) are read from SSM published by the Network
 # module. Key cluster/ALB identifiers are published back to SSM under
@@ -21,10 +27,17 @@ locals {
   # ALB names are limited to 32 characters
   ih_agents_eks_alb_name = substr(local.ih_agents_eks_alb_name_full, 0, min(32, length(local.ih_agents_eks_alb_name_full)))
 
+  # OIDC issuer (without scheme) for IRSA trust conditions
+  ih_agents_eks_oidc_issuer = var.enable_ih_agents_eks ? replace(aws_eks_cluster.ih_agents_eks[0].identity[0].oidc[0].issuer, "https://", "") : ""
+
   ih_agents_eks_tags = merge(var.tags, {
     Application = "integration_hub"
     Subsystem   = "ih-agents-eks"
   })
+}
+
+data "aws_caller_identity" "ih_agents_eks" {
+  count = var.enable_ih_agents_eks ? 1 : 0
 }
 
 # -----------------------------------------------------------------------------
@@ -52,43 +65,245 @@ locals {
 }
 
 # =============================================================================
-# EKS Cluster (via shared foundation module)
+# IAM — EKS Auto Mode cluster role
+# =============================================================================
+# The cluster role needs the base cluster policy plus the four Auto Mode
+# service policies (compute, block storage, load balancing, networking) so the
+# EKS-managed controllers can provision nodes, EBS volumes, and load balancers.
+
+resource "aws_iam_role" "ih_agents_eks_cluster" {
+  count = var.enable_ih_agents_eks ? 1 : 0
+
+  name = "${local.ih_agents_eks_cluster_name}-cluster-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "eks.amazonaws.com" }
+      Action = [
+        "sts:AssumeRole",
+        "sts:TagSession",
+      ]
+    }]
+  })
+
+  tags = local.ih_agents_eks_tags
+}
+
+locals {
+  ih_agents_eks_cluster_policies = [
+    "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy",
+    "arn:aws:iam::aws:policy/AmazonEKSComputePolicy",
+    "arn:aws:iam::aws:policy/AmazonEKSBlockStoragePolicy",
+    "arn:aws:iam::aws:policy/AmazonEKSLoadBalancingPolicy",
+    "arn:aws:iam::aws:policy/AmazonEKSNetworkingPolicy",
+  ]
+}
+
+resource "aws_iam_role_policy_attachment" "ih_agents_eks_cluster" {
+  for_each = var.enable_ih_agents_eks ? toset(local.ih_agents_eks_cluster_policies) : []
+
+  role       = aws_iam_role.ih_agents_eks_cluster[0].name
+  policy_arn = each.value
+}
+
+# =============================================================================
+# IAM — EKS Auto Mode node role
+# =============================================================================
+# Auto Mode nodes use the minimal worker-node permissions plus ECR pull.
+
+resource "aws_iam_role" "ih_agents_eks_node" {
+  count = var.enable_ih_agents_eks ? 1 : 0
+
+  name = "${local.ih_agents_eks_cluster_name}-node-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "ec2.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+
+  tags = local.ih_agents_eks_tags
+}
+
+locals {
+  ih_agents_eks_node_policies = [
+    "arn:aws:iam::aws:policy/AmazonEKSWorkerNodeMinimalPolicy",
+    "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly",
+  ]
+}
+
+resource "aws_iam_role_policy_attachment" "ih_agents_eks_node" {
+  for_each = var.enable_ih_agents_eks ? toset(local.ih_agents_eks_node_policies) : []
+
+  role       = aws_iam_role.ih_agents_eks_node[0].name
+  policy_arn = each.value
+}
+
+# =============================================================================
+# EKS Auto Mode cluster
 # =============================================================================
 
-module "ih_agents_eks" {
-  source = "../../../foundation/modules/eks"
-  count  = var.enable_ih_agents_eks ? 1 : 0
+resource "aws_eks_cluster" "ih_agents_eks" {
+  count = var.enable_ih_agents_eks ? 1 : 0
 
-  cluster_name       = local.ih_agents_eks_cluster_name
-  kubernetes_version = var.ih_agents_eks_kubernetes_version
+  name     = local.ih_agents_eks_cluster_name
+  role_arn = aws_iam_role.ih_agents_eks_cluster[0].arn
+  version  = var.ih_agents_eks_kubernetes_version
 
-  subnet_ids      = local.ih_agents_eks_subnet_ids
-  node_subnet_ids = local.ih_agents_eks_subnet_ids
+  # Auto Mode requires API (or API_AND_CONFIG_MAP) authentication and does not
+  # bootstrap the self-managed add-ons — it manages CoreDNS/kube-proxy/CNI/EBS.
+  bootstrap_self_managed_addons = false
 
-  endpoint_private_access           = true
-  endpoint_public_access            = false
-  access_config_authentication_mode = "API_AND_CONFIG_MAP"
+  access_config {
+    authentication_mode = "API"
+  }
 
-  vpc_id   = local.ih_agents_eks_vpc_id
-  vpc_cidr = local.ih_agents_eks_vpc_cidr
-  vpn_cidr = var.ih_agents_eks_vpn_cidr
+  vpc_config {
+    subnet_ids              = local.ih_agents_eks_subnet_ids
+    endpoint_private_access = true
+    endpoint_public_access  = false
+  }
 
-  create_additional_security_group = true
+  # Auto Mode: compute + block storage + load balancing are enabled together.
+  compute_config {
+    enabled       = true
+    node_pools    = var.ih_agents_eks_node_pools
+    node_role_arn = aws_iam_role.ih_agents_eks_node[0].arn
+  }
 
-  capacity_type  = var.ih_agents_eks_capacity_type
-  instance_types = var.ih_agents_eks_instance_types
-  ami_type       = var.ih_agents_eks_ami_type
-  desired_size   = var.ih_agents_eks_desired_size
-  max_size       = var.ih_agents_eks_max_size
-  min_size       = var.ih_agents_eks_min_size
-  disk_size      = var.ih_agents_eks_disk_size
+  kubernetes_network_config {
+    elastic_load_balancing {
+      enabled = true
+    }
+  }
 
-  enable_coredns                  = true
-  enable_kube_proxy               = true
-  enable_vpc_cni                  = true
-  enable_ebs_csi_driver           = true
-  enable_cloudwatch_observability = var.ih_agents_eks_enable_cloudwatch_observability
-  addons_versions                 = var.ih_agents_eks_addons_versions
+  storage_config {
+    block_storage {
+      enabled = true
+    }
+  }
+
+  enabled_cluster_log_types = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
+
+  depends_on = [
+    aws_iam_role_policy_attachment.ih_agents_eks_cluster,
+    aws_iam_role_policy_attachment.ih_agents_eks_node,
+  ]
+
+  tags = merge(local.ih_agents_eks_tags, {
+    isto_containers = "aws_eks"
+  })
+}
+
+# Allow the Kubernetes API (private endpoint) to be reached from within the VPC
+# and over the Hub VPN, so the deployment pipeline can operate the cluster.
+resource "aws_security_group_rule" "ih_agents_eks_api_from_vpc" {
+  count             = var.enable_ih_agents_eks ? 1 : 0
+  type              = "ingress"
+  from_port         = 443
+  to_port           = 443
+  protocol          = "tcp"
+  cidr_blocks       = [local.ih_agents_eks_vpc_cidr]
+  description       = "HTTPS to the EKS API from the VPC"
+  security_group_id = aws_eks_cluster.ih_agents_eks[0].vpc_config[0].cluster_security_group_id
+}
+
+resource "aws_security_group_rule" "ih_agents_eks_api_from_vpn" {
+  count             = var.enable_ih_agents_eks ? 1 : 0
+  type              = "ingress"
+  from_port         = 443
+  to_port           = 443
+  protocol          = "tcp"
+  cidr_blocks       = [var.ih_agents_eks_vpn_cidr]
+  description       = "HTTPS to the EKS API from the Hub VPN"
+  security_group_id = aws_eks_cluster.ih_agents_eks[0].vpc_config[0].cluster_security_group_id
+}
+
+# =============================================================================
+# OIDC provider — for IRSA (e.g. the forward-engineering agents role)
+# =============================================================================
+resource "aws_iam_openid_connect_provider" "ih_agents_eks" {
+  count = var.enable_ih_agents_eks ? 1 : 0
+
+  client_id_list  = ["sts.amazonaws.com"]
+  thumbprint_list = ["9e99a48a9960b14926bb7f3b02e22da2b0ab7280"] # EKS OIDC root CA thumbprint
+  url             = aws_eks_cluster.ih_agents_eks[0].identity[0].oidc[0].issuer
+
+  tags = local.ih_agents_eks_tags
+}
+
+# =============================================================================
+# Cluster access entry for the deployment principal (API auth mode)
+# =============================================================================
+resource "aws_eks_access_entry" "ih_agents_eks_admin" {
+  count = var.enable_ih_agents_eks ? 1 : 0
+
+  cluster_name  = aws_eks_cluster.ih_agents_eks[0].name
+  principal_arn = "arn:aws:iam::${data.aws_caller_identity.ih_agents_eks[0].account_id}:user/DevOpsOTDeployment"
+  type          = "STANDARD"
+}
+
+resource "aws_eks_access_policy_association" "ih_agents_eks_admin" {
+  count = var.enable_ih_agents_eks ? 1 : 0
+
+  cluster_name  = aws_eks_cluster.ih_agents_eks[0].name
+  principal_arn = "arn:aws:iam::${data.aws_caller_identity.ih_agents_eks[0].account_id}:user/DevOpsOTDeployment"
+  policy_arn    = "arn:aws:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+
+  access_scope {
+    type = "cluster"
+  }
+
+  depends_on = [aws_eks_access_entry.ih_agents_eks_admin]
+}
+
+# =============================================================================
+# CloudWatch Observability add-on (retained under Auto Mode — opt-in)
+# =============================================================================
+resource "aws_iam_role" "ih_agents_eks_cloudwatch" {
+  count = var.enable_ih_agents_eks && var.ih_agents_eks_enable_cloudwatch_observability ? 1 : 0
+
+  name = "${local.ih_agents_eks_cluster_name}-cloudwatch-observability-role"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRoleWithWebIdentity"
+      Principal = { Federated = aws_iam_openid_connect_provider.ih_agents_eks[0].arn }
+      Condition = {
+        StringEquals = {
+          "${local.ih_agents_eks_oidc_issuer}:sub" = "system:serviceaccount:amazon-cloudwatch:cloudwatch-agent"
+          "${local.ih_agents_eks_oidc_issuer}:aud" = "sts.amazonaws.com"
+        }
+      }
+    }]
+  })
+
+  tags = local.ih_agents_eks_tags
+}
+
+resource "aws_iam_role_policy_attachment" "ih_agents_eks_cloudwatch" {
+  count = var.enable_ih_agents_eks && var.ih_agents_eks_enable_cloudwatch_observability ? 1 : 0
+
+  role       = aws_iam_role.ih_agents_eks_cloudwatch[0].name
+  policy_arn = "arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy"
+}
+
+resource "aws_eks_addon" "ih_agents_eks_cloudwatch" {
+  count = var.enable_ih_agents_eks && var.ih_agents_eks_enable_cloudwatch_observability ? 1 : 0
+
+  cluster_name                = aws_eks_cluster.ih_agents_eks[0].name
+  addon_name                  = "amazon-cloudwatch-observability"
+  addon_version               = lookup(var.ih_agents_eks_addons_versions, "amazon-cloudwatch-observability", null)
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "OVERWRITE"
+  service_account_role_arn    = aws_iam_role.ih_agents_eks_cloudwatch[0].arn
 
   tags = local.ih_agents_eks_tags
 }
@@ -124,16 +339,19 @@ resource "aws_security_group" "ih_agents_eks_alb" {
   })
 }
 
-# Allow the ALB to forward to NodePort services on the EKS nodes
+# Allow the ALB to reach the agent pods/nodes. Under Auto Mode the recommended
+# pattern is ip-target registration via a TargetGroupBinding (pod ENIs carry the
+# cluster security group); this rule permits that traffic. Per-agent target
+# groups and listener rules are attached by the deployment pipeline.
 resource "aws_security_group_rule" "ih_agents_eks_nodes_from_alb" {
   count                    = var.enable_ih_agents_eks ? 1 : 0
   type                     = "ingress"
-  from_port                = 30000
-  to_port                  = 32767
+  from_port                = 0
+  to_port                  = 65535
   protocol                 = "tcp"
   source_security_group_id = aws_security_group.ih_agents_eks_alb[0].id
-  security_group_id        = module.ih_agents_eks[0].cluster_security_group_id
-  description              = "NodePort access from ih-agents internal ALB"
+  security_group_id        = aws_eks_cluster.ih_agents_eks[0].vpc_config[0].cluster_security_group_id
+  description              = "Agent traffic from ih-agents internal ALB"
 }
 
 resource "aws_lb" "ih_agents_eks" {
@@ -197,7 +415,7 @@ resource "aws_ssm_parameter" "ih_agents_eks_cluster_name" {
   count       = var.enable_ih_agents_eks ? 1 : 0
   name        = "${local.ssm_prefix}/ih-agents-eks/cluster_name"
   type        = "String"
-  value       = module.ih_agents_eks[0].cluster_name
+  value       = aws_eks_cluster.ih_agents_eks[0].name
   description = "IH-Agents EKS cluster name"
   overwrite   = true
   tags        = local.ih_agents_eks_tags
@@ -207,7 +425,7 @@ resource "aws_ssm_parameter" "ih_agents_eks_cluster_endpoint" {
   count       = var.enable_ih_agents_eks ? 1 : 0
   name        = "${local.ssm_prefix}/ih-agents-eks/cluster_endpoint"
   type        = "String"
-  value       = module.ih_agents_eks[0].cluster_endpoint
+  value       = aws_eks_cluster.ih_agents_eks[0].endpoint
   description = "IH-Agents EKS cluster API endpoint"
   overwrite   = true
   tags        = local.ih_agents_eks_tags
@@ -217,7 +435,7 @@ resource "aws_ssm_parameter" "ih_agents_eks_oidc_provider_arn" {
   count       = var.enable_ih_agents_eks ? 1 : 0
   name        = "${local.ssm_prefix}/ih-agents-eks/oidc_provider_arn"
   type        = "String"
-  value       = module.ih_agents_eks[0].oidc_provider_arn
+  value       = aws_iam_openid_connect_provider.ih_agents_eks[0].arn
   description = "IH-Agents EKS OIDC provider ARN for IRSA"
   overwrite   = true
   tags        = local.ih_agents_eks_tags

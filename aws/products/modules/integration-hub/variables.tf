@@ -231,46 +231,10 @@ variable "ih_agents_eks_kubernetes_version" {
   default     = "1.34"
 }
 
-variable "ih_agents_eks_instance_types" {
-  description = "EC2 instance types for the IH-Agents EKS node group"
+variable "ih_agents_eks_node_pools" {
+  description = "EKS Auto Mode built-in node pools to enable (general-purpose, system). Auto Mode manages compute; no managed node group is created."
   type        = list(string)
-  default     = ["r6i.xlarge"]
-}
-
-variable "ih_agents_eks_ami_type" {
-  description = "AMI type for the IH-Agents EKS node group"
-  type        = string
-  default     = "AL2023_x86_64_STANDARD"
-}
-
-variable "ih_agents_eks_capacity_type" {
-  description = "Capacity type for the IH-Agents EKS node group (ON_DEMAND or SPOT)"
-  type        = string
-  default     = "ON_DEMAND"
-}
-
-variable "ih_agents_eks_desired_size" {
-  description = "Desired number of nodes in the IH-Agents EKS node group"
-  type        = number
-  default     = 2
-}
-
-variable "ih_agents_eks_max_size" {
-  description = "Maximum number of nodes in the IH-Agents EKS node group"
-  type        = number
-  default     = 4
-}
-
-variable "ih_agents_eks_min_size" {
-  description = "Minimum number of nodes in the IH-Agents EKS node group"
-  type        = number
-  default     = 2
-}
-
-variable "ih_agents_eks_disk_size" {
-  description = "Disk size in GiB for IH-Agents EKS worker nodes"
-  type        = number
-  default     = 50
+  default     = ["general-purpose", "system"]
 }
 
 variable "ih_agents_eks_enable_cloudwatch_observability" {

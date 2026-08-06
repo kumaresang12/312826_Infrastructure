@@ -379,17 +379,10 @@ module "integration_hub" {
   )
   ih_agents_acm_certificate_arn = var.ih_agents_acm_certificate_arn
 
-  # IH-Agents EKS cluster (replacement for the ECS Fargate substrate)
+  # IH-Agents EKS cluster (EKS Auto Mode; replacement for the ECS Fargate substrate)
   client_id                                     = var.client_id
   enable_ih_agents_eks                          = var.enable_ih_agents_eks
   ih_agents_eks_kubernetes_version              = var.ih_agents_eks_kubernetes_version
-  ih_agents_eks_instance_types                  = var.ih_agents_eks_instance_types
-  ih_agents_eks_ami_type                        = var.ih_agents_eks_ami_type
-  ih_agents_eks_capacity_type                   = var.ih_agents_eks_capacity_type
-  ih_agents_eks_desired_size                    = var.ih_agents_eks_desired_size
-  ih_agents_eks_max_size                        = var.ih_agents_eks_max_size
-  ih_agents_eks_min_size                        = var.ih_agents_eks_min_size
-  ih_agents_eks_disk_size                       = var.ih_agents_eks_disk_size
   ih_agents_eks_enable_cloudwatch_observability = var.ih_agents_eks_enable_cloudwatch_observability
   ih_agents_eks_addons_versions                 = var.ih_agents_eks_addons_versions
 

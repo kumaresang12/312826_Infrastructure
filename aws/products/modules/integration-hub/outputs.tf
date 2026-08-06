@@ -162,17 +162,17 @@ output "ih_agents_log_group_name" {
 
 output "ih_agents_eks_cluster_name" {
   description = "Name of the IH-Agents EKS cluster"
-  value       = var.enable_ih_agents_eks ? module.ih_agents_eks[0].cluster_name : null
+  value       = var.enable_ih_agents_eks ? aws_eks_cluster.ih_agents_eks[0].name : null
 }
 
 output "ih_agents_eks_cluster_endpoint" {
   description = "API endpoint of the IH-Agents EKS cluster"
-  value       = var.enable_ih_agents_eks ? module.ih_agents_eks[0].cluster_endpoint : null
+  value       = var.enable_ih_agents_eks ? aws_eks_cluster.ih_agents_eks[0].endpoint : null
 }
 
 output "ih_agents_eks_oidc_provider_arn" {
   description = "OIDC provider ARN of the IH-Agents EKS cluster (for IRSA)"
-  value       = var.enable_ih_agents_eks ? module.ih_agents_eks[0].oidc_provider_arn : null
+  value       = var.enable_ih_agents_eks ? aws_iam_openid_connect_provider.ih_agents_eks[0].arn : null
 }
 
 output "ih_agents_eks_alb_dns_name" {
