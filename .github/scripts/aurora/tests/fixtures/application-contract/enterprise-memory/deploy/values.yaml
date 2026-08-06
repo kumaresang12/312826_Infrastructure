@@ -1,4 +1,0 @@
-values:
-  POSTGRES_DB: "ssm:///${ENVIRONMENT}/riai/aurora/database_name"
-  POSTGRES_USER: "ssm:///${ENVIRONMENT}/riai/aurora/master_username"
-  POSTGRES_SCHEMA: "public"

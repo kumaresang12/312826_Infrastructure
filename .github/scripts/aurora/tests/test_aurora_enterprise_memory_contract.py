@@ -6,12 +6,15 @@ Run with:
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from functools import lru_cache
 import importlib.util
 import os
 from pathlib import Path
+import shutil
 import sys
 import types
+import uuid
 
 
 @lru_cache(maxsize=1)
@@ -239,6 +242,179 @@ def _passing_responses():
     }
 
 
+def _write_test_file(root: Path, relative_path: str, content: str) -> None:
+    path = root / relative_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content.strip() + "\n", encoding="utf-8")
+
+
+@contextmanager
+def _application_contract_repositories():
+    """Create minimal cross-repository inputs without tracking copied app files."""
+    root = Path(__file__).resolve().parent / (
+        f".tmp-application-contract-{uuid.uuid4().hex}"
+    )
+    enterprise_memory = root / "enterprise-memory"
+    cognee = root / "enterprise-memory-cognee"
+
+    _write_test_file(
+        enterprise_memory,
+        "deploy/values.yaml",
+        '''
+values:
+  POSTGRES_DB: "ssm:///${ENVIRONMENT}/riai/aurora/database_name"
+  POSTGRES_USER: "ssm:///${ENVIRONMENT}/riai/aurora/master_username"
+  POSTGRES_SCHEMA: "public"
+''',
+    )
+    _write_test_file(
+        enterprise_memory,
+        "src/reinvention_ai_enterprise_memory/repositories/ingestion_repository.py",
+        '''
+TABLE_QUERY = """
+SELECT table_name
+FROM information_schema.tables
+WHERE table_schema = %s
+"""
+
+PROJECTS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS {schema}.projects (
+    id UUID PRIMARY KEY,
+    project_status VARCHAR(64) NOT NULL DEFAULT 'active',
+    purged_at TIMESTAMPTZ NULL,
+    tenant_id UUID NOT NULL,
+    CONSTRAINT projects_tenant_status_uq UNIQUE (tenant_id, project_status)
+)
+"""
+
+PROJECTS_TABLE_NAME = "projects"
+PROJECTS_REQUIRED_COLUMNS = {
+    "project_status": "VARCHAR(64) NOT NULL DEFAULT 'active'",
+    "purged_at": "TIMESTAMPTZ NULL",
+}
+''',
+    )
+
+    for workflow_name in (
+        "enterprise-memory-cognee-ui.yml",
+        "enterprise-memory-cognee-upstream.yml",
+        "policy-service.yml",
+    ):
+        _write_test_file(
+            cognee,
+            f".github/workflows/{workflow_name}",
+            """
+ssm-parameters: |
+  POSTGRES_USER=/riai/aurora/master_username
+""",
+        )
+    _write_test_file(
+        cognee,
+        "k8s/cognee-upstream/secret.yaml",
+        '''
+stringData:
+  DB_NAME: "cognee"
+''',
+    )
+    _write_test_file(
+        cognee,
+        "Cognee-Enterprise-Memory/k8s/configmap.yaml",
+        '''
+data:
+  EM_DB_SCHEMA: "em"
+''',
+    )
+    _write_test_file(
+        cognee,
+        "Cognee-Enterprise-Memory/k8s/secret.yaml",
+        '''
+stringData:
+  EM_DB_DSN: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/cognee"
+''',
+    )
+    _write_test_file(
+        cognee,
+        "Policy-Service/k8s/base/configmap.yaml",
+        '''
+data:
+  POLICY_DB_SCHEMA: "policy"
+''',
+    )
+    _write_test_file(
+        cognee,
+        "Policy-Service/k8s/base/secret.yaml",
+        '''
+stringData:
+  POLICY_DB_DSN: "postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${POSTGRES_HOST}:5432/cognee"
+''',
+    )
+    _write_test_file(
+        cognee,
+        "Cognee-Enterprise-Memory/migrations/schema_metadata.py",
+        '''
+import sqlalchemy as sa
+
+
+def build_metadata(schema):
+    metadata = sa.MetaData()
+    sa.Table(
+        "em_knowledge",
+        metadata,
+        sa.Column("id", sa.Text(), primary_key=True),
+        sa.Column("status", sa.Text(), nullable=False, server_default="pending"),
+        sa.UniqueConstraint("status", name="em_knowledge_status_uq"),
+        sa.Index("em_knowledge_status_idx", "status"),
+        schema=schema,
+    )
+    return metadata
+''',
+    )
+    _write_test_file(
+        cognee,
+        "Cognee-Enterprise-Memory/migrations/env.py",
+        '''
+context.configure(
+    version_table="em_alembic_version",
+    version_table_schema=schema,
+)
+''',
+    )
+    _write_test_file(
+        cognee,
+        "Cognee-Enterprise-Memory/migrations/versions/0001_baseline.py",
+        '''
+revision = "0001"
+down_revision = None
+''',
+    )
+    _write_test_file(
+        cognee,
+        "Cognee-Enterprise-Memory/migrations/versions/0002_current.py",
+        '''
+revision = "0002"
+down_revision = "0001"
+''',
+    )
+    _write_test_file(
+        cognee,
+        "Policy-Service/server/store.py",
+        '''
+POLICY_SCHEMA = """
+CREATE TABLE IF NOT EXISTS {schema}.policy_templates (
+    id UUID PRIMARY KEY,
+    name TEXT NOT NULL,
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    CONSTRAINT policy_templates_name_uq UNIQUE (name)
+)
+"""
+''',
+    )
+    try:
+        yield enterprise_memory, cognee
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def test_contract_loader_extracts_values_and_grants_without_password():
     module = _load_module()
     fixtures = Path(__file__).resolve().parent / "fixtures"
@@ -273,14 +449,11 @@ def test_repository_enterprise_memory_contract_is_extractable_and_non_sensitive(
 
 def test_application_contract_loader_reads_database_and_schemas_without_secrets():
     module = _load_module()
-    fixture_root = (
-        Path(__file__).resolve().parent / "fixtures" / "application-contract"
-    )
-
-    contracts = module.load_enterprise_memory_application_contract(
-        fixture_root / "enterprise-memory",
-        fixture_root / "enterprise-memory-cognee",
-    )
+    with _application_contract_repositories() as (enterprise_memory, cognee):
+        contracts = module.load_enterprise_memory_application_contract(
+            enterprise_memory,
+            cognee,
+        )
 
     assert [
         {
@@ -337,38 +510,29 @@ def test_application_contract_loader_reads_database_and_schemas_without_secrets(
 
 def test_application_schema_discovery_does_not_depend_on_ingestion_repository():
     module = _load_module()
-    repository = (
-        Path(__file__).resolve().parent
-        / "fixtures"
-        / "application-contract"
-        / "enterprise-memory"
-    )
-
-    assert module._discover_postgres_schema_names(repository) == ("public",)
-    assert module._discover_postgres_schema_names(repository / "src") == ("public",)
+    with _application_contract_repositories() as (repository, _cognee):
+        assert module._discover_postgres_schema_names(repository) == ("public",)
+        assert module._discover_postgres_schema_names(repository / "src") == (
+            "public",
+        )
 
 
 def test_runtime_required_columns_guard_is_extracted_as_structure_contract():
     module = _load_module()
-    repository = (
-        Path(__file__).resolve().parent
-        / "fixtures"
-        / "application-contract"
-        / "enterprise-memory"
-    )
-    source = (
-        repository
-        / "src"
-        / "reinvention_ai_enterprise_memory"
-        / "repositories"
-        / "ingestion_repository.py"
-    )
+    with _application_contract_repositories() as (repository, _cognee):
+        source = (
+            repository
+            / "src"
+            / "reinvention_ai_enterprise_memory"
+            / "repositories"
+            / "ingestion_repository.py"
+        )
 
-    tables = module._extract_required_columns_contract(
-        source,
-        repository,
-        ("public",),
-    )
+        tables = module._extract_required_columns_contract(
+            source,
+            repository,
+            ("public",),
+        )
 
     assert len(tables) == 1
     assert tables[0]["table_name"] == "projects"
