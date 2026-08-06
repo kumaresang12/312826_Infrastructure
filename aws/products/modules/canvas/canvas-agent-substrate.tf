@@ -139,7 +139,7 @@ resource "aws_eks_fargate_profile" "agent" {
 }
 
 # -----------------------------------------------------------------------------
-# SSM output — namespace name for the deploy pipeline to reference
+# SSM outputs — namespace and cluster name for the deploy pipeline to reference
 # -----------------------------------------------------------------------------
 resource "aws_ssm_parameter" "agent_namespace" {
   count = var.enable_agent_substrate ? 1 : 0
@@ -148,6 +148,22 @@ resource "aws_ssm_parameter" "agent_namespace" {
   type        = "String"
   value       = local.agent_namespace
   description = "Kubernetes ${var.agent_tier} namespace for agent pods (deploy-agent-to-eks.yml)"
+  overwrite   = true
+
+  tags = merge(var.tags, {
+    Application = "canvas"
+    Subsystem   = "canvas-agent-substrate"
+    AgentTier   = var.agent_tier
+  })
+}
+
+resource "aws_ssm_parameter" "agent_cluster_name" {
+  count = var.enable_agent_substrate ? 1 : 0
+
+  name        = "${local.ssm_prefix}/canvas/agent-substrate/cluster-${var.agent_tier}"
+  type        = "String"
+  value       = var.agent_cluster_name
+  description = "EKS cluster hosting the ${var.agent_tier} agent namespace (deploy-agent-to-eks.yml)"
   overwrite   = true
 
   tags = merge(var.tags, {
