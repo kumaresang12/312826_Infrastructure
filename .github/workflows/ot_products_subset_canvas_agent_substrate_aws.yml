@@ -1,0 +1,300 @@
+# =============================================================================
+# Canvas Agent Substrate — Products Subset
+# =============================================================================
+# Provisions the EKS namespaces and shared secrets required for on-demand agent
+# pods deployed via deploy-agent-to-eks.yml. Scoped subset of the products
+# pipeline — targets only the Canvas agent substrate resources.
+#
+# Resources managed (per environment):
+#   * {env}-canvas-agents-sandbox namespace + agent-secrets
+#   * {env}-canvas-agents-production namespace + agent-secrets
+#   * SSM parameters: /{env}/riai/canvas/agent-substrate/namespace-sandbox
+#                     /{env}/riai/canvas/agent-substrate/namespace-production
+#
+# Run once per environment to provision. Re-run to rotate secrets.
+#
+# Required GitHub Environment secret:
+#   AGENT_SANDBOX_PARALLEL_API_KEY — Parallel AI API key
+# =============================================================================
+
+name: OT Products Subset - Canvas Agent Substrate AWS
+run-name: "OT Products Subset - Canvas Agent Substrate [${{ inputs.environment }} / ${{ inputs.stage }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops19, devops18)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+        default: 'plan'
+      tier:
+        description: 'Agent tier to provision'
+        required: true
+        type: choice
+        options:
+          - sandbox
+          - production
+        default: 'sandbox'
+      agent_sandbox_cluster_name_override:
+        description: 'EKS cluster name override (default: primary cluster for environment)'
+        required: false
+        type: string
+        default: ''
+
+env:
+  TOFU_VERSION: '1.10.6'
+  APPLICATION_NAME: 'products'
+  WORKING_DIRECTORY: 'aws/products'
+
+permissions:
+  contents: read
+  id-token: write
+  actions: read
+
+jobs:
+  # ============================================
+  # JOB 1: PLAN
+  # ============================================
+  plan:
+    name: OpenTofu Plan - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    outputs:
+      eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+        with:
+          repository: Accenture-NEU/312826_Infrastructure
+          ref: main
+
+      - name: Setup OpenTofu
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-opentofu@dev
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Setup EKS Access
+        id: eks-access
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
+        with:
+          environment: ${{ inputs.environment }}
+          aws-region: ${{ vars.AWS_REGION }}
+          whitelist-runner-ip: 'false'
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: OpenTofu Init
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-init@dev
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Build Variables
+        id: vars
+        run: |
+          ADDITIONAL_VARS=""
+
+          # Required secrets
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+
+          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          fi
+
+          # Agent substrate
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_agent_substrate=true"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_tier=${{ inputs.tier }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_parallel_api_key=${{ secrets.AGENT_SANDBOX_PARALLEL_API_KEY }}"$'\n'
+
+          if [ -n "${{ inputs.agent_sandbox_cluster_name_override }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_sandbox_cluster_name_override=${{ inputs.agent_sandbox_cluster_name_override }}"$'\n'
+          fi
+
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Plan
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-plan@dev
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: ${{ inputs.stage }}
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: >-
+            -target=module.canvas[0].kubectl_manifest.agent_namespace[0]
+            -target=module.canvas[0].kubectl_manifest.agent_secret[0]
+            -target=module.canvas[0].aws_ssm_parameter.agent_namespace[0]
+
+      - name: Upload Plan Artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: tofu-plan-agent-sandbox-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+          retention-days: 5
+
+      - name: Remove runner IP from EKS whitelist
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+  # ============================================
+  # JOB 2: APPLY
+  # ============================================
+  apply:
+    name: OpenTofu Apply - ${{ inputs.environment }}
+    runs-on: ubuntu-latest
+    needs: plan
+    if: inputs.stage == 'apply'
+    environment:
+      name: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+      contents: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v6
+        with:
+          repository: Accenture-NEU/312826_Infrastructure
+          ref: main
+
+      - name: Download Plan Artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tofu-plan-agent-sandbox-${{ github.run_number }}
+          path: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Setup OpenTofu
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-opentofu@dev
+        with:
+          version: ${{ env.TOFU_VERSION }}
+
+      - name: Derive AWS Account ID
+        id: aws-vars
+        run: |
+          ACCOUNT_NAME_UPPER=$(echo "${{ vars.AWS_ACCOUNT_NAME }}" | tr '[:lower:]' '[:upper:]')
+          echo "account_name_upper=${ACCOUNT_NAME_UPPER}" >> $GITHUB_OUTPUT
+
+      - name: Configure AWS Credentials (OIDC)
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/aws-oidc-auth@dev
+        with:
+          aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
+          aws-region: ${{ vars.AWS_REGION }}
+          environment: ${{ inputs.environment }}
+
+      - name: Update kubeconfig for EKS
+        run: |
+          aws eks update-kubeconfig \
+            --name ${{ needs.plan.outputs.eks_cluster_name }} \
+            --region ${{ vars.AWS_REGION }}
+
+      - name: Add runner IP to EKS whitelist
+        id: whitelist-ip
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: add
+          eks_cluster_name: ${{ needs.plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
+
+      - name: Wait for EKS API access propagation
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/wait-for-eks-api@dev
+        with:
+          eks-cluster-name: ${{ needs.plan.outputs.eks_cluster_name }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Build Variables
+        run: |
+          ADDITIONAL_VARS=""
+
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
+
+          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
+          fi
+
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_agent_substrate=true"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_parallel_api_key=${{ secrets.AGENT_SANDBOX_PARALLEL_API_KEY }}"$'\n'
+
+          if [ -n "${{ inputs.agent_sandbox_cluster_name_override }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_sandbox_cluster_name_override=${{ inputs.agent_sandbox_cluster_name_override }}"$'\n'
+          fi
+
+          echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
+          echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
+          echo "EOF" >> $GITHUB_ENV
+
+      - name: OpenTofu Apply
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-apply@dev
+        with:
+          working-directory: ${{ env.WORKING_DIRECTORY }}
+          application-name: ${{ env.APPLICATION_NAME }}
+          environment: ${{ inputs.environment }}
+          environment-type: ${{ vars.ENVIRONMENT_TYPE }}
+          backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
+          backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
+          aws-region: ${{ vars.AWS_REGION }}
+          client-id: ${{ vars.CLIENT_ID }}
+          product: ${{ vars.PRODUCT }}
+          owner: ${{ vars.OWNER }}
+          stage: apply
+          managed-by: ${{ vars.MANAGED_BY }}
+          additional-vars: ${{ env.ADDITIONAL_VARS }}
+          additional-args: >-
+            -target=module.canvas[0].kubectl_manifest.agent_namespace[0]
+            -target=module.canvas[0].kubectl_manifest.agent_secret[0]
+            -target=module.canvas[0].aws_ssm_parameter.agent_namespace[0]
+
+      - name: Remove runner IP from EKS whitelist
+        if: always()
+        uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
+        with:
+          action: remove
+          eks_cluster_name: ${{ needs.plan.outputs.eks_cluster_name }}
+          aws_region: ${{ vars.AWS_REGION }}
