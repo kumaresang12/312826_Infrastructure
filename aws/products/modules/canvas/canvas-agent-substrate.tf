@@ -160,7 +160,7 @@ resource "aws_ssm_parameter" "agent_namespace" {
 resource "aws_ssm_parameter" "agent_cluster_name" {
   count = var.enable_agent_substrate ? 1 : 0
 
-  name        = "${local.ssm_prefix}/canvas/agent-substrate/cluster-${var.agent_tier}"
+  name        = "${local.ssm_prefix}/canvas/agent-substrate/${var.agent_tier}/eks/cluster_name"
   type        = "String"
   value       = var.agent_cluster_name
   description = "EKS cluster hosting the ${var.agent_tier} agent namespace (deploy-agent-to-eks.yml)"
