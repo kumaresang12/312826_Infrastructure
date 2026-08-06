@@ -187,6 +187,12 @@ variable "eks_disk_size" {
   default     = 20
 }
 
+variable "eks_enable_imds_hop_limit_fix" {
+  description = "Attach a launch template to raise HttpPutResponseHopLimit from 1 to 2, enabling pod IMDS access. Requires node group replacement — apply only during a maintenance window."
+  type        = bool
+  default     = false
+}
+
 variable "eks_node_group_name" {
   description = "Name for the EKS node group"
   type        = string
