@@ -34,6 +34,9 @@ metadata:
     appgw.ingress.kubernetes.io/backend-protocol: "https"
     appgw.ingress.kubernetes.io/appgw-trusted-root-certificate: "${appgw_backend_trusted_root_cert_name}"
     appgw.ingress.kubernetes.io/backend-hostname: "${appgw_backend_hostname}"
+    # Pin the HTTPS probe to the proxy's TLS port so AGIC never derives it from
+    # a plain-HTTP service port (the mismatch that made the gateway "cannot connect").
+    appgw.ingress.kubernetes.io/health-probe-port: "8443"
 %{ endif ~}
 %{ if appgw_ssl_cert_name != "" ~}
     appgw.ingress.kubernetes.io/appgw-ssl-certificate: "${appgw_ssl_cert_name}"

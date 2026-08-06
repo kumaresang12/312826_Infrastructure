@@ -36,6 +36,9 @@ metadata:
     appgw.ingress.kubernetes.io/backend-protocol: "https"
     appgw.ingress.kubernetes.io/appgw-trusted-root-certificate: "${appgw_backend_trusted_root_cert_name}"
     appgw.ingress.kubernetes.io/backend-hostname: "${appgw_backend_hostname}"
+    # AGIC derives the probe port from the Service port (8080); force it onto
+    # the TLS port (8443) so the HTTPS probe hits the port Keycloak serves TLS.
+    appgw.ingress.kubernetes.io/health-probe-port: "8443"
 %{ endif ~}
 %{ if appgw_ssl_cert_name != "" ~}
     appgw.ingress.kubernetes.io/appgw-ssl-certificate: "${appgw_ssl_cert_name}"
