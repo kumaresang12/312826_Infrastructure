@@ -111,19 +111,20 @@ function Write-Error {
 
 function Invoke-AwsCommand {
     param(
-        [string]$Command,
+        [string[]]$Arguments,
         [string]$Description,
         [switch]$IgnoreErrors
     )
     
     Write-Info $Description
     if ($DryRun) {
-        Write-Host "[DRY-RUN] $Command" -ForegroundColor Magenta
+        # Arguments are passed as an array to the AWS CLI; joined here only for display.
+        Write-Host "[DRY-RUN] aws $($Arguments -join ' ')" -ForegroundColor Magenta
         return $null
     }
     
     try {
-        $result = Invoke-Expression $Command 2>&1
+        $result = & aws @Arguments 2>&1
         if ($LASTEXITCODE -ne 0 -and -not $IgnoreErrors) {
             throw "Command failed: $result"
         }
@@ -141,11 +142,11 @@ function Invoke-AwsCommand {
 function Test-ResourceExists {
     param(
         [string]$ResourceType,
-        [string]$Command
+        [string[]]$Arguments
     )
     
     try {
-        $null = Invoke-Expression $Command 2>&1
+        $null = & aws @Arguments 2>&1
         return ($LASTEXITCODE -eq 0)
     }
     catch {
@@ -173,7 +174,7 @@ Write-Host "Step 1: Creating S3 Bucket" -ForegroundColor Yellow
 Write-Host "========================================" -ForegroundColor Yellow
 
 # Check if bucket exists
-$bucketExists = Test-ResourceExists -ResourceType "S3 Bucket" -Command "aws s3api head-bucket --bucket $S3BucketName 2>&1"
+$bucketExists = Test-ResourceExists -ResourceType "S3 Bucket" -Arguments @('s3api', 'head-bucket', '--bucket', $S3BucketName)
 
 if ($bucketExists) {
     Write-Warning "S3 bucket '$S3BucketName' already exists. Skipping creation."
@@ -181,16 +182,16 @@ if ($bucketExists) {
 else {
     # Create bucket (special handling for us-east-1)
     if ($Region -eq "us-east-1") {
-        Invoke-AwsCommand -Command "aws s3api create-bucket --bucket $S3BucketName --region $Region" `
+        Invoke-AwsCommand -Arguments @('s3api', 'create-bucket', '--bucket', $S3BucketName, '--region', $Region) `
             -Description "Creating S3 bucket: $S3BucketName"
     }
     else {
-        Invoke-AwsCommand -Command "aws s3api create-bucket --bucket $S3BucketName --region $Region --create-bucket-configuration LocationConstraint=$Region" `
+        Invoke-AwsCommand -Arguments @('s3api', 'create-bucket', '--bucket', $S3BucketName, '--region', $Region, '--create-bucket-configuration', "LocationConstraint=$Region") `
             -Description "Creating S3 bucket: $S3BucketName"
     }
 
     # Enable versioning
-    Invoke-AwsCommand -Command "aws s3api put-bucket-versioning --bucket $S3BucketName --versioning-configuration Status=Enabled" `
+    Invoke-AwsCommand -Arguments @('s3api', 'put-bucket-versioning', '--bucket', $S3BucketName, '--versioning-configuration', 'Status=Enabled') `
         -Description "Enabling versioning on S3 bucket"
 
     # Enable encryption
@@ -206,7 +207,7 @@ else {
     } | ConvertTo-Json -Depth 10
     
     $tempEncryptionFile = Write-TempFile -Content $encryptionConfig
-    Invoke-AwsCommand -Command "aws s3api put-bucket-encryption --bucket $S3BucketName --server-side-encryption-configuration file://$tempEncryptionFile" `
+    Invoke-AwsCommand -Arguments @('s3api', 'put-bucket-encryption', '--bucket', $S3BucketName, '--server-side-encryption-configuration', "file://$tempEncryptionFile") `
         -Description "Enabling encryption on S3 bucket"
     Remove-Item $tempEncryptionFile -Force -ErrorAction SilentlyContinue
 
@@ -219,7 +220,7 @@ else {
     } | ConvertTo-Json
     
     $tempPublicAccessFile = Write-TempFile -Content $publicAccessBlock
-    Invoke-AwsCommand -Command "aws s3api put-public-access-block --bucket $S3BucketName --public-access-block-configuration file://$tempPublicAccessFile" `
+    Invoke-AwsCommand -Arguments @('s3api', 'put-public-access-block', '--bucket', $S3BucketName, '--public-access-block-configuration', "file://$tempPublicAccessFile") `
         -Description "Blocking public access on S3 bucket"
     Remove-Item $tempPublicAccessFile -Force -ErrorAction SilentlyContinue
 
@@ -246,7 +247,7 @@ else {
     } | ConvertTo-Json -Depth 10
     
     $tempBucketPolicyFile = Write-TempFile -Content $bucketPolicy
-    Invoke-AwsCommand -Command "aws s3api put-bucket-policy --bucket $S3BucketName --policy file://$tempBucketPolicyFile" `
+    Invoke-AwsCommand -Arguments @('s3api', 'put-bucket-policy', '--bucket', $S3BucketName, '--policy', "file://$tempBucketPolicyFile") `
         -Description "Adding bucket policy to enforce SSL"
     Remove-Item $tempBucketPolicyFile -Force -ErrorAction SilentlyContinue
 
@@ -254,7 +255,7 @@ else {
     $tagsJson = @{ TagSet = $Tags } | ConvertTo-Json -Depth 5
     
     $tempTagsFile = Write-TempFile -Content $tagsJson
-    Invoke-AwsCommand -Command "aws s3api put-bucket-tagging --bucket $S3BucketName --tagging file://$tempTagsFile" `
+    Invoke-AwsCommand -Arguments @('s3api', 'put-bucket-tagging', '--bucket', $S3BucketName, '--tagging', "file://$tempTagsFile") `
         -Description "Adding tags to S3 bucket"
     Remove-Item $tempTagsFile -Force -ErrorAction SilentlyContinue
 
@@ -302,7 +303,7 @@ Write-Host "Step 3: Creating IAM Role with IRSA" -ForegroundColor Yellow
 Write-Host "========================================" -ForegroundColor Yellow
 
 # Check if role exists
-$roleExists = Test-ResourceExists -ResourceType "IAM Role" -Command "aws iam get-role --role-name $RoleName 2>&1"
+$roleExists = Test-ResourceExists -ResourceType "IAM Role" -Arguments @('iam', 'get-role', '--role-name', $RoleName)
 
 if ($roleExists) {
     Write-Warning "IAM role '$RoleName' already exists. Skipping creation."
@@ -330,14 +331,14 @@ else {
     
     $tempPolicyFile = Write-TempFile -Content $assumeRolePolicy
     
-    Invoke-AwsCommand -Command "aws iam create-role --role-name $RoleName --assume-role-policy-document file://$tempPolicyFile --description `"IRSA role for IH Agent S3 access`"" `
+    Invoke-AwsCommand -Arguments @('iam', 'create-role', '--role-name', $RoleName, '--assume-role-policy-document', "file://$tempPolicyFile", '--description', 'IRSA role for IH Agent S3 access') `
         -Description "Creating IAM role: $RoleName"
     
     Remove-Item $tempPolicyFile -Force -ErrorAction SilentlyContinue
     
     # Add tags to role
     $roleTagsJson = ($Tags | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join " "
-    Invoke-AwsCommand -Command "aws iam tag-role --role-name $RoleName --tags Key=Name,Value=$RoleName Key=EnvironmentName,Value=$Environment Key=Application,Value=ih-agent Key=Product,Value=riai Key=ManagedBy,Value=IAC" `
+    Invoke-AwsCommand -Arguments @('iam', 'tag-role', '--role-name', $RoleName, '--tags', "Key=Name,Value=$RoleName", "Key=EnvironmentName,Value=$Environment", 'Key=Application,Value=ih-agent', 'Key=Product,Value=riai', 'Key=ManagedBy,Value=IAC') `
         -Description "Adding tags to IAM role"
     
     Write-Success "IAM role created successfully"
@@ -352,7 +353,7 @@ Write-Host "Step 4: Creating S3 Access Policy" -ForegroundColor Yellow
 Write-Host "========================================" -ForegroundColor Yellow
 
 $s3PolicyArn = "arn:aws:iam::${AwsAccountId}:policy/$S3PolicyName"
-$s3PolicyExists = Test-ResourceExists -ResourceType "IAM Policy" -Command "aws iam get-policy --policy-arn $s3PolicyArn 2>&1"
+$s3PolicyExists = Test-ResourceExists -ResourceType "IAM Policy" -Arguments @('iam', 'get-policy', '--policy-arn', $s3PolicyArn)
 
 if ($s3PolicyExists) {
     Write-Warning "IAM policy '$S3PolicyName' already exists. Skipping creation."
@@ -389,7 +390,7 @@ else {
     } | ConvertTo-Json -Depth 10
     
     $tempS3PolicyFile = Write-TempFile -Content $s3PolicyDocument
-    Invoke-AwsCommand -Command "aws iam create-policy --policy-name $S3PolicyName --policy-document file://$tempS3PolicyFile --description `"S3 read/write access for IH Agent`"" `
+    Invoke-AwsCommand -Arguments @('iam', 'create-policy', '--policy-name', $S3PolicyName, '--policy-document', "file://$tempS3PolicyFile", '--description', 'S3 read/write access for IH Agent') `
         -Description "Creating S3 IAM policy: $S3PolicyName"
     Remove-Item $tempS3PolicyFile -Force -ErrorAction SilentlyContinue
     
@@ -397,7 +398,7 @@ else {
 }
 
 # Attach S3 policy to role
-Invoke-AwsCommand -Command "aws iam attach-role-policy --role-name $RoleName --policy-arn $s3PolicyArn" `
+Invoke-AwsCommand -Arguments @('iam', 'attach-role-policy', '--role-name', $RoleName, '--policy-arn', $s3PolicyArn) `
     -Description "Attaching S3 policy to role" -IgnoreErrors
 
 # ============================================================================
@@ -409,7 +410,7 @@ Write-Host "Step 5: Creating Bedrock Access Policy" -ForegroundColor Yellow
 Write-Host "========================================" -ForegroundColor Yellow
 
 $bedrockPolicyArn = "arn:aws:iam::${AwsAccountId}:policy/$BedrockPolicyName"
-$bedrockPolicyExists = Test-ResourceExists -ResourceType "IAM Policy" -Command "aws iam get-policy --policy-arn $bedrockPolicyArn 2>&1"
+$bedrockPolicyExists = Test-ResourceExists -ResourceType "IAM Policy" -Arguments @('iam', 'get-policy', '--policy-arn', $bedrockPolicyArn)
 
 if ($bedrockPolicyExists) {
     Write-Warning "IAM policy '$BedrockPolicyName' already exists. Skipping creation."
@@ -436,7 +437,7 @@ else {
     } | ConvertTo-Json -Depth 10
     
     $tempBedrockPolicyFile = Write-TempFile -Content $bedrockPolicyDocument
-    Invoke-AwsCommand -Command "aws iam create-policy --policy-name $BedrockPolicyName --policy-document file://$tempBedrockPolicyFile --description `"Bedrock access for IH Agent`"" `
+    Invoke-AwsCommand -Arguments @('iam', 'create-policy', '--policy-name', $BedrockPolicyName, '--policy-document', "file://$tempBedrockPolicyFile", '--description', 'Bedrock access for IH Agent') `
         -Description "Creating Bedrock IAM policy: $BedrockPolicyName"
     Remove-Item $tempBedrockPolicyFile -Force -ErrorAction SilentlyContinue
     
@@ -444,7 +445,7 @@ else {
 }
 
 # Attach Bedrock policy to role
-Invoke-AwsCommand -Command "aws iam attach-role-policy --role-name $RoleName --policy-arn $bedrockPolicyArn" `
+Invoke-AwsCommand -Arguments @('iam', 'attach-role-policy', '--role-name', $RoleName, '--policy-arn', $bedrockPolicyArn) `
     -Description "Attaching Bedrock policy to role" -IgnoreErrors
 
 Write-Success "All policies attached to role successfully"

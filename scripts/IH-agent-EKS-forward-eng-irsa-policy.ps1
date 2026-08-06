@@ -137,19 +137,20 @@ function Write-Error {
 
 function Invoke-AwsCommand {
     param(
-        [string]$Command,
+        [string[]]$Arguments,
         [string]$Description,
         [switch]$IgnoreErrors
     )
 
     Write-Info $Description
     if ($DryRun) {
-        Write-Host "[DRY-RUN] $Command" -ForegroundColor Magenta
+        # Arguments are passed as an array to the AWS CLI; joined here only for display.
+        Write-Host "[DRY-RUN] aws $($Arguments -join ' ')" -ForegroundColor Magenta
         return $null
     }
 
     try {
-        $result = Invoke-Expression $Command 2>&1
+        $result = & aws @Arguments 2>&1
         if ($LASTEXITCODE -ne 0 -and -not $IgnoreErrors) {
             throw "Command failed: $result"
         }
@@ -166,11 +167,11 @@ function Invoke-AwsCommand {
 
 function Test-ResourceExists {
     param(
-        [string]$Command
+        [string[]]$Arguments
     )
 
     try {
-        $null = Invoke-Expression $Command 2>&1
+        $null = & aws @Arguments 2>&1
         return ($LASTEXITCODE -eq 0)
     }
     catch {
@@ -235,7 +236,7 @@ Write-Host "`n========================================" -ForegroundColor Yellow
 Write-Host "Step 1: Creating IAM Policy" -ForegroundColor Yellow
 Write-Host "========================================" -ForegroundColor Yellow
 
-$policyExists = Test-ResourceExists -Command "aws iam get-policy --policy-arn $PolicyArn 2>&1"
+$policyExists = Test-ResourceExists -Arguments @('iam', 'get-policy', '--policy-arn', $PolicyArn)
 
 if ($policyExists) {
     Write-Warning "IAM policy '$PolicyName' already exists. Skipping creation."
@@ -337,8 +338,10 @@ else {
 
     $tempPolicyFile = Write-TempFile -Content $policyDocument
 
-    $tagsArg = ($Tags | ForEach-Object { "Key=$($_.Key),Value=`"$($_.Value)`"" }) -join " "
-    Invoke-AwsCommand -Command "aws iam create-policy --policy-name $PolicyName --path / --description `"$PolicyDescription`" --policy-document file://$tempPolicyFile --tags $tagsArg --query `"Policy.Arn`" --output text" `
+    # Each tag is a discrete argument, so values with spaces need no shell quoting.
+    $tagsArg = $Tags | ForEach-Object { "Key=$($_.Key),Value=$($_.Value)" }
+    $createPolicyArgs = @('iam', 'create-policy', '--policy-name', $PolicyName, '--path', '/', '--description', $PolicyDescription, '--policy-document', "file://$tempPolicyFile", '--tags') + $tagsArg + @('--query', 'Policy.Arn', '--output', 'text')
+    Invoke-AwsCommand -Arguments $createPolicyArgs `
         -Description "Creating IAM policy: $PolicyName"
 
     Remove-Item $tempPolicyFile -Force -ErrorAction SilentlyContinue
@@ -353,7 +356,7 @@ Write-Host "`n========================================" -ForegroundColor Yellow
 Write-Host "Step 2: Creating IAM Role" -ForegroundColor Yellow
 Write-Host "========================================" -ForegroundColor Yellow
 
-$roleExists = Test-ResourceExists -Command "aws iam get-role --role-name $RoleName 2>&1"
+$roleExists = Test-ResourceExists -Arguments @('iam', 'get-role', '--role-name', $RoleName)
 
 if ($roleExists) {
     Write-Warning "IAM role '$RoleName' already exists. Skipping creation."
@@ -380,8 +383,10 @@ else {
 
     $tempTrustFile = Write-TempFile -Content $trustPolicy
 
-    $tagsArg = ($Tags + @(@{ Key = "Name"; Value = $RoleName }) | ForEach-Object { "Key=$($_.Key),Value=`"$($_.Value)`"" }) -join " "
-    Invoke-AwsCommand -Command "aws iam create-role --role-name $RoleName --path / --assume-role-policy-document file://$tempTrustFile --max-session-duration 3600 --tags $tagsArg --output text" `
+    # Each tag is a discrete argument, so values with spaces need no shell quoting.
+    $tagsArg = ($Tags + @(@{ Key = "Name"; Value = $RoleName })) | ForEach-Object { "Key=$($_.Key),Value=$($_.Value)" }
+    $createRoleArgs = @('iam', 'create-role', '--role-name', $RoleName, '--path', '/', '--assume-role-policy-document', "file://$tempTrustFile", '--max-session-duration', '3600', '--tags') + $tagsArg + @('--output', 'text')
+    Invoke-AwsCommand -Arguments $createRoleArgs `
         -Description "Creating IAM role: $RoleName"
 
     Remove-Item $tempTrustFile -Force -ErrorAction SilentlyContinue
@@ -396,7 +401,7 @@ Write-Host "`n========================================" -ForegroundColor Yellow
 Write-Host "Step 3: Attaching Policy to Role" -ForegroundColor Yellow
 Write-Host "========================================" -ForegroundColor Yellow
 
-Invoke-AwsCommand -Command "aws iam attach-role-policy --role-name $RoleName --policy-arn $PolicyArn" `
+Invoke-AwsCommand -Arguments @('iam', 'attach-role-policy', '--role-name', $RoleName, '--policy-arn', $PolicyArn) `
     -Description "Attaching policy to role" -IgnoreErrors
 
 Write-Success "Policy attached to role successfully"
@@ -409,8 +414,9 @@ Write-Host "`n========================================" -ForegroundColor Yellow
 Write-Host "Step 4: Creating SSM Parameter" -ForegroundColor Yellow
 Write-Host "========================================" -ForegroundColor Yellow
 
-$ssmTagsArg = ($Tags | ForEach-Object { "Key=$($_.Key),Value=`"$($_.Value)`"" }) -join " "
-Invoke-AwsCommand -Command "aws ssm put-parameter --region $Region --name $ParameterName --description `"$ParameterDescription`" --value $RoleArn --type String --tags $ssmTagsArg" `
+$ssmTagsArg = $Tags | ForEach-Object { "Key=$($_.Key),Value=$($_.Value)" }
+$putParameterArgs = @('ssm', 'put-parameter', '--region', $Region, '--name', $ParameterName, '--description', $ParameterDescription, '--value', $RoleArn, '--type', 'String', '--tags') + $ssmTagsArg
+Invoke-AwsCommand -Arguments $putParameterArgs `
     -Description "Creating SSM parameter: $ParameterName"
 
 Write-Success "SSM parameter created successfully"
@@ -423,10 +429,10 @@ Write-Host "`n========================================" -ForegroundColor Yellow
 Write-Host "Verification" -ForegroundColor Yellow
 Write-Host "========================================" -ForegroundColor Yellow
 
-Invoke-AwsCommand -Command "aws iam list-attached-role-policies --role-name $RoleName --query `"AttachedPolicies[*].{PolicyName:PolicyName,PolicyArn:PolicyArn}`" --output table" `
+Invoke-AwsCommand -Arguments @('iam', 'list-attached-role-policies', '--role-name', $RoleName, '--query', 'AttachedPolicies[*].{PolicyName:PolicyName,PolicyArn:PolicyArn}', '--output', 'table') `
     -Description "Verifying attached policies on role" -IgnoreErrors
 
-Invoke-AwsCommand -Command "aws ssm get-parameter --region $Region --name $ParameterName --query `"Parameter.{Name:Name,Type:Type,Version:Version,ARN:ARN}`" --output table" `
+Invoke-AwsCommand -Arguments @('ssm', 'get-parameter', '--region', $Region, '--name', $ParameterName, '--query', 'Parameter.{Name:Name,Type:Type,Version:Version,ARN:ARN}', '--output', 'table') `
     -Description "Verifying SSM parameter" -IgnoreErrors
 
 # ============================================================================
