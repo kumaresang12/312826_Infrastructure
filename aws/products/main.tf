@@ -133,13 +133,12 @@ module "canvas" {
   # Codegen-apps (ECS Fargate substrate for user-provided apps)
   enable_codegen_apps = var.enable_codegen_apps
 
-  # Codegen-agent sandbox (EKS namespace + shared secret)
-  enable_agent_sandbox_eks                = var.enable_agent_sandbox_eks
-  agent_sandbox_cluster_name_override     = var.agent_sandbox_cluster_name_override
+  # Canvas agent substrate (EKS namespace + secret + Fargate profile)
+  agent_cluster_name               = coalesce(var.agent_cluster_name_override, "${var.environment_name}-riai-eks")
   enable_agent_substrate           = var.enable_agent_substrate
   agent_tier                       = var.agent_tier
   enable_agent_tavily              = var.enable_agent_tavily
-  agent_parallel_api_key         = var.agent_parallel_api_key
+  agent_parallel_api_key           = var.agent_parallel_api_key
   codegen_apps_base_domain = (
     var.codegen_apps_base_domain != ""
     ? var.codegen_apps_base_domain

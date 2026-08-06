@@ -44,7 +44,7 @@ on:
           - sandbox
           - production
         default: 'sandbox'
-      agent_sandbox_cluster_name_override:
+      agent_cluster_name_override:
         description: 'EKS cluster name override (default: primary cluster for environment)'
         required: false
         type: string
@@ -144,8 +144,8 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_tier=${{ inputs.tier }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_parallel_api_key=${{ secrets.AGENT_SANDBOX_PARALLEL_API_KEY }}"$'\n'
 
-          if [ -n "${{ inputs.agent_sandbox_cluster_name_override }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_sandbox_cluster_name_override=${{ inputs.agent_sandbox_cluster_name_override }}"$'\n'
+          if [ -n "${{ inputs.agent_cluster_name_override }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_cluster_name_override=${{ inputs.agent_cluster_name_override }}"$'\n'
           fi
 
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
@@ -168,6 +168,9 @@ jobs:
           additional-args: >-
             -target=module.canvas[0].kubectl_manifest.agent_namespace[0]
             -target=module.canvas[0].kubectl_manifest.agent_secret[0]
+            -target=module.canvas[0].aws_iam_role.agent_fargate_pod_execution[0]
+            -target=module.canvas[0].aws_iam_role_policy_attachment.agent_fargate_pod_execution[0]
+            -target=module.canvas[0].aws_eks_fargate_profile.agent[0]
             -target=module.canvas[0].aws_ssm_parameter.agent_namespace[0]
 
       - name: Upload Plan Artifact
@@ -262,8 +265,8 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_agent_substrate=true"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_parallel_api_key=${{ secrets.AGENT_SANDBOX_PARALLEL_API_KEY }}"$'\n'
 
-          if [ -n "${{ inputs.agent_sandbox_cluster_name_override }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_sandbox_cluster_name_override=${{ inputs.agent_sandbox_cluster_name_override }}"$'\n'
+          if [ -n "${{ inputs.agent_cluster_name_override }}" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_cluster_name_override=${{ inputs.agent_cluster_name_override }}"$'\n'
           fi
 
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
@@ -289,6 +292,9 @@ jobs:
           additional-args: >-
             -target=module.canvas[0].kubectl_manifest.agent_namespace[0]
             -target=module.canvas[0].kubectl_manifest.agent_secret[0]
+            -target=module.canvas[0].aws_iam_role.agent_fargate_pod_execution[0]
+            -target=module.canvas[0].aws_iam_role_policy_attachment.agent_fargate_pod_execution[0]
+            -target=module.canvas[0].aws_eks_fargate_profile.agent[0]
             -target=module.canvas[0].aws_ssm_parameter.agent_namespace[0]
 
       - name: Remove runner IP from EKS whitelist

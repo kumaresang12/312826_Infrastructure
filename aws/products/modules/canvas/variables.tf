@@ -243,6 +243,11 @@ variable "agent_sandbox_cluster_name_override" {
   default     = ""
 }
 
+variable "agent_cluster_name" {
+  description = "EKS cluster name to provision the agent substrate on. Defaults to the primary cluster for the environment."
+  type        = string
+}
+
 variable "enable_agent_substrate" {
   description = "Enable the Canvas agent substrate (namespace + shared secret) on the target EKS cluster. Defaults to false."
   type        = bool

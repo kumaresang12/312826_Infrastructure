@@ -1,10 +1,11 @@
 # =============================================================================
-# Canvas Agent Substrate — EKS Namespace + Shared Secret
+# Canvas Agent Substrate — EKS Namespace + Shared Secret + Fargate Profile
 # =============================================================================
 # Pre-provisions the runtime substrate for on-demand agent pods deployed via
 # deploy-agent-to-eks.yml.
 #
-# Creates one namespace + secret per run, identified by var.agent_tier:
+# Creates one namespace + secret + Fargate profile per run, identified by
+# var.agent_tier:
 #   sandbox    -> {env}-canvas-agents-sandbox
 #   production -> {env}-canvas-agents-production
 #
@@ -81,6 +82,60 @@ resource "kubectl_manifest" "agent_secret" {
   })
 
   depends_on = [kubectl_manifest.agent_namespace]
+}
+
+# -----------------------------------------------------------------------------
+# Fargate pod execution role
+# -----------------------------------------------------------------------------
+resource "aws_iam_role" "agent_fargate_pod_execution" {
+  count = var.enable_agent_substrate ? 1 : 0
+
+  name = "canvas-agent-fargate-${var.environment_name}-${var.agent_tier}"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Principal = { Service = "eks-fargate-pods.amazonaws.com" }
+      Action    = "sts:AssumeRole"
+    }]
+  })
+
+  tags = merge(var.tags, {
+    Application = "canvas"
+    Subsystem   = "canvas-agent-substrate"
+    AgentTier   = var.agent_tier
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "agent_fargate_pod_execution" {
+  count = var.enable_agent_substrate ? 1 : 0
+
+  role       = aws_iam_role.agent_fargate_pod_execution[0].name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEKSFargatePodExecutionRolePolicy"
+}
+
+# -----------------------------------------------------------------------------
+# Fargate profile — schedules agent pods onto Fargate in the agent namespace
+# -----------------------------------------------------------------------------
+resource "aws_eks_fargate_profile" "agent" {
+  count = var.enable_agent_substrate ? 1 : 0
+
+  cluster_name           = var.agent_cluster_name
+  fargate_profile_name   = "canvas-agents-${var.agent_tier}"
+  pod_execution_role_arn = aws_iam_role.agent_fargate_pod_execution[0].arn
+
+  selector {
+    namespace = local.agent_namespace
+  }
+
+  tags = merge(var.tags, {
+    Application = "canvas"
+    Subsystem   = "canvas-agent-substrate"
+    AgentTier   = var.agent_tier
+  })
+
+  depends_on = [aws_iam_role_policy_attachment.agent_fargate_pod_execution]
 }
 
 # -----------------------------------------------------------------------------
