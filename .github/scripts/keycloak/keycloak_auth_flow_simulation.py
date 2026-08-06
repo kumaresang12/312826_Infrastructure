@@ -367,7 +367,7 @@ def validate_token_endpoint_match(
 
     results.add_passed(
         function_name,
-        f"Discovered token_endpoint matches expected URL: {expected_normalized}",
+        f"Discovered token_endpoint matches expected URL={expected_normalized}",
         test_case=test_case,
     )
     return True
@@ -454,18 +454,25 @@ def extract_jwks_key_map(
     return key_map, unique_duplicates
 
 
-def initial_auth(token_url: str = TOKEN_URL, test_case: str = "KC-AUTH-01A") -> dict[str, Any] | None:
+def initial_auth(
+    token_url: str = TOKEN_URL,
+    test_case: str = "KC-AUTH-01A",
+    check_label: str | None = None,
+) -> dict[str, Any] | None:
     """Run initial password authentication.
 
     Args:
         token_url: Full Keycloak token endpoint URL.
         test_case: Test case identifier used in logs and test results.
+        check_label: Optional suffix used to disambiguate check names in summaries.
 
     Returns:
         Token payload dictionary with at least access_token and refresh_token
         on success; otherwise None.
     """
     function_name = "Initial Auth"
+    if check_label:
+        function_name = f"Initial Auth ({check_label})"
     logger.info(
         "===> [%s] [%s] Requesting initial token at %s (client_id=%s) <===",
         test_case,
@@ -542,11 +549,11 @@ def validate_token_sequence(
     Returns:
         True when all enabled checks succeed; otherwise False.
     """
-    signature_function_name = f"{token_label} Token Signature Validation"
+    signature_function_name = f"Token Signature Validation ({token_label})"
     audience_function_name = (
-        f"{token_label} Token Client Binding Validation"
+        f"Token Client Binding Validation ({token_label})"
         if audience_policy == "azp"
-        else f"{token_label} Token Audience Validation"
+        else f"Token Audience Validation ({token_label})"
     )
 
     if not access_token:
@@ -636,7 +643,7 @@ def validate_token_sequence(
     if not audience_ok:
         return False
 
-    subject_function_name = f"{token_label} Token Subject Continuity Validation"
+    subject_function_name = f"Token Subject Continuity Validation ({token_label})"
     if not expected_subject:
         message = "Expected subject is empty; cannot validate subject continuity"
         logger.error("--> %s %s", COMPONENT_NAME_FRIENDLY, message)
@@ -673,7 +680,7 @@ def validate_token_sequence(
         results.add_failed(subject_function_name, message, test_case=subject_test_case)
         return False
 
-    results.add_passed(subject_function_name, f"Token sub matches expected subject={expected_subject}", test_case=subject_test_case)
+    results.add_passed(subject_function_name, f"Token sub matches expected - subject={expected_subject}", test_case=subject_test_case)
 
     return True
 
@@ -694,7 +701,7 @@ def refresh_access_token(
         Token payload dictionary containing a refreshed access_token on success;
         otherwise None.
     """
-    function_name = "Token Refresh"
+    function_name = f"Token Refresh ({KEYCLOAK_CLIENT_ID})"
     logger.info(
         "===> [%s] [%s] Refreshing token at %s (client_id=%s) <===",
         test_case,
@@ -1171,7 +1178,10 @@ def keycloak_auth_flow_main() -> None:
     # *** Prerequisite steps completed; now run the main auth flow. ***
 
     # Step 01A: Initial password authentication
-    initial_payload = initial_auth(token_url=token_endpoint)
+    initial_payload = initial_auth(
+        token_url=token_endpoint,
+        check_label=f"client_id={KEYCLOAK_CLIENT_ID}",
+    )
     if not initial_payload:
         return
 
@@ -1231,12 +1241,20 @@ def keycloak_auth_flow_main() -> None:
         ):
             return
 
-    # Step 03A/03B/03C/03D: Token exchange for each configured audience
+    # Step 03.1A/03.1B/03.1C/03.1D, 03.2A...: Token exchange per audience.
+    # Use an audience index in test-case IDs so sorted output preserves per-audience sequence.
     if not KEYCLOAK_TOKEN_EXCHANGE_AUDIENCES:
         logger.warning("No token exchange audiences configured; skipping token exchange step")
     else:
-        for audience in KEYCLOAK_TOKEN_EXCHANGE_AUDIENCES:
-            exchanged_payload = token_exchange(subject_token=token_for_exchange, audience=audience, token_url=token_endpoint)
+        for audience_index, audience in enumerate(KEYCLOAK_TOKEN_EXCHANGE_AUDIENCES, start=1):
+            exchange_case_prefix = f"KC-AUTH-03.{audience_index}"
+
+            exchanged_payload = token_exchange(
+                subject_token=token_for_exchange,
+                audience=audience,
+                token_url=token_endpoint,
+                test_case=f"{exchange_case_prefix}A",
+            )
             if not exchanged_payload:
                 continue
 
@@ -1245,11 +1263,11 @@ def keycloak_auth_flow_main() -> None:
                 exchanged_access_token,
                 issuer,
                 jwks_key_map,
-                token_label=f"Exchange ({audience})",
-                signature_test_case="KC-AUTH-03B",
-                audience_test_case="KC-AUTH-03C",
+                token_label=audience,
+                signature_test_case=f"{exchange_case_prefix}B",
+                audience_test_case=f"{exchange_case_prefix}C",
                 expected_aud=audience,
-                subject_test_case="KC-AUTH-03D",
+                subject_test_case=f"{exchange_case_prefix}D",
                 expected_subject=INITIAL_TOKEN_SUBJECT["value"],
             )
 
@@ -1334,7 +1352,11 @@ def keycloak_auth_flow_main() -> None:
         results.add_failed("Refresh Token Load Test Thread Setup", message, test_case="KC-AUTH-05B")
     else:
         # Step 05A: Bootstrap a fresh initial token pair for the 05B load test.
-        fresh_initial_payload = initial_auth(token_url=token_endpoint, test_case="KC-AUTH-05A")
+        fresh_initial_payload = initial_auth(
+            token_url=token_endpoint,
+            test_case="KC-AUTH-05A",
+            check_label="05B pre-requisite",
+        )
         if not fresh_initial_payload:
             message = "Unable to bootstrap fresh initial token for 05B refresh load test"
             logger.error("--> %s %s", COMPONENT_NAME_FRIENDLY, message)

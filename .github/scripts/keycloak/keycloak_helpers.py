@@ -249,10 +249,11 @@ def helper_check_oidc_discovery(
         if introspection_endpoint:
             logger.info("introspection endpoint: %s", introspection_endpoint)
 
+        details = f"URL={discovery_url}"
         if test_case:
-            results.add_passed(function_name, test_case=test_case)
+            results.add_passed(function_name, details=details, test_case=test_case)
         else:
-            results.add_passed(function_name)
+            results.add_passed(function_name, details=details)
         return data, issuer, token_endpoint, jwks_uri
     except (HTTPError, URLError, OSError, ValueError, json.JSONDecodeError, RuntimeError) as exc:
         if test_case:
