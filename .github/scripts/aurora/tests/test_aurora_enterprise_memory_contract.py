@@ -47,6 +47,7 @@ class _FakeCursor:
         self.responses = responses
         self.queries: list[tuple[str, tuple | None]] = []
         self._row = None
+        self._rows = []
 
     def __enter__(self):
         return self
@@ -57,6 +58,7 @@ class _FakeCursor:
     def execute(self, query, params=None):
         rendered_query = str(query)
         self.queries.append((rendered_query, params))
+        self._rows = []
 
         if "FROM pg_database" in rendered_query and "FROM pg_roles" in rendered_query:
             self._row = (
@@ -81,11 +83,48 @@ class _FakeCursor:
             self._row = (
                 self.responses["schema_grants"].get((params[1], params[2]), False),
             )
+        elif "FROM information_schema.columns" in rendered_query:
+            self._rows = self.responses.get("structure_columns", [
+                ("documents", "id", "uuid", "uuid", "NO", None),
+                ("documents", "status", "text", "text", "NO", "'pending'::text"),
+            ])
+            self._row = self._rows[0] if self._rows else None
+        elif "FROM pg_constraint" in rendered_query:
+            self._rows = self.responses.get("structure_constraints", [
+                (
+                    "documents",
+                    "documents_pkey",
+                    "PRIMARY KEY",
+                    ["id"],
+                    "PRIMARY KEY (id)",
+                ),
+            ])
+            self._row = self._rows[0] if self._rows else None
+        elif "FROM pg_indexes" in rendered_query:
+            self._rows = self.responses.get("structure_indexes", [
+                (
+                    "documents",
+                    "documents_status_idx",
+                    "CREATE INDEX documents_status_idx ON app_schema.documents (status)",
+                ),
+            ])
+            self._row = self._rows[0] if self._rows else None
+        elif "FROM information_schema.tables" in rendered_query:
+            self._row = (self.responses.get("version_table_exists", True),)
+        elif "SELECT version_num FROM" in rendered_query:
+            self._rows = [
+                (version,)
+                for version in self.responses.get("migration_heads", ("0002",))
+            ]
+            self._row = self._rows[0] if self._rows else None
         else:
             raise AssertionError(f"Unexpected query: {rendered_query}")
 
     def fetchone(self):
         return self._row
+
+    def fetchall(self):
+        return self._rows
 
 
 class _FakeConnection:
@@ -116,6 +155,44 @@ def _contract():
     }]
 
 
+def _structure_contract():
+    return {
+        "tables": ({
+            "schema_name": "app_schema",
+            "table_name": "documents",
+            "columns": {
+                "id": {
+                    "data_type": "uuid",
+                    "nullable": False,
+                    "default_present": False,
+                    "primary_key": True,
+                    "unique": False,
+                },
+                "status": {
+                    "data_type": "text",
+                    "nullable": False,
+                    "default_present": True,
+                    "primary_key": False,
+                    "unique": False,
+                },
+            },
+            "primary_key": ("id",),
+            "unique_constraints": (),
+            "foreign_keys": (),
+            "check_constraints": (),
+            "indexes": ({
+                "name": "documents_status_idx",
+                "unique": False,
+            },),
+        },),
+        "migrations": ({
+            "schema_name": "app_schema",
+            "version_table": "em_alembic_version",
+            "heads": ("0002",),
+        },),
+    }
+
+
 def _prepare(module, monkeypatch):
     monkeypatch.setattr(module, "AURORA_USER", "sanity_admin")
     monkeypatch.setattr(module, "AURORA_PASSWORD", "test-password")
@@ -143,12 +220,23 @@ def _prepare(module, monkeypatch):
             "database_reference": None,
             "role_reference": None,
             "schema_names": ("app_schema",),
+            "structure_contract": _structure_contract(),
         }],
     )
 
 
 def _checks(module):
     return module.results.to_dict()["checks"]
+
+
+def _passing_responses():
+    return {
+        "database_exists": True,
+        "role_exists": True,
+        "schema_owner": "memory_role",
+        "database_grants": {"CONNECT": True},
+        "schema_grants": {("public", "CREATE"): True, ("public", "USAGE"): True},
+    }
 
 
 def test_contract_loader_extracts_values_and_grants_without_password():
@@ -194,7 +282,19 @@ def test_application_contract_loader_reads_database_and_schemas_without_secrets(
         fixture_root / "enterprise-memory-cognee",
     )
 
-    assert contracts == [
+    assert [
+        {
+            key: contract[key]
+            for key in (
+                "application",
+                "database_name",
+                "database_reference",
+                "role_reference",
+                "schema_names",
+            )
+        }
+        for contract in contracts
+    ] == [
         {
             "application": "enterprise-memory",
             "database_name": None,
@@ -210,7 +310,63 @@ def test_application_contract_loader_reads_database_and_schemas_without_secrets(
             "schema_names": ("em", "policy"),
         },
     ]
+    main_tables = contracts[0]["structure_contract"]["tables"]
+    assert [(table["schema_name"], table["table_name"]) for table in main_tables] == [
+        ("public", "projects")
+    ]
+    assert {"project_status", "purged_at"}.issubset(main_tables[0]["columns"])
+    assert main_tables[0]["columns"]["project_status"] == {
+        "data_type": "character varying",
+        "nullable": False,
+        "default_present": True,
+        "primary_key": False,
+        "unique": False,
+    }
+    cognee_structure = contracts[1]["structure_contract"]
+    assert {
+        (table["schema_name"], table["table_name"])
+        for table in cognee_structure["tables"]
+    } == {("em", "em_knowledge"), ("policy", "policy_templates")}
+    assert cognee_structure["migrations"] == ({
+        "schema_name": "em",
+        "version_table": "em_alembic_version",
+        "heads": ("0002",),
+    },)
     assert "password" not in repr(contracts).lower()
+
+
+def test_runtime_required_columns_guard_is_extracted_as_structure_contract():
+    module = _load_module()
+    repository = (
+        Path(__file__).resolve().parent
+        / "fixtures"
+        / "application-contract"
+        / "enterprise-memory"
+    )
+    source = (
+        repository
+        / "src"
+        / "reinvention_ai_enterprise_memory"
+        / "repositories"
+        / "ingestion_repository.py"
+    )
+
+    tables = module._extract_required_columns_contract(
+        source,
+        repository,
+        ("public",),
+    )
+
+    assert len(tables) == 1
+    assert tables[0]["table_name"] == "projects"
+    assert tables[0]["columns"]["project_status"]["data_type"] == (
+        "character varying"
+    )
+    assert tables[0]["columns"]["project_status"]["nullable"] is False
+    assert tables[0]["columns"]["project_status"]["default_present"] is True
+    assert tables[0]["columns"]["purged_at"]["data_type"] == (
+        "timestamp with time zone"
+    )
 
 
 def test_application_contract_mismatch_is_reported():
@@ -409,6 +565,114 @@ def test_missing_application_schema_reports_expected_actual_mismatch(monkeypatch
     )
     assert schema_check["status"] == "FAILED"
     assert "'exists': False" in schema_check["details"]
+
+
+def test_missing_application_column_reports_structure_drift(monkeypatch):
+    module = _load_module()
+    _prepare(module, monkeypatch)
+    responses = {
+        **_passing_responses(),
+        "structure_columns": [
+            ("documents", "id", "uuid", "uuid", "NO", None),
+        ],
+    }
+    monkeypatch.setattr(
+        module.psycopg2,
+        "connect",
+        lambda **kwargs: _FakeConnection(kwargs["dbname"], responses),
+    )
+
+    module.check_enterprise_memory_database_contract()
+
+    column_check = next(
+        check for check in _checks(module)
+        if check["test_case"] == "TC-PRIVATE-AURORA-007K"
+    )
+    assert column_check["status"] == "FAILED"
+    assert "status" in column_check["details"]
+    assert "'actual': None" in column_check["details"]
+
+
+def test_column_type_nullability_and_default_drift_are_reported(monkeypatch):
+    module = _load_module()
+    _prepare(module, monkeypatch)
+    responses = {
+        **_passing_responses(),
+        "structure_columns": [
+            ("documents", "id", "uuid", "uuid", "NO", None),
+            ("documents", "status", "integer", "int4", "YES", None),
+        ],
+    }
+    monkeypatch.setattr(
+        module.psycopg2,
+        "connect",
+        lambda **kwargs: _FakeConnection(kwargs["dbname"], responses),
+    )
+
+    module.check_enterprise_memory_database_contract()
+
+    column_check = next(
+        check for check in _checks(module)
+        if check["test_case"] == "TC-PRIVATE-AURORA-007K"
+    )
+    assert column_check["status"] == "FAILED"
+    assert "'data_type': 'integer'" in column_check["details"]
+    assert "'nullable': True" in column_check["details"]
+    assert "'default_present': False" in column_check["details"]
+
+
+def test_missing_constraint_and_index_are_reported(monkeypatch):
+    module = _load_module()
+    _prepare(module, monkeypatch)
+    responses = {
+        **_passing_responses(),
+        "structure_constraints": [],
+        "structure_indexes": [],
+    }
+    monkeypatch.setattr(
+        module.psycopg2,
+        "connect",
+        lambda **kwargs: _FakeConnection(kwargs["dbname"], responses),
+    )
+
+    module.check_enterprise_memory_database_contract()
+
+    constraint_check = next(
+        check for check in _checks(module)
+        if check["test_case"] == "TC-PRIVATE-AURORA-007L"
+    )
+    index_check = next(
+        check for check in _checks(module)
+        if check["test_case"] == "TC-PRIVATE-AURORA-007M"
+    )
+    assert constraint_check["status"] == "FAILED"
+    assert "PRIMARY KEY" in constraint_check["details"]
+    assert index_check["status"] == "FAILED"
+    assert "documents_status_idx" in index_check["details"]
+
+
+def test_stale_application_migration_head_is_reported(monkeypatch):
+    module = _load_module()
+    _prepare(module, monkeypatch)
+    responses = {
+        **_passing_responses(),
+        "migration_heads": ("0001",),
+    }
+    monkeypatch.setattr(
+        module.psycopg2,
+        "connect",
+        lambda **kwargs: _FakeConnection(kwargs["dbname"], responses),
+    )
+
+    module.check_enterprise_memory_database_contract()
+
+    migration_check = next(
+        check for check in _checks(module)
+        if check["test_case"] == "TC-PRIVATE-AURORA-007N"
+    )
+    assert migration_check["status"] == "FAILED"
+    assert "'0002'" in migration_check["details"]
+    assert "'0001'" in migration_check["details"]
 
 
 def test_missing_database_fails_dependent_contract_results(monkeypatch):
