@@ -354,7 +354,7 @@ variable "app_gateway_hsts_header_value" {
 }
 
 variable "app_gateway_enable_backend_https" {
-  description = "Enable backend end-to-end TLS (azure-362): generate a self-signed backend cert, install it as a Trusted Root Certificate on the gateway, and publish it to Key Vault for the platform TLS sidecars. NOTE: azure-362 is all-or-nothing — only enable once Keycloak AND Temporal serve TLS, otherwise AGIC is denied and both ingresses break."
+  description = "Enable backend end-to-end TLS (azure-362): generate a self-signed backend cert, install it as a Trusted Root Certificate on the gateway, and publish it to Key Vault for the platform TLS backends. All-or-nothing across app backends: only enable once Keycloak AND Temporal serve TLS, otherwise AGIC is denied and both ingresses break."
   type        = bool
   default     = false
 }
