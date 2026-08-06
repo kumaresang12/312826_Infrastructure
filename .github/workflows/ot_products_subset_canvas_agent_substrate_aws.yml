@@ -15,6 +15,12 @@
 #
 # Required GitHub Environment secret:
 #   AGENT_SANDBOX_PARALLEL_API_KEY — Parallel AI API key
+#
+# Note: the full products workflow (ot_products_aws_deployment.yml) does not
+# pass any agent substrate variables — enable_agent_substrate defaults to false
+# so the substrate resources are never touched by a routine products run. This
+# is intentional: the substrate is an opt-in, one-time provisioning step and
+# this workflow is the sole intended entry point for it.
 # =============================================================================
 
 name: OT Products Subset - Canvas Agent Substrate AWS

@@ -99,6 +99,13 @@ module "marketplace" {
 # Canvas Module
 # =============================================================================
 
+check "agent_substrate_requires_canvas" {
+  assert {
+    condition     = !var.enable_agent_substrate || var.enable_canvas
+    error_message = "enable_agent_substrate requires enable_canvas = true — the agent substrate is a Canvas dependency and has no purpose without it."
+  }
+}
+
 module "canvas" {
   source = "./modules/canvas"
   count  = var.enable_canvas ? 1 : 0
