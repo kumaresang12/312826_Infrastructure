@@ -67,6 +67,9 @@ ENTERPRISE_MEMORY_APP_REPOSITORY: Final[str] = os.getenv(
 ENTERPRISE_MEMORY_COGNEE_REPOSITORY: Final[str] = os.getenv(
     "ENTERPRISE_MEMORY_COGNEE_REPOSITORY", ""
 )
+ENTERPRISE_MEMORY_DATABASE_CONTRACT_CHECK_NAME: Final[str] = (
+    "Enterprise Memory Database Contract - overall"
+)
 
 # Component name for logging and results
 COMPONENT_NAME: Final[str] = "aurora"
@@ -801,6 +804,7 @@ def _record_unavailable_contract_checks(
     reason: str,
     *,
     include_schema: bool = True,
+    include_database_grants: bool = True,
 ) -> None:
     """Record dependent schema/grant checks that cannot be queried."""
     database_name = contract["database_name"]
@@ -819,13 +823,14 @@ def _record_unavailable_contract_checks(
                 "TC-PRIVATE-AURORA-007E",
             ),
         ])
-    checks.append(
-        (
-            f"Enterprise Memory Database Grants '{database_name}'",
-            list(contract["database_privileges"]),
-            "TC-PRIVATE-AURORA-007F",
+    if include_database_grants:
+        checks.append(
+            (
+                f"Enterprise Memory Database Grants '{database_name}'",
+                list(contract["database_privileges"]),
+                "TC-PRIVATE-AURORA-007F",
+            )
         )
-    )
     checks.extend(
         (
             f"Enterprise Memory Schema Grants "
@@ -973,6 +978,15 @@ def _check_enterprise_memory_schema_and_grants(
                 test_case="TC-PRIVATE-AURORA-007F",
             ) and passed
 
+            if not schema_exists:
+                _record_unavailable_contract_checks(
+                    contract,
+                    "not evaluated because expected schema is absent",
+                    include_schema=False,
+                    include_database_grants=False,
+                )
+                return False
+
             for schema_ref, privileges in contract["schema_privileges"].items():
                 resolved_schema = _resolved_schema_name(schema_ref, contract)
                 passed = _check_privilege_set(
@@ -1015,7 +1029,7 @@ def check_enterprise_memory_database_contract(
     test_case: str = "TC-PRIVATE-AURORA-007",
 ) -> None:
     """Validate the Terraform and optional application DB contracts read-only."""
-    function_name: Final[str] = "Enterprise Memory Database Contract - overall"
+    function_name: Final[str] = ENTERPRISE_MEMORY_DATABASE_CONTRACT_CHECK_NAME
     request_started_at = perf_counter()
 
     try:
@@ -1560,7 +1574,7 @@ def aurora_sanity_main() -> None:
         check_enterprise_memory_database_contract(test_case="TC-PRIVATE-AURORA-007")
     else:
         results.add_skipped(
-            "Enterprise Memory Terraform DB Contract - overall",
+            ENTERPRISE_MEMORY_DATABASE_CONTRACT_CHECK_NAME,
             (
                 "skipped because AURORA_CHECK_ENTERPRISE_MEMORY_DB=false "
                 "(Enterprise Memory component not selected)"

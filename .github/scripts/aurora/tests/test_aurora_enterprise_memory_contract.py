@@ -344,6 +344,44 @@ def test_missing_schema_grant_reports_expected_actual_mismatch(monkeypatch):
     assert "actual=['USAGE']" in grant_check["details"]
 
 
+def test_missing_expected_schema_does_not_query_schema_grants(monkeypatch):
+    module = _load_module()
+    _prepare(module, monkeypatch)
+    responses = {
+        "database_exists": True,
+        "role_exists": True,
+        "schema_owner": None,
+        "database_grants": {"CONNECT": True},
+        "schema_grants": {("public", "CREATE"): True, ("public", "USAGE"): True},
+    }
+    connections: list[_FakeConnection] = []
+
+    def connect(**kwargs):
+        connection = _FakeConnection(kwargs["dbname"], responses)
+        connections.append(connection)
+        return connection
+
+    monkeypatch.setattr(module.psycopg2, "connect", connect)
+
+    module.check_enterprise_memory_database_contract()
+
+    payload = module.results.to_dict()
+    assert payload["overall_status"] == "FAILED"
+    database_connection = next(
+        connection for connection in connections
+        if connection.database_name == "memory_db"
+    )
+    assert not any(
+        "has_schema_privilege" in query
+        for query, _params in database_connection.cursor_instance.queries
+    )
+    grant_check = next(
+        check for check in _checks(module)
+        if check["check_name"] == "Enterprise Memory Schema Grants 'memory_db.public'"
+    )
+    assert "not evaluated because expected schema is absent" in grant_check["details"]
+
+
 def test_missing_application_schema_reports_expected_actual_mismatch(monkeypatch):
     module = _load_module()
     _prepare(module, monkeypatch)
@@ -410,4 +448,34 @@ def test_missing_database_fails_dependent_contract_results(monkeypatch):
         "not evaluated because expected database is absent"
         in str(check["details"])
         for check in _checks(module)
+    )
+
+
+def test_disabled_contract_uses_the_executed_overall_check_name(monkeypatch):
+    module = _load_module()
+    monkeypatch.setattr(
+        module,
+        "results",
+        module.results.__class__("aurora", "AURORA"),
+    )
+    monkeypatch.setattr(module._base, "context_info", lambda: None)
+    monkeypatch.setattr(module, "check_db_tcp_reachability", lambda: None)
+    monkeypatch.setattr(module, "check_db_ssl_probe", lambda: None)
+    monkeypatch.setattr(module, "check_db_connection", lambda **_kwargs: None)
+    monkeypatch.setattr(module, "check_select_privileges", lambda **_kwargs: None)
+    monkeypatch.setattr(module, "AURORA_CHECK_LITELLM_DB", False)
+    monkeypatch.setattr(module, "CAN_RUN_MUTATING_LIFECYCLE_CHECKS", False)
+    monkeypatch.setattr(module, "AURORA_CHECK_ENTERPRISE_MEMORY_DB", False)
+    monkeypatch.setattr(module.results, "print_results", lambda: None)
+
+    module.aurora_sanity_main()
+
+    contract_check = next(
+        check for check in _checks(module)
+        if check["test_case"] == "TC-PRIVATE-AURORA-007"
+    )
+    assert (
+        contract_check["check_name"]
+        == module.ENTERPRISE_MEMORY_DATABASE_CONTRACT_CHECK_NAME
+        == "Enterprise Memory Database Contract - overall"
     )
