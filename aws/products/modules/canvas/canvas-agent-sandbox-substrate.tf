@@ -45,7 +45,7 @@ data "aws_ssm_parameter" "agent_sandbox_keycloak_client_secret" {
 }
 
 data "aws_ssm_parameter" "agent_sandbox_tavily_api_key" {
-  count = var.enable_agent_sandbox_substrate ? 1 : 0
+  count = var.enable_agent_sandbox_substrate && var.enable_agent_sandbox_tavily ? 1 : 0
   name  = "${local.ssm_prefix}/canvas/web_search/tavily_api_key"
 }
 
@@ -83,7 +83,7 @@ resource "kubectl_manifest" "agent_sandbox_secret" {
     llm_proxy_api_key      = base64encode(data.aws_ssm_parameter.agent_sandbox_llm_proxy_api_key[0].value)
     llm_proxy_url          = base64encode(data.aws_ssm_parameter.agent_sandbox_llm_proxy_url[0].value)
     keycloak_client_secret = base64encode(data.aws_ssm_parameter.agent_sandbox_keycloak_client_secret[0].value)
-    tavily_api_key         = base64encode(data.aws_ssm_parameter.agent_sandbox_tavily_api_key[0].value)
+    tavily_api_key         = base64encode(var.enable_agent_sandbox_tavily ? data.aws_ssm_parameter.agent_sandbox_tavily_api_key[0].value : "")
     parallel_api_key       = base64encode(var.agent_sandbox_parallel_api_key)
   })
 

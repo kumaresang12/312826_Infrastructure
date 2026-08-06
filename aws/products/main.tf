@@ -137,6 +137,7 @@ module "canvas" {
   enable_agent_sandbox_eks                = var.enable_agent_sandbox_eks
   agent_sandbox_cluster_name_override     = var.agent_sandbox_cluster_name_override
   enable_agent_sandbox_substrate   = var.enable_agent_sandbox_substrate
+  enable_agent_sandbox_tavily      = var.enable_agent_sandbox_tavily
   agent_sandbox_namespace        = var.agent_sandbox_namespace
   agent_sandbox_parallel_api_key = var.agent_sandbox_parallel_api_key
   codegen_apps_base_domain = (

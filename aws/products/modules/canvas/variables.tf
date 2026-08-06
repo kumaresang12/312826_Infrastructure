@@ -243,6 +243,12 @@ variable "agent_sandbox_cluster_name_override" {
   default     = ""
 }
 
+variable "enable_agent_sandbox_tavily" {
+  description = "Read Tavily API key from SSM and include it in agent-secrets. Set false for environments where the SSM parameter does not exist."
+  type        = bool
+  default     = false
+}
+
 variable "enable_agent_sandbox_substrate" {
   description = "Enable the EKS agent sandbox substrate (namespace + shared secret) for on-demand agent pods deployed via deploy-agent-to-eks.yml. Defaults to false."
   type        = bool
