@@ -335,6 +335,19 @@ def test_application_contract_loader_reads_database_and_schemas_without_secrets(
     assert "password" not in repr(contracts).lower()
 
 
+def test_application_schema_discovery_does_not_depend_on_ingestion_repository():
+    module = _load_module()
+    repository = (
+        Path(__file__).resolve().parent
+        / "fixtures"
+        / "application-contract"
+        / "enterprise-memory"
+    )
+
+    assert module._discover_postgres_schema_names(repository) == ("public",)
+    assert module._discover_postgres_schema_names(repository / "src") == ("public",)
+
+
 def test_runtime_required_columns_guard_is_extracted_as_structure_contract():
     module = _load_module()
     repository = (

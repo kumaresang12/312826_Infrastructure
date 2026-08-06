@@ -589,6 +589,49 @@ def _extract_workflow_parameter(path: Path, key: str) -> str:
     return match.group(1)
 
 
+def _discover_postgres_schema_names(repository_root: Path) -> tuple[str, ...]:
+    """Discover application PostgreSQL schemas without relying on one source file."""
+    schema_names: set[str] = set()
+    schema_key = (
+        r"(?:POSTGRES_SCHEMA|DB_SCHEMA|DATABASE_SCHEMA|TABLE_SCHEMA|"
+        r"table_schema|db_schema|database_schema|postgres_schema)"
+    )
+    yaml_pattern = re.compile(
+        rf"^\s*{schema_key}\s*:\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?\s*$",
+        re.MULTILINE,
+    )
+    assignment_pattern = re.compile(
+        rf"\b{schema_key}\s*=\s*['\"]([A-Za-z_][A-Za-z0-9_]*)['\"]",
+    )
+    environment_default_pattern = re.compile(
+        r"(?:getenv|environ\.get)\(\s*['\"]"
+        r"(?:POSTGRES_SCHEMA|DB_SCHEMA|DATABASE_SCHEMA|TABLE_SCHEMA)['\"]"
+        r"\s*,\s*['\"]([A-Za-z_][A-Za-z0-9_]*)['\"]\s*\)",
+    )
+
+    for path in repository_root.rglob("*"):
+        if not path.is_file() or path.suffix.lower() not in {
+            ".py", ".sql", ".yaml", ".yml", ".env"
+        }:
+            continue
+        relative_parts = {
+            part.lower() for part in path.relative_to(repository_root).parts
+        }
+        if relative_parts & {"tests", "test", ".venv", "venv"}:
+            continue
+        content = path.read_text(encoding="utf-8")
+        patterns = (
+            (yaml_pattern,) if path.suffix.lower() in {".yaml", ".yml", ".env"}
+            else (assignment_pattern, environment_default_pattern)
+        )
+        for pattern in patterns:
+            schema_names.update(pattern.findall(content))
+
+    # PostgreSQL resolves unqualified application tables through the default
+    # search_path, whose standard application schema is public.
+    return tuple(sorted(schema_names or {"public"}))
+
+
 _POSTGRES_TYPE_ALIASES: Final[dict[str, str]] = {
     "bigint": "bigint",
     "biginteger": "bigint",
@@ -1479,22 +1522,7 @@ def load_enterprise_memory_application_contract(
     if not cognee_repository and not ENTERPRISE_MEMORY_COGNEE_REPOSITORY:
         raise ValueError("ENTERPRISE_MEMORY_COGNEE_REPOSITORY is not configured")
 
-    main_repository_source = (
-        enterprise_memory_root
-        / "src"
-        / "reinvention_ai_enterprise_memory"
-        / "repositories"
-        / "ingestion_repository.py"
-    )
-    main_source = main_repository_source.read_text(encoding="utf-8")
-    main_schemas = sorted(set(re.findall(
-        r"table_schema\s*=\s*['\"]([A-Za-z0-9_]+)['\"]",
-        main_source,
-    )))
-    if not main_schemas:
-        raise ValueError(
-            f"No PostgreSQL schema expectation was found in {main_repository_source}"
-        )
+    main_schemas = _discover_postgres_schema_names(enterprise_memory_root)
 
     main_deploy_values = enterprise_memory_root / "deploy" / "values.yaml"
 
@@ -1560,10 +1588,10 @@ def load_enterprise_memory_application_contract(
             "role_reference": _extract_application_yaml_value(
                 main_deploy_values, "POSTGRES_USER"
             ),
-            "schema_names": tuple(main_schemas),
+            "schema_names": main_schemas,
             "structure_contract": _extract_application_structure_contract(
                 enterprise_memory_root,
-                tuple(main_schemas),
+                main_schemas,
             ),
         },
         {
