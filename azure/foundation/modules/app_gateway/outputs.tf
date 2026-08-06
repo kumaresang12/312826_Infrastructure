@@ -49,7 +49,9 @@ output "backend_cert_pem" {
 }
 
 output "backend_cert_private_key_pem" {
-  value       = var.enable_backend_https ? tls_private_key.backend[0].private_key_pem : ""
+  # PKCS#8 (BEGIN PRIVATE KEY): Keycloak/Quarkus rejects PKCS#1 and silently
+  # falls back to a self-signed dev cert; nginx accepts PKCS#8 too.
+  value       = var.enable_backend_https ? tls_private_key.backend[0].private_key_pem_pkcs8 : ""
   description = "PEM private key the app-side TLS sidecar serves. Published to Key Vault for the platform modules."
   sensitive   = true
 }
