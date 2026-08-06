@@ -173,6 +173,7 @@ jobs:
             -target=module.canvas[0].aws_eks_fargate_profile.agent[0]
             -target=module.canvas[0].aws_ssm_parameter.agent_namespace[0]
             -target=module.canvas[0].aws_ssm_parameter.agent_cluster_name[0]
+            -target=module.canvas[0].aws_ssm_parameter.agent_cluster_account_id[0]
 
       - name: Upload Plan Artifact
         uses: actions/upload-artifact@v5
@@ -298,6 +299,7 @@ jobs:
             -target=module.canvas[0].aws_eks_fargate_profile.agent[0]
             -target=module.canvas[0].aws_ssm_parameter.agent_namespace[0]
             -target=module.canvas[0].aws_ssm_parameter.agent_cluster_name[0]
+            -target=module.canvas[0].aws_ssm_parameter.agent_cluster_account_id[0]
 
       - name: Remove runner IP from EKS whitelist
         if: always()

@@ -172,3 +172,21 @@ resource "aws_ssm_parameter" "agent_cluster_name" {
     AgentTier   = var.agent_tier
   })
 }
+
+data "aws_caller_identity" "current" {}
+
+resource "aws_ssm_parameter" "agent_cluster_account_id" {
+  count = var.enable_agent_substrate ? 1 : 0
+
+  name        = "${local.ssm_prefix}/canvas/agent-substrate/${var.agent_tier}/ecr/account_id"
+  type        = "String"
+  value       = data.aws_caller_identity.current.account_id
+  description = "AWS account ID hosting the ${var.agent_tier} agent cluster ECR (deploy-agent-to-eks.yml)"
+  overwrite   = true
+
+  tags = merge(var.tags, {
+    Application = "canvas"
+    Subsystem   = "canvas-agent-substrate"
+    AgentTier   = var.agent_tier
+  })
+}
