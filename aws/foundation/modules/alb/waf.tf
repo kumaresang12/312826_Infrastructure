@@ -190,17 +190,27 @@ resource "aws_cloudwatch_log_group" "waf" {
   tags = var.tags
 }
 
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+
+# Fixed name + wildcard ARN => every stack writes an identical document, so
+# PutResourcePolicy is idempotent and all WAF stacks share ONE of the 10
+# CloudWatch Logs resource-policy slots per account/region.
 resource "aws_cloudwatch_log_resource_policy" "waf" {
   count = var.enable_waf ? 1 : 0
 
-  policy_name = "waf-logs-${var.name}"
+  policy_name = "riai-waf-logs"
   policy_document = jsonencode({
     Version = "2012-10-17"
     Statement = [{
       Effect    = "Allow"
       Principal = { Service = "delivery.logs.amazonaws.com" }
       Action    = ["logs:CreateLogStream", "logs:PutLogEvents"]
-      Resource  = "${aws_cloudwatch_log_group.waf[0].arn}:*"
+      Resource  = "arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:log-group:aws-waf-logs-*:*"
+      Condition = {
+        StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.current.account_id }
+        ArnLike      = { "aws:SourceArn" = "arn:aws:logs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:*" }
+      }
     }]
   })
 }
