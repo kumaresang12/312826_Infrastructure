@@ -39,7 +39,7 @@ resource "random_password" "tools_db_passwords" {
 
   length           = 23
   special          = true
-  override_special = "!#$%&*()-_=+[]{}:?"
+  override_special = "!#&*()-_=+[]{}:?"
 }
 
 # =============================================================================
