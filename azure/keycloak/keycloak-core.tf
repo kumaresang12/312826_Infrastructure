@@ -109,6 +109,9 @@ resource "kubectl_manifest" "keycloak_deployment" {
     namespace       = kubernetes_namespace.keycloak.metadata[0].name,
     aurora_endpoint = local.aurora_endpoint
     backend_https   = var.enable_backend_https
+    # Public base URL so Keycloak emits correct absolute URLs even though
+    # backend-hostname rewrites the Host header to the backend cert CN.
+    hostname_url = local.environment_base_url
   })
 
   depends_on = [
@@ -131,7 +134,9 @@ resource "kubectl_manifest" "keycloak_ingress" {
 
   yaml_body = templatefile("${path.module}/keycloak-config/keycloak-ingress.yaml.tftpl", {
     namespace                           = kubernetes_namespace.keycloak.metadata[0].name
-    service_port                        = var.keycloak_service_port
+    # E2E TLS: reference the 8443 Service port so AGIC builds the backend setting
+    # AND the health probe on 8443; plain HTTP keeps using keycloak_service_port.
+    service_port                        = var.enable_backend_https ? 8443 : var.keycloak_service_port
     appgw_ssl_cert_name                 = var.appgw_ssl_cert_name
     appgw_rewrite_rule_set_name         = var.appgw_rewrite_rule_set_name
     enable_root_default_backend         = var.enable_root_default_backend

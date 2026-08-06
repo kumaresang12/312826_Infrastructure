@@ -84,6 +84,12 @@ spec:
                   key: keycloakpassword
             - name: KC_PROXY_HEADERS
               value: "xforwarded"
+%{ if hostname_url != "" ~}
+            # backend-hostname rewrites the Host header to backend.internal, so
+            # pin the public URL here or Keycloak redirects to backend.internal.
+            - name: KC_HOSTNAME
+              value: "${hostname_url}"
+%{ endif ~}
             - name: KC_HTTP_ENABLED
               value: "true"
             - name: AURORA_ENDPOINT
