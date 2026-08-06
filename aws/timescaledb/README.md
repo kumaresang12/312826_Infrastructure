@@ -53,7 +53,7 @@ This module deploys a TimescaleDB instance (PostgreSQL with the TimescaleDB exte
 ### Pipeline
 
 Use the `OT TimescaleDB AWS Deployment` workflow with:
-- **environment**: Target environment (e.g., `devops03`)
+- **environment**: Target environment (e.g., `devops18`)
 - **stage**: `plan`, `apply`, or `destroy`
 
 ### Connecting Applications

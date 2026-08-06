@@ -38,6 +38,11 @@ on:
           - PRODUCTION
           - ADOBE
           - ADGP
+          - SAP
+          - ORACLE
+          - PEGA
+          - MYISP
+          - BANKING
         # To add a new account:
         # 1. Add the account name here (UPPERCASE)
         # 2. Create repository secrets: AWS_<ACCOUNT>_ACCESS_KEY_ID and AWS_<ACCOUNT>_SECRET_ACCESS_KEY

@@ -59,3 +59,77 @@ output "ssm_keycloak_url_path" {
   description = "SSM parameter path for Marketplace Keycloak URL"
   value       = aws_ssm_parameter.marketplace_keycloak_url.name
 }
+
+output "keycloak_backend_client_id" {
+  description = "Keycloak client ID (string) for the Marketplace Backend client"
+  value       = keycloak_openid_client.marketplace_backend.client_id
+}
+
+output "marketplace_backend_manager_role_id" {
+  description = "Keycloak role ID for the Marketplace Backend manager client role"
+  value       = keycloak_role.marketplace_backend_manager.id
+}
+
+output "marketplace_backend_admin_role_id" {
+  description = "Keycloak role ID for the Marketplace Backend admin client role"
+  value       = keycloak_role.marketplace_backend_admin.id
+}
+
+output "marketplace_backend_contributor_role_id" {
+  description = "Keycloak role ID for the Marketplace Backend contributor client role"
+  value       = keycloak_role.marketplace_backend_contributor.id
+}
+
+output "marketplace_backend_reviewer_role_id" {
+  description = "Keycloak role ID for the Marketplace Backend reviewer client role"
+  value       = keycloak_role.marketplace_backend_reviewer.id
+}
+
+output "marketplace_backend_user_role_id" {
+  description = "Keycloak role ID for the Marketplace Backend user client role"
+  value       = keycloak_role.marketplace_backend_user.id
+}
+
+output "marketplace_backend_viewer_role_id" {
+  description = "Keycloak role ID for the Marketplace Backend viewer client role"
+  value       = keycloak_role.marketplace_backend_viewer.id
+}
+
+# =============================================================================
+# CDN Outputs
+# =============================================================================
+
+output "cdn_distribution_id" {
+  description = "CloudFront distribution ID for marketplace CDN"
+  value       = aws_cloudfront_distribution.marketplace.id
+}
+
+output "cdn_distribution_domain" {
+  description = "CloudFront distribution domain for marketplace CDN"
+  value       = aws_cloudfront_distribution.marketplace.domain_name
+}
+
+output "s3_bucket_name" {
+  description = "S3 bucket name for marketplace storage"
+  value       = aws_s3_bucket.marketplace.bucket
+}
+
+output "marketplace_admin_client_role_id" {
+  description = "Keycloak role ID for marketplace-web admin client role"
+  value       = keycloak_role.marketplace_admin_client.id
+}
+
+output "marketplace_contributor_client_role_id" {
+  description = "Keycloak role ID for marketplace-web contributor client role"
+  value       = keycloak_role.marketplace_contributor_client.id
+}
+
+output "marketplace_reviewer_client_role_id" {
+  description = "Keycloak role ID for marketplace-web reviewer client role"
+  value       = keycloak_role.marketplace_reviewer_client.id
+}
+
+output "marketplace_user_client_role_id" {
+  description = "Keycloak role ID for marketplace-web user client role"
+  value       = keycloak_role.marketplace_user_client.id
+}

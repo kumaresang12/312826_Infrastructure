@@ -8,7 +8,7 @@
 #
 # Secret names follow the step-3 convention:
 #   ${environment_name}-${client_id}-network-<key>
-# e.g. devops03-riai-network-db-subnet-id
+# e.g. devops18-riai-network-db-subnet-id
 # =============================================================================
 
 locals {

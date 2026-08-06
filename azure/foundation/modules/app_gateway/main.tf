@@ -12,7 +12,7 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = ">= 4.0.0"
+      version = "~> 4.0"
     }
   }
 }
@@ -75,6 +75,19 @@ resource "azurerm_application_gateway" "main" {
     max_capacity = var.max_capacity
   }
 
+  # ---- TLS / SSL policy --------------------------------------------------
+  # Required by the "azure-363-custom-ssl-policy" subscription policy, which
+  # DENIES any Application Gateway that does not enforce TLS 1.2 with an
+  # approved cipher suite set. A Custom policy pins the minimum protocol to
+  # TLSv1_2 and lists only strong ECDHE/AES-GCM suites, none of which are in
+  # the policy's banned list (3DES / DHE_DSS / plain-SHA suites).
+  ssl_policy {
+    policy_type          = var.ssl_policy_type
+    policy_name          = var.ssl_policy_type == "Predefined" ? var.ssl_policy_name : null
+    min_protocol_version = var.ssl_policy_type == "Custom" ? var.ssl_min_protocol_version : null
+    cipher_suites        = var.ssl_policy_type == "Custom" ? var.ssl_cipher_suites : null
+  }
+
   gateway_ip_configuration {
     name      = "gateway-ip-config"
     subnet_id = var.subnet_id
@@ -98,8 +111,8 @@ resource "azurerm_application_gateway" "main" {
   backend_http_settings {
     name                  = local.http_setting_name
     cookie_based_affinity = "Disabled"
-    port                  = 80
-    protocol              = "Http"
+    port                  = 443
+    protocol              = "Https"
     request_timeout       = 30
   }
 
@@ -117,6 +130,28 @@ resource "azurerm_application_gateway" "main" {
     http_listener_name         = local.listener_name
     backend_address_pool_name  = local.backend_pool_name
     backend_http_settings_name = local.http_setting_name
+  }
+
+  # ---- Security response headers (HSTS) ----------------------------------
+  # AGIC does not manage this rule set; it stays Terraform-owned and AGIC only
+  # ATTACHES it to the routing rules it generates (via the
+  # appgw.ingress.kubernetes.io/rewrite-rule-set annotation on the ingresses).
+  # Injecting HSTS here satisfies the Accenture Application Security Standard
+  # (max-age >= 31536000; includeSubDomains) so every environment is compliant
+  # on (re)deploy without touching the app pods. Kept OUT of ignore_changes so
+  # Terraform keeps the header value authoritative.
+  rewrite_rule_set {
+    name = var.rewrite_rule_set_name
+
+    rewrite_rule {
+      name          = "add-hsts-header"
+      rule_sequence = 100
+
+      response_header_configuration {
+        header_name  = "Strict-Transport-Security"
+        header_value = var.hsts_header_value
+      }
+    }
   }
 
   lifecycle {

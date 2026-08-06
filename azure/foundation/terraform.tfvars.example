@@ -50,6 +50,12 @@ app_gateway_min_capacity   = 2
 app_gateway_max_capacity   = 10
 app_gateway_enable_waf     = false
 app_gateway_waf_mode       = "Detection"
+# HSTS response header injected via an App Gateway rewrite rule set (AGIC
+# ingresses reference it by name). max-age must be >= 31536000 to satisfy the
+# Accenture Application Security Standard. Keep the name in sync with the
+# keycloak/temporal appgw_rewrite_rule_set_name.
+app_gateway_rewrite_rule_set_name = "security-response-headers"
+app_gateway_hsts_header_value     = "max-age=31536000; includeSubDomains"
 
 # --- Azure Files (EFS equivalent) --------------------------------------------
 enable_file_share             = true

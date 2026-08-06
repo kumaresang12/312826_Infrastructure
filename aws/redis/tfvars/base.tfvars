@@ -8,7 +8,7 @@
 
 # Redis Configuration
 redis_namespace = "redis"
-redis_image_tag = "7-alpine"
+redis_image_tag = "8-alpine"
 
 # =============================================================================
 # Redis Configuration (from project configmap.yaml)

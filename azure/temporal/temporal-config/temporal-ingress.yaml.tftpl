@@ -1,0 +1,47 @@
+# =============================================================================
+# Temporal Web Ingress (AGIC / Application Gateway)
+# =============================================================================
+# Azure replacement for the AWS ALB target group + listener rule + ASG
+# attachment. The AKS AGIC add-on (enabled in azure/foundation) reconciles this
+# Ingress into Application Gateway routing rules, pointing the gateway at the
+# Temporal Web ClusterIP service.
+#
+# Path-based routing on /temporal mirrors the AWS listener rule
+# (["/temporal", "/temporal/*"]). Temporal Web serves under
+# TEMPORAL_UI_PUBLIC_PATH = /temporal, so the ORIGINAL path is preserved (no
+# backend-path-prefix rewrite — the UI expects the /temporal prefix).
+#
+# TLS: terminated at the Application Gateway. When ${appgw_ssl_cert_name} is
+# set, the appgw-ssl-certificate annotation binds the listener to an SSL
+# certificate REGISTERED ON THE GATEWAY by that name (parallels the ALB ACM
+# cert). When empty, the annotation is omitted and the gateway serves HTTP only
+# (useful for a first bring-up before DNS/TLS are wired).
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: temporal-web
+  namespace: ${namespace}
+  labels:
+    app: temporal-web
+  annotations:
+    kubernetes.io/ingress.class: azure/application-gateway
+    appgw.ingress.kubernetes.io/health-probe-path: "/temporal"
+%{ if appgw_ssl_cert_name != "" ~}
+    appgw.ingress.kubernetes.io/appgw-ssl-certificate: "${appgw_ssl_cert_name}"
+    appgw.ingress.kubernetes.io/ssl-redirect: "true"
+    # Attach the gateway's HSTS rewrite rule set so responses carry
+    # Strict-Transport-Security (Accenture Application Security Standard).
+    appgw.ingress.kubernetes.io/rewrite-rule-set: "${appgw_rewrite_rule_set_name}"
+%{ endif ~}
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /temporal
+            pathType: Prefix
+            backend:
+              service:
+                name: ${release_name}-web
+                port:
+                  number: ${service_port}

@@ -1,0 +1,225 @@
+# Executable OPA runtime contract. source_refs are documentation metadata only.
+terraform_source_refs:
+  - {type: terraform, file: aws/opa/opa-s3.tf, line: 83, name: opa_service_account, reason: Defines OPA ServiceAccount and IRSA annotation.}
+  - {type: terraform, file: aws/opa/ssm-outputs.tf, line: 130, name: opa_credentials, reason: Defines Secret name, type, and required key only.}
+
+settings:
+  opa.yaml:
+    severity: critical
+    compare_mode: exact
+    required: true
+    notes: "ConfigMap key presence only."
+  bearer_token:
+    severity: critical
+    compare_mode: exact
+    required: true
+    notes: "Secret metadata-only key presence; no value is collected."
+
+resource_rules:
+  - id: ignore-kube-root-ca-configmap
+    kind: ConfigMap
+    name_pattern: "^kube-root-ca\\.crt$"
+    severity: ignore
+    compare_mode: ignore
+    reason: "Kubernetes-generated namespace CA bundle."
+
+runtime_rules:
+  - id: opa.namespace
+    kind: Namespace
+    name: opa
+    operator: field_matches
+    field: name
+    pattern: opa
+    severity: critical
+    required: true
+    message: "OPA namespace must exist."
+    source_refs: [{type: terraform, file: aws/opa/opa-s3.tf, line: 83, name: opa_namespace, reason: OPA resources use this namespace.}]
+  - id: opa.serviceaccount.name
+    kind: ServiceAccount
+    name_pattern: ".+-opa-sa"
+    operator: resource_exists
+    severity: critical
+    required: true
+    message: "OPA ServiceAccount must match the OPA naming template."
+    source_refs: [{type: terraform, file: aws/opa/opa-s3.tf, line: 85, name: opa_sa, reason: Defines ServiceAccount name template.}]
+  - id: opa.serviceaccount.irsa
+    kind: ServiceAccount
+    name_pattern: ".+-opa-sa"
+    operator: annotation_shape
+    annotation: eks.amazonaws.com/role-arn
+    expected: aws_iam_role_opa_bundle_reader
+    severity: critical
+    required: true
+    message: "OPA ServiceAccount must have a structurally valid IRSA bundle-reader annotation."
+    source_refs: [{type: terraform, file: aws/opa/opa-s3.tf, line: 88, name: role-arn, reason: IRSA annotation.}]
+  - id: opa.configmap.opa_yaml
+    kind: ConfigMap
+    name: opa-runtime-config
+    operator: key_present
+    key: opa.yaml
+    severity: critical
+    required: true
+    message: "OPA runtime ConfigMap must contain opa.yaml."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-runtime-config.yaml, line: 4, name: opa-runtime-config, reason: ConfigMap key.}]
+  - id: opa.deployment.exists
+    kind: Deployment
+    name: opa
+    operator: resource_exists
+    severity: critical
+    required: true
+    message: "OPA Deployment must exist."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-deploy-s3-sidecar.yaml, line: 1, name: opa, reason: Deployment.}]
+  - id: opa.deployment.service_account
+    kind: Deployment
+    name: opa
+    operator: field_matches
+    field: service_account_name
+    pattern: ".+-opa-sa"
+    severity: critical
+    required: true
+    message: "OPA Deployment must use its OPA ServiceAccount."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-deploy-s3-sidecar.yaml, line: 16, name: serviceAccountName, reason: OPA ServiceAccount binding.}]
+  - id: opa.deployment.containers
+    kind: Deployment
+    name: opa
+    operator: containers_present
+    containers: [opa, bundle-sync]
+    severity: critical
+    required: true
+    message: "OPA Deployment must define opa and bundle-sync containers."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-deploy-s3-sidecar.yaml, line: 26, name: containers, reason: Runtime containers.}]
+  - id: opa.deployment.opa_args
+    kind: Deployment
+    name: opa
+    operator: container_tokens
+    container: opa
+    command_tokens: []
+    arg_tokens: [run, --server, --addr=0.0.0.0:8181, --config-file=/config/opa.yaml]
+    severity: critical
+    required: true
+    message: "OPA container must expose the approved structural arguments."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-deploy-s3-sidecar.yaml, line: 68, name: opa_args, reason: OPA runtime arguments.}]
+  - id: opa.deployment.bundle_sync_tokens
+    kind: Deployment
+    name: opa
+    operator: container_tokens
+    container: bundle-sync
+    command_tokens: [sh, -c]
+    arg_tokens: [aws_s3_cp, bundle_tar_gz, http_server_8080]
+    severity: critical
+    required: true
+    message: "bundle-sync must expose only approved structural command tokens."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-deploy-s3-sidecar.yaml, line: 35, name: bundle_sync, reason: Bundle sync command.}]
+  - id: opa.deployment.bundle_s3_uri
+    kind: Deployment
+    name: opa
+    operator: env_matches
+    container: bundle-sync
+    env: BUNDLE_S3_URI
+    pattern: "s3://.+/opa/bundles/bundle\\.tar\\.gz"
+    severity: critical
+    required: true
+    message: "bundle-sync must define a structurally valid BUNDLE_S3_URI."
+    source_refs: [{type: terraform, file: aws/opa/opa-s3.tf, line: 193, name: BUNDLE_S3_URI, reason: Bundle URI template.}]
+  - id: opa.deployment.aws_region
+    kind: Deployment
+    name: opa
+    operator: env_matches
+    container: bundle-sync
+    env: AWS_REGION
+    pattern: "[a-z]{2}-[a-z]+-[0-9]+"
+    severity: critical
+    required: true
+    message: "bundle-sync must define a valid AWS_REGION."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-deploy-s3-sidecar.yaml, line: 33, name: AWS_REGION, reason: Runtime environment.}]
+  - id: opa.deployment.sync_interval
+    kind: Deployment
+    name: opa
+    operator: env_matches
+    container: bundle-sync
+    env: SYNC_INTERVAL_SECONDS
+    pattern: "[0-9]+"
+    severity: critical
+    required: true
+    message: "bundle-sync must define numeric SYNC_INTERVAL_SECONDS."
+    source_refs: [{type: terraform, file: aws/opa/opa-s3.tf, line: 194, name: SYNC_INTERVAL_SECONDS, reason: Sync interval variable.}]
+  - id: opa.deployment.port
+    kind: Deployment
+    name: opa
+    operator: container_port
+    container: opa
+    port: 8181
+    port_name: http
+    severity: critical
+    required: true
+    message: "OPA container must expose 8181/TCP as http."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-deploy-s3-sidecar.yaml, line: 82, name: opa_port, reason: OPA port.}]
+  - id: opa.deployment.readiness
+    kind: Deployment
+    name: opa
+    operator: http_probe
+    container: opa
+    probe: readiness_probe
+    path: /health
+    port: 8181
+    severity: critical
+    required: true
+    message: "OPA readiness probe must use /health on 8181."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-deploy-s3-sidecar.yaml, line: 91, name: readinessProbe, reason: Health probe.}]
+  - id: opa.deployment.liveness
+    kind: Deployment
+    name: opa
+    operator: http_probe
+    container: opa
+    probe: liveness_probe
+    path: /health
+    port: 8181
+    severity: critical
+    required: true
+    message: "OPA liveness probe must use /health on 8181."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-deploy-s3-sidecar.yaml, line: 97, name: livenessProbe, reason: Health probe.}]
+  - id: opa.deployment.config_mount
+    kind: Deployment
+    name: opa
+    operator: container_mount
+    container: opa
+    volume: opa-config
+    mount_path: /config
+    read_only: true
+    severity: critical
+    required: true
+    message: "OPA must mount runtime config read-only."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-deploy-s3-sidecar.yaml, line: 110, name: opa-config, reason: Config mount.}]
+  - id: opa.deployment.bundle_volume
+    kind: Deployment
+    name: opa
+    operator: volume
+    volume_name: bundle-vol
+    field: empty_dir
+    expected: true
+    severity: critical
+    required: true
+    message: "OPA Deployment must use the shared emptyDir bundle volume."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-deploy-s3-sidecar.yaml, line: 18, name: bundle-vol, reason: Shared bundle volume.}]
+  - id: opa.service.contract
+    kind: Service
+    name: opa
+    operator: service_contract
+    service_type: ClusterIP
+    selector: {app: opa}
+    port: 8181
+    target_port: 8181
+    severity: critical
+    required: true
+    message: "OPA Service must select app=opa and expose 8181."
+    source_refs: [{type: manifest, file: aws/opa/opa-config/opa-svc.yaml, line: 7, name: opa_service, reason: Service selector and port.}]
+  - id: opa.secret.metadata
+    kind: Secret
+    name: opa-credentials
+    operator: secret_metadata
+    secret_type: Opaque
+    key: bearer_token
+    severity: critical
+    required: true
+    message: "OPA credentials Secret must be Opaque and contain bearer_token."
+    source_refs: [{type: terraform, file: aws/opa/ssm-outputs.tf, line: 130, name: opa_credentials, reason: Secret metadata contract.}]

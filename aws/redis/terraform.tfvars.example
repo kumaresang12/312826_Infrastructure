@@ -4,18 +4,18 @@
 # Copy this file to your environment-specific tfvars directory
 # and adjust values as needed.
 #
-# Example: cp terraform.tfvars.example tfvars/devops03.tfvars
+# Example: cp terraform.tfvars.example tfvars/devops18.tfvars
 # =============================================================================
 
 # AWS Configuration
 aws_region       = "us-east-1"
-environment_name = "devops03"
+environment_name = "devops18"
 environment_type = "development"
 
 # Redis Configuration
 redis_namespace     = "redis"
 redis_release_name  = "redis"
-redis_image_tag     = "7-alpine"  # Official Alpine-based Redis image
+redis_image_tag     = "8-alpine"  # Official Alpine-based Redis image
 redis_architecture  = "standalone"  # Note: replication not supported with custom chart
 
 # =============================================================================

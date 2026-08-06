@@ -17,6 +17,10 @@ resource "aws_ssm_parameter" "milvus_namespace" {
   description = "Kubernetes namespace where Milvus is deployed"
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "milvus_external_url" {
@@ -28,6 +32,10 @@ resource "aws_ssm_parameter" "milvus_external_url" {
   description = "Milvus external URL for API access"
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "milvus_endpoint" {
@@ -37,6 +45,10 @@ resource "aws_ssm_parameter" "milvus_endpoint" {
   description = "Milvus internal service endpoint"
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "milvus_host" {
@@ -46,6 +58,10 @@ resource "aws_ssm_parameter" "milvus_host" {
   description = "Milvus internal service host"
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "milvus_port" {
@@ -55,6 +71,10 @@ resource "aws_ssm_parameter" "milvus_port" {
   description = "Milvus service port"
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -67,6 +87,10 @@ resource "aws_ssm_parameter" "milvus_s3_bucket" {
   description = "S3 bucket used for Milvus storage"
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "milvus_s3_bucket_arn" {
@@ -76,6 +100,10 @@ resource "aws_ssm_parameter" "milvus_s3_bucket_arn" {
   description = "ARN of S3 bucket used for Milvus storage"
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -90,6 +118,10 @@ resource "aws_ssm_parameter" "milvus_iam_role_arn" {
   description = "IAM role ARN for Milvus service account (IRSA)"
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 # -----------------------------------------------------------------------------
@@ -102,6 +134,10 @@ resource "aws_ssm_parameter" "milvus_helm_version" {
   description = "Deployed Milvus Helm chart version"
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "milvus_helm_status" {
@@ -111,4 +147,8 @@ resource "aws_ssm_parameter" "milvus_helm_status" {
   description = "Milvus Helm release status"
   
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }

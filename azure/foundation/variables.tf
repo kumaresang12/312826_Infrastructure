@@ -336,6 +336,23 @@ variable "app_gateway_waf_mode" {
   }
 }
 
+variable "app_gateway_rewrite_rule_set_name" {
+  description = "Name of the App Gateway rewrite rule set that injects security response headers (HSTS). Ingresses reference it via appgw.ingress.kubernetes.io/rewrite-rule-set (keep in sync with keycloak/temporal appgw_rewrite_rule_set_name)."
+  type        = string
+  default     = "security-response-headers"
+}
+
+variable "app_gateway_hsts_header_value" {
+  description = "Value for the Strict-Transport-Security (HSTS) response header. max-age must be >= 31536000 to satisfy the Accenture Application Security Standard."
+  type        = string
+  default     = "max-age=31536000; includeSubDomains"
+
+  validation {
+    condition     = can(regex("max-age=[0-9]+", var.app_gateway_hsts_header_value)) && tonumber(regex("max-age=([0-9]+)", var.app_gateway_hsts_header_value)[0]) >= 31536000
+    error_message = "app_gateway_hsts_header_value must include max-age with a value >= 31536000."
+  }
+}
+
 # -----------------------------------------------------------------------------
 # Azure Files (Storage Account + File Share) — parallels EFS
 # -----------------------------------------------------------------------------

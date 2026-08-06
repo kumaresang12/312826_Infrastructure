@@ -36,13 +36,9 @@ locals {
   codegen_apps_ssm_prefix  = "${local.ssm_prefix}/canvas/codegen-apps"
 
   # Per-env base domain for codegen-app host names. Pipelines compose per-app
-  # URLs as <app>-<user>.<base-domain>. Override via var.codegen_apps_base_domain;
-  # defaults to ${env}.apps.<domain_name>.
-  codegen_apps_base_domain = (
-    var.codegen_apps_base_domain != ""
-    ? var.codegen_apps_base_domain
-    : (var.domain_name != "" ? "${var.environment_name}.apps.${var.domain_name}" : "")
-  )
+  # URLs as <app>-<user>.<base-domain>. Passed from parent products module,
+  # which constructs it with subdomain_name (not environment_name).
+  codegen_apps_base_domain = var.codegen_apps_base_domain
 
   codegen_apps_tags = merge(var.tags, {
     Application = "canvas"

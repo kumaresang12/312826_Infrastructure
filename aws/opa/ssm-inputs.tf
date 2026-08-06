@@ -46,6 +46,27 @@ data "aws_ssm_parameter" "environment_base_url" {
   name  = "${local.ssm_prefix}/environment/base_url"
 }
 
+# Subdomain from Foundation (for external URLs)
+# Always read from SSM when SSM is enabled - independent of domain_name source
+# This supports Blue-Green deployments where subdomain_name != environment_name
+data "aws_ssm_parameter" "subdomain_name" {
+  count = var.use_ssm_domain ? 1 : 0
+  name  = "${local.ssm_prefix}/environment/subdomain_name"
+}
+
+# -----------------------------------------------------------------------------
+# ALB Configuration (for OPA Management app ingress)
+# -----------------------------------------------------------------------------
+data "aws_ssm_parameter" "alb_https_listener_arn" {
+  count = var.enable_opa_management ? 1 : 0
+  name  = "${local.ssm_prefix}/alb/https_listener_arn"
+}
+
+data "aws_ssm_parameter" "nginx_ingress_target_group_arn" {
+  count = var.enable_opa_management ? 1 : 0
+  name  = "${local.ssm_prefix}/nginx_ingress/target_group_arn"
+}
+
 # -----------------------------------------------------------------------------
 # Local Variables - Resolved Values from SSM
 # -----------------------------------------------------------------------------
@@ -61,30 +82,37 @@ locals {
 
   # VPC Configuration
   vpc_id = data.aws_ssm_parameter.vpc_id.value
-  
+
   # =============================================================================
   # Dynamic URL Derivation
   # Priority: 1) Explicit variable, 2) SSM parameter
-  # Pattern: https://{environment_name}.{domain_name}/opa
+  # Pattern: https://{subdomain_name}.{domain_name}/opa
   # =============================================================================
-  
+
   # Resolve domain_name from variable or SSM
   resolved_domain_name = (
-    var.domain_name != "" 
-    ? var.domain_name 
+    var.domain_name != ""
+    ? var.domain_name
     : (var.use_ssm_domain ? try(data.aws_ssm_parameter.domain_name[0].value, "") : "")
   )
+  
+  # Subdomain for external URLs (from Foundation SSM, defaults to environment_name)
+  subdomain_name = try(data.aws_ssm_parameter.subdomain_name[0].value, var.environment_name)
   
   # URL protocol based on enable_https setting
   url_protocol = var.enable_https ? "https" : "http"
   
-  # Base URL for the environment (e.g., https://devops03.app-coe.com)
+  # Base URL for the environment (e.g., https://devops18.app-coe.com)
   environment_base_url = (
     local.resolved_domain_name != ""
-    ? "${local.url_protocol}://${var.environment_name}.${local.resolved_domain_name}"
+    ? "${local.url_protocol}://${local.subdomain_name}.${local.resolved_domain_name}"
     : ""
   )
-  
+
   # OPA external URL for API access
   opa_external_url = local.resolved_domain_name != "" ? "${local.environment_base_url}/opa" : ""
+
+  # ALB Integration (for OPA Management app)
+  alb_https_listener_arn        = var.enable_opa_management ? data.aws_ssm_parameter.alb_https_listener_arn[0].value : ""
+  nginx_ingress_target_group_arn = var.enable_opa_management ? data.aws_ssm_parameter.nginx_ingress_target_group_arn[0].value : ""
 }

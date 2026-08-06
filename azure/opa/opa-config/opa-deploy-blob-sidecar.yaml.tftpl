@@ -1,0 +1,135 @@
+# =============================================================================
+# OPA Deployment — OPA server + Azure Blob bundle-sync sidecar
+# =============================================================================
+# Azure replacement for aws/opa/opa-config/opa-deploy-s3-sidecar.yaml. The
+# sidecar loops `az storage blob download` (authenticating with the storage
+# account key from the opa-storage secret) to pull the policy bundle from Blob
+# storage, then serves it over a local HTTP server that OPA polls — identical to
+# the AWS pattern, only the fetch command changes (aws s3 cp -> az storage blob
+# download) and the image (amazonlinux+awscli -> azure-cli, which ships python3).
+#
+# Uses the .tftpl extension because it is rendered by templatefile() with
+# placeholder variables (namespace, images, storage secret, sync interval, ...).
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: opa
+  namespace: ${namespace}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: opa
+  template:
+    metadata:
+      labels:
+        app: opa
+    spec:
+      serviceAccountName: ${service_account}
+      volumes:
+        - name: bundle-vol
+          emptyDir: {}
+        - name: opa-config
+          configMap:
+            name: opa-runtime-config
+
+      containers:
+        # Sidecar: sync bundle from Azure Blob + serve it locally over HTTP
+        - name: bundle-sync
+          image: ${sidecar_image}
+          env:
+            - name: AZURE_STORAGE_ACCOUNT
+              valueFrom:
+                secretKeyRef:
+                  name: ${storage_secret_name}
+                  key: account_name
+            - name: AZURE_STORAGE_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ${storage_secret_name}
+                  key: account_key
+            - name: BUNDLE_CONTAINER
+              value: "${bundle_container}"
+            - name: BUNDLE_BLOB
+              value: "${bundle_blob}"
+            - name: SYNC_INTERVAL_SECONDS
+              value: "${sync_interval_seconds}"
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              mkdir -p /bundle
+              echo "Starting bundle sync from ${bundle_container}/${bundle_blob}"
+              (
+                while true; do
+                  if az storage blob download \
+                      --account-name "$AZURE_STORAGE_ACCOUNT" \
+                      --account-key "$AZURE_STORAGE_KEY" \
+                      --container-name "$BUNDLE_CONTAINER" \
+                      --name "$BUNDLE_BLOB" \
+                      --file /bundle/bundle.tar.gz.tmp \
+                      --no-progress --only-show-errors; then
+                    mv /bundle/bundle.tar.gz.tmp /bundle/bundle.tar.gz
+                    echo "Bundle updated at $(date -Iseconds)"
+                  else
+                    echo "Bundle download failed at $(date -Iseconds), retrying next cycle"
+                  fi
+                  sleep "$SYNC_INTERVAL_SECONDS"
+                done
+              ) &
+              cd /bundle
+              python3 -m http.server 8080
+          volumeMounts:
+            - name: bundle-vol
+              mountPath: /bundle
+          ports:
+            - containerPort: 8080
+              name: bundle-http
+          readinessProbe:
+            httpGet:
+              path: /bundle.tar.gz
+              port: 8080
+            initialDelaySeconds: 15
+            periodSeconds: 10
+
+        # OPA pulls the bundle from the sidecar
+        - name: opa
+          image: ${opa_image}
+          args:
+            - "run"
+            - "--server"
+            - "--addr=0.0.0.0:8181"
+            - "--config-file=/config/opa.yaml"
+          ports:
+            - containerPort: 8181
+              name: http
+          resources:
+            requests:
+              cpu: "${opa_requests_cpu}"
+              memory: "${opa_requests_memory}"
+            limits:
+              cpu: "${opa_limits_cpu}"
+              memory: "${opa_limits_memory}"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8181
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8181
+            periodSeconds: 10
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8181
+            periodSeconds: 10
+            failureThreshold: 30
+          volumeMounts:
+            - name: opa-config
+              mountPath: /config
+              readOnly: true

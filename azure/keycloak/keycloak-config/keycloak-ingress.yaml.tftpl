@@ -1,0 +1,62 @@
+# =============================================================================
+# Keycloak Ingress (AGIC / Application Gateway)
+# =============================================================================
+# Azure replacement for the AWS ALB target group + listener rule + ASG
+# attachment. The AKS AGIC add-on (enabled in azure/foundation) reconciles this
+# Ingress into Application Gateway routing rules, pointing the gateway at the
+# keycloak ClusterIP service.
+#
+# Path-based routing on /keycloak mirrors the AWS listener rule
+# (["/keycloak", "/keycloak/*"]). Keycloak serves under KC_HTTP_RELATIVE_PATH
+# = /keycloak, so no path rewrite is required.
+#
+# TLS: terminated at the Application Gateway. When ${appgw_ssl_cert_name} is
+# set, the appgw-ssl-certificate annotation binds the listener to an SSL
+# certificate REGISTERED ON THE GATEWAY by that name (parallels the ALB ACM
+# cert). That gateway cert can be a direct PFX upload or a Key Vault-backed
+# reference — the annotation itself never reads Key Vault. When empty, the
+# annotation is omitted and the gateway serves HTTP only (useful for a first
+# bring-up before DNS/TLS are wired).
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: keycloak
+  namespace: ${namespace}
+  labels:
+    app: keycloak
+  annotations:
+    kubernetes.io/ingress.class: azure/application-gateway
+    appgw.ingress.kubernetes.io/backend-path-prefix: "/keycloak"
+    appgw.ingress.kubernetes.io/health-probe-path: "/keycloak/realms/master"
+%{ if appgw_ssl_cert_name != "" ~}
+    appgw.ingress.kubernetes.io/appgw-ssl-certificate: "${appgw_ssl_cert_name}"
+    appgw.ingress.kubernetes.io/ssl-redirect: "true"
+    # Attach the gateway's HSTS rewrite rule set so responses carry
+    # Strict-Transport-Security (Accenture Application Security Standard).
+    appgw.ingress.kubernetes.io/rewrite-rule-set: "${appgw_rewrite_rule_set_name}"
+%{ endif ~}
+spec:
+%{ if enable_root_default_backend ~}
+  # Catch-all for the single App Gateway host: unmatched paths (including the
+  # root "/", which AGIC otherwise answers with a gateway-generated 502 that
+  # can't carry HSTS) are served by Keycloak, so the response includes
+  # Strict-Transport-Security (Accenture Application Security Standard). Only
+  # ONE ingress may own this default per host — disable if a dedicated root
+  # service takes over.
+  defaultBackend:
+    service:
+      name: keycloak
+      port:
+        number: ${service_port}
+%{ endif ~}
+  rules:
+    - http:
+        paths:
+          - path: /keycloak
+            pathType: Prefix
+            backend:
+              service:
+                name: keycloak
+                port:
+                  number: ${service_port}

@@ -17,8 +17,27 @@ kafka_topic_min_insync_replicas = 2
 # Audit - Clean up quickly in production
 db_init_job_ttl_seconds = 120
 
-# SSL Mode - Use verify-full in production for enhanced security
-postgresql_ssl_mode = "verify-full"
+# SSL Mode - Use require for SSL encryption without certificate verification
+# (verify-full requires RDS CA certificate to be mounted in pods)
+postgresql_ssl_mode = "require"
+
+# ── OPA Management Pod Resources (Production - High Availability) ───────────
+# Production uses high-availability sizing with multiple replicas and generous resources
+opa_management_backend_resources = {
+  requests_cpu    = "500m"
+  requests_memory = "1Gi"
+  limits_cpu      = "2000m"
+  limits_memory   = "2Gi"
+}
+opa_management_backend_replicas = 3
+
+opa_management_web_resources = {
+  requests_cpu    = "200m"
+  requests_memory = "512Mi"
+  limits_cpu      = "1000m"
+  limits_memory   = "1Gi"
+}
+opa_management_web_replicas = 3
 
 # =============================================================================
 # Shared Application Configuration — Production Overrides

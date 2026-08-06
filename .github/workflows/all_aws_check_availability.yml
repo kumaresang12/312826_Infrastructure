@@ -8,9 +8,14 @@ on:
         description: 'Target Environment (e.g., devops01, devops11, devops15)'
         required: true
         type: string
-        default: 'devops15'
+        default: 'devops18'
 
       # DevOps components (alphabetical)
+      mutating_lifecycle_checks:
+        description: 'General — mutating checks in non-prod'
+        required: false
+        type: boolean
+        default: true
       check_aurora:
         description: 'DevOps — Aurora availability'
         required: false
@@ -20,12 +25,22 @@ on:
         description: 'DevOps — Dynatrace availability'
         required: false
         type: boolean
-        default: true
+        default: false
       run_eks_diagnostics:
         description: 'DevOps — EKS Runtime Diagnostics'
         required: false
         type: boolean
-        default: false
+        default: true
+      check_alb_sanity:
+        description: 'DevOps — ALB sanity checks'
+        required: false
+        type: boolean
+        default: true
+      check_k8s_secret_reference_integrity:
+        description: 'DevOps — K8s Secret ref. Integrity'
+        required: false
+        type: boolean
+        default: true
       check_kafka:
         description: 'DevOps — Kafka availability'
         required: false
@@ -82,29 +97,29 @@ on:
         description: 'App — Enterprise Memory availability'
         required: false
         type: boolean
-        default: true
+        default: false
       check_integration_hub:
         description: 'App — Integration Hub availability'
         required: false
         type: boolean
-        default: true
+        default: false
       check_security_api:
         description: 'App — Security API availability'
         required: false
         type: boolean
-        default: true
+        default: false
       check_tools_api:
         description: 'App — Tools API availability'
         required: false
         type: boolean
-        default: true
+        default: false
 
       # App extension (legacy)
       check_marketplace:
         description: 'App — Marketplace availability'
         required: false
         type: boolean
-        default: true
+        default: false
 
 permissions:
   id-token: write
@@ -140,6 +155,8 @@ jobs:
           if [ "${{ inputs.check_aurora }}" != "true" ] && \
              [ "${{ inputs.check_dynatrace }}" != "true" ] && \
              [ "${{ inputs.run_eks_diagnostics }}" != "true" ] && \
+             [ "${{ inputs.check_alb_sanity }}" != "true" ] && \
+             [ "${{ inputs.check_k8s_secret_reference_integrity }}" != "true" ] && \
              [ "${{ inputs.check_kafka }}" != "true" ] && \
              [ "${{ inputs.check_keycloak }}" != "true" ] && \
              [ "${{ inputs.check_litellm }}" != "true" ] && \
@@ -198,6 +215,8 @@ jobs:
     needs: [check-all, validate-environment]
     if: github.event_name == 'workflow_dispatch' && needs.validate-environment.result == 'success'
     environment: ${{ inputs.environment }}
+    env:
+      MUTATING_LIFECYCLE_CHECKS: ${{ inputs.mutating_lifecycle_checks }}
     permissions:
       id-token: write
       contents: read
@@ -208,6 +227,10 @@ jobs:
       dynatrace_duration: ${{ steps.results.outputs.dynatrace_duration }}
       eks_diagnostics_status: ${{ steps.results.outputs.eks_diagnostics_status }}
       eks_diagnostics_duration: ${{ steps.results.outputs.eks_diagnostics_duration }}
+      alb_sanity_status: ${{ steps.results.outputs.alb_sanity_status }}
+      alb_sanity_duration: ${{ steps.results.outputs.alb_sanity_duration }}
+      k8s_secret_reference_integrity_status: ${{ steps.results.outputs.k8s_secret_reference_integrity_status }}
+      k8s_secret_reference_integrity_duration: ${{ steps.results.outputs.k8s_secret_reference_integrity_duration }}
       kafka_status: ${{ steps.results.outputs.kafka_status }}
       kafka_duration: ${{ steps.results.outputs.kafka_duration }}
       keycloak_status: ${{ steps.results.outputs.keycloak_status }}
@@ -249,9 +272,14 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+
+      - name: Install shared sanity dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install boto3
 
       - name: Derive AWS Account ID
         id: aws-vars
@@ -506,7 +534,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           AURORA_HOST: "127.0.0.1"
@@ -569,7 +597,7 @@ jobs:
           AURORA_DURATION="${AURORA_DURATION:-N/A}"
 
           echo "## Aurora PostgreSQL Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -718,7 +746,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           DYNATRACE_ACTIVEGATE_ENDPOINT: "https://127.0.0.1:9443"
@@ -769,7 +797,7 @@ jobs:
           DYNATRACE_DURATION="${DYNATRACE_DURATION:-N/A}"
 
           echo "## Dynatrace Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -822,7 +850,7 @@ jobs:
         continue-on-error: true
         env:
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           REGION_NAME: ${{ vars.AWS_REGION }}
         run: |
           START_TIME=$(date +%s)
@@ -833,20 +861,28 @@ jobs:
           echo "Running EKS Runtime Diagnostics for environment '${{ inputs.environment }}'"
           echo "Cluster: ${EKS_CLUSTER} | Region: ${{ vars.AWS_REGION }}"
 
+          set +e
           python .github/scripts/diagnostics/eks_runtime_diagnostics.py \
             --env "${{ inputs.environment }}" \
             --cluster "${EKS_CLUSTER}" \
-            --region "${{ vars.AWS_REGION }}"
+            --region "${{ vars.AWS_REGION }}" \
+            ${{ inputs.check_dynatrace == true && '--dynatrace-expected' || '' }}
+          EKS_EXIT_CODE=$?
+          set -e
 
           END_TIME=$(date +%s)
           DURATION=$((END_TIME - START_TIME))
           echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          echo "exit_code=${EKS_EXIT_CODE}" >> $GITHUB_OUTPUT
+          exit $EKS_EXIT_CODE
 
-      - name: EKS Diagnostics Step Summary
+      - name: EKS Runtime Diagnostics Step Summary
         if: always() && inputs.run_eks_diagnostics == true
         run: |
           echo "## EKS Runtime Diagnostics" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "_This section reports the runtime check only. For the aggregated result across runtime plus image-tag checks, see **EKS Diagnostics (Combined)** below._" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           # Find the latest report directory
@@ -861,23 +897,282 @@ jobs:
           echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
 
-          case "${{ steps.eks-diagnostics.outcome }}" in
-            success)
-              echo "| EKS Diagnostics | ✅ PASS | ${{ steps.eks-diagnostics.outputs.duration }} | See diagnostics report artifact |" >> $GITHUB_STEP_SUMMARY
+          case "${{ steps.eks-diagnostics.outputs.exit_code }}" in
+            0)
+              echo "| EKS Runtime Diagnostics | ✅ PASS | ${{ steps.eks-diagnostics.outputs.duration }} | See diagnostics report artifact |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            1)
+              echo "| EKS Runtime Diagnostics | ⚠️ WARNING | ${{ steps.eks-diagnostics.outputs.duration }} | See diagnostics report artifact |" >> $GITHUB_STEP_SUMMARY
               ;;
             *)
-              echo "| EKS Diagnostics | ❌ FAILED | ${{ steps.eks-diagnostics.outputs.duration }} | Check logs for details |" >> $GITHUB_STEP_SUMMARY
+              echo "| EKS Runtime Diagnostics | ❌ FAILED | ${{ steps.eks-diagnostics.outputs.duration }} | Check logs for details |" >> $GITHUB_STEP_SUMMARY
               ;;
           esac
 
+      # ------------------------------------------
+      # ECR IMAGE TAG EXISTENCE SANITY (opt-in via EKS diagnostics)
+      # ------------------------------------------
+      - name: Run ECR Image Tag Existence Sanity Script
+        id: ecr-image-tag-existence-sanity
+        if: always() && inputs.run_eks_diagnostics == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running ecr_image_tag_existence_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
+          set +e
+          python .github/scripts/diagnostics/ecr_image_tag_existence_sanity.py
+          EXIT_CODE=$?
+          set -e
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          exit $EXIT_CODE
+
+      - name: ECR Image Tag Existence Sanity Step Summary
+        if: always() && inputs.run_eks_diagnostics == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          ECR_IMAGE_TAG_STATUS="$(derive_status "${{ steps.ecr-image-tag-existence-sanity.outcome }}" "${{ steps.ecr-image-tag-existence-sanity.outputs.warning }}")"
+
+          ECR_IMAGE_TAG_DURATION="${{ steps.ecr-image-tag-existence-sanity.outputs.duration }}"
+          ECR_IMAGE_TAG_DURATION="${ECR_IMAGE_TAG_DURATION:-N/A}"
+
+          echo "## ECR Image Tag Existence Sanity" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/ecr-image-tag-existence-sanity_summary.log ]; then
+            cat .github/scripts/__logs__/ecr-image-tag-existence-sanity_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          case "$ECR_IMAGE_TAG_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${ECR_IMAGE_TAG_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${ECR_IMAGE_TAG_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${ECR_IMAGE_TAG_DURATION} | ECR image tag existence check was skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${ECR_IMAGE_TAG_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${ECR_IMAGE_TAG_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      - name: EKS Diagnostics Combined Summary
+        if: always() && inputs.run_eks_diagnostics == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          # Map EKS runtime diagnostics exit code to status used in aggregated reporting.
+          case "${{ steps.eks-diagnostics.outputs.exit_code }}" in
+            0) EKS_RUNTIME_STATUS="success" ;;
+            1) EKS_RUNTIME_STATUS="warning" ;;
+            *) EKS_RUNTIME_STATUS="${{ steps.eks-diagnostics.outcome }}" ;;
+          esac
+
+          ECR_IMAGE_TAG_STATUS="$(derive_status "${{ steps.ecr-image-tag-existence-sanity.outcome }}" "${{ steps.ecr-image-tag-existence-sanity.outputs.warning }}")"
+
+          # Worst-case aggregate: failure > cancelled > warning > success > skipped
+          EKS_COMBINED_STATUS="$(derive_status "$EKS_RUNTIME_STATUS" "$ECR_IMAGE_TAG_STATUS")"
+
+          EKS_RUNTIME_DURATION="${{ steps.eks-diagnostics.outputs.duration }}"
+          ECR_IMAGE_TAG_DURATION="${{ steps.ecr-image-tag-existence-sanity.outputs.duration }}"
+          EKS_RUNTIME_DURATION_NUM=0
+          ECR_IMAGE_TAG_DURATION_NUM=0
+          [[ "$EKS_RUNTIME_DURATION" =~ ^[0-9]+$ ]] && EKS_RUNTIME_DURATION_NUM="$EKS_RUNTIME_DURATION"
+          [[ "$ECR_IMAGE_TAG_DURATION" =~ ^[0-9]+$ ]] && ECR_IMAGE_TAG_DURATION_NUM="$ECR_IMAGE_TAG_DURATION"
+          EKS_COMBINED_DURATION=$((EKS_RUNTIME_DURATION_NUM + ECR_IMAGE_TAG_DURATION_NUM))
+
+          echo "## EKS Diagnostics (Combined)" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Sub-check | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+          echo "| EKS Runtime Diagnostics | $(status_badge "$EKS_RUNTIME_STATUS") | ${EKS_RUNTIME_DURATION:-N/A} | Runtime diagnostics report |" >> $GITHUB_STEP_SUMMARY
+          echo "| ECR Image Tag Existence | $(status_badge "$ECR_IMAGE_TAG_STATUS") | ${ECR_IMAGE_TAG_DURATION:-N/A} | Registry/image policy + existence checks |" >> $GITHUB_STEP_SUMMARY
+          echo "| Combined (worst-case) | $(status_badge "$EKS_COMBINED_STATUS") | ${EKS_COMBINED_DURATION} | Aggregated from both diagnostics checks |" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "_Rule: Combined status precedence is failure > cancelled > warning > success > skipped._" >> $GITHUB_STEP_SUMMARY
+
       - name: Upload EKS Diagnostics Report
         if: always() && inputs.run_eks_diagnostics == true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eks-diagnostics-${{ inputs.environment }}-${{ github.run_number }}
           path: reports/eks_runtime_diagnostics/${{ inputs.environment }}/
           if-no-files-found: warn
           retention-days: 30
+
+      # ------------------------------------------
+      # ALB SANITY CHECK
+      # ------------------------------------------
+      - name: Run ALB Sanity Script
+        id: alb-sanity
+        if: always() && inputs.check_alb_sanity == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running alb_sanity_checks.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SUBDOMAIN_NAME=$SUBDOMAIN_NAME, DOMAIN_NAME=$DOMAIN_NAME"
+          set +e
+          python .github/scripts/diagnostics/alb_sanity_checks.py
+          EXIT_CODE=$?
+          set -e
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          exit $EXIT_CODE
+
+      - name: ALB Sanity Step Summary
+        if: always() && inputs.check_alb_sanity == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          ALB_SANITY_STATUS="$(derive_status "${{ steps.alb-sanity.outcome }}" "${{ steps.alb-sanity.outputs.warning }}")"
+
+          echo "## ALB Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/alb-sanity_summary.log ]; then
+            cat .github/scripts/__logs__/alb-sanity_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          ALB_SANITY_DURATION="${{ steps.alb-sanity.outputs.duration }}"
+          ALB_SANITY_DURATION="${ALB_SANITY_DURATION:-N/A}"
+          case "$ALB_SANITY_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${ALB_SANITY_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${ALB_SANITY_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${ALB_SANITY_DURATION} | ALB sanity checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${ALB_SANITY_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${ALB_SANITY_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
+
+      # ------------------------------------------
+      # K8S SECRET REFERENCE INTEGRITY SANITY CHECK
+      # ------------------------------------------
+      - name: Run K8s Secret Reference Integrity Sanity Script
+        id: k8s-secret-sanity
+        if: always() && inputs.check_k8s_secret_reference_integrity == true
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          REGION_NAME: ${{ vars.AWS_REGION }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
+          DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
+          SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
+        run: |
+          START_TIME=$(date +%s)
+          echo "Running k8s_secret_reference_integrity_sanity.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME"
+          set +e
+          python .github/scripts/diagnostics/k8s_secret_reference_integrity_sanity.py
+          EXIT_CODE=$?
+          set -e
+          END_TIME=$(date +%s)
+          DURATION=$((END_TIME - START_TIME))
+          echo "duration=$DURATION" >> $GITHUB_OUTPUT
+          if [ "$EXIT_CODE" -eq 2 ]; then
+            echo "warning=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          exit $EXIT_CODE
+
+      - name: K8s Secret Reference Integrity Sanity Step Summary
+        if: always() && inputs.check_k8s_secret_reference_integrity == true
+        run: |
+          source .github/scripts/utilities/workflow_summary_helpers.sh
+
+          K8S_SECRET_SANITY_STATUS="$(derive_status "${{ steps.k8s-secret-sanity.outcome }}" "${{ steps.k8s-secret-sanity.outputs.warning }}")"
+
+          echo "## K8s Secret Reference Integrity Sanity Check" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if [ -f .github/scripts/__logs__/k8s-secret-reference-integrity-sanity_summary.log ]; then
+            cat .github/scripts/__logs__/k8s-secret-reference-integrity-sanity_summary.log >> $GITHUB_STEP_SUMMARY
+          else
+            echo "(no output captured)" >> $GITHUB_STEP_SUMMARY
+          fi
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| Component | Result | Duration [s] | Notes |" >> $GITHUB_STEP_SUMMARY
+          echo "|-----------|--------|--------------|-------|" >> $GITHUB_STEP_SUMMARY
+
+          K8S_SECRET_SANITY_DURATION="${{ steps.k8s-secret-sanity.outputs.duration }}"
+          K8S_SECRET_SANITY_DURATION="${K8S_SECRET_SANITY_DURATION:-N/A}"
+          case "$K8S_SECRET_SANITY_STATUS" in
+            success)
+              echo "| Overall result | ✅ PASS | ${K8S_SECRET_SANITY_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${K8S_SECRET_SANITY_DURATION} | Check sanity output for warning details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            skipped)
+              echo "| Overall result | ⏭️ SKIPPED | ${K8S_SECRET_SANITY_DURATION} | K8s secret reference integrity checks were skipped |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            cancelled)
+              echo "| Overall result | ⚪ CANCELLED | ${K8S_SECRET_SANITY_DURATION} | Workflow step was cancelled |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            *)
+              echo "| Overall result | ❌ FAILED | ${K8S_SECRET_SANITY_DURATION} | Please check logs file for error details |" >> $GITHUB_STEP_SUMMARY
+              ;;
+          esac
 
       # ------------------------------------------
       # KAFKA SMOKE TEST
@@ -889,7 +1184,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           KAFKA_BROKER_READY_TIMEOUT: "900"
@@ -917,7 +1212,7 @@ jobs:
           KAFKA_STATUS="$(derive_status "${{ steps.kafka-sanity.outcome }}" "${{ steps.kafka-sanity.outputs.warning }}")"
 
           echo "## Kafka Smoke Test" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Sanity script Output" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -1015,7 +1310,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           KEYCLOAK_ENDPOINT: "http://127.0.0.1:8080"
@@ -1062,7 +1357,7 @@ jobs:
           KEYCLOAK_DURATION="${KEYCLOAK_DURATION:-N/A}"
 
           echo "## Keycloak Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -1215,7 +1510,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           LITELLM_ENDPOINT: "http://127.0.0.1:4000"
@@ -1286,7 +1581,7 @@ jobs:
           fi
 
           echo "## LiteLLM Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           if [ "${{ steps.litellm-api-key.outcome }}" = "failure" ]; then
             echo "⚠️ LiteLLM master key fetch from SSM failed." >> $GITHUB_STEP_SUMMARY
@@ -1371,14 +1666,14 @@ jobs:
           MILVUS_DATANODE_SERVICE_PORT: "9091"
           MILVUS_ETCD_SERVICE_NAME: "milvus-etcd"
           MILVUS_ETCD_SERVICE_PORT: "2379"
-          MILVUS_PULSAR_ZOOKEEPER_SERVICE_NAME: "milvus-pulsar-zookeeper"
+          MILVUS_PULSAR_ZOOKEEPER_SERVICE_NAME: "milvus-pulsar(?:v3)?-zookeeper"
           MILVUS_PULSAR_ZOOKEEPER_SERVICE_PORT: "8000"
-          MILVUS_PULSAR_BOOKIE_SERVICE_NAME: "milvus-pulsar-bookie"
+          MILVUS_PULSAR_BOOKIE_SERVICE_NAME: "milvus-pulsar(?:v3)?-bookie"
           MILVUS_PULSAR_BOOKIE_SERVICE_PORT: "8000"
-          MILVUS_PULSAR_BROKER_SERVICE_NAME: "milvus-pulsar-broker"
+          MILVUS_PULSAR_BROKER_SERVICE_NAME: "milvus-pulsar(?:v3)?-broker"
           MILVUS_PULSAR_BROKER_SERVICE_PORT: "8080"
-          MILVUS_PULSAR_PROXY_SERVICE_NAME: "milvus-pulsar-proxy"
-          MILVUS_PULSAR_PROXY_SERVICE_PORT: "8080"
+          MILVUS_PULSAR_PROXY_SERVICE_NAME: "milvus-pulsar(?:v3)?-proxy"
+          MILVUS_PULSAR_PROXY_SERVICE_PORT: "80"
         run: |
           START_TIME=$(date +%s)
           echo "Running milvus_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, MILVUS_NAMESPACE=$MILVUS_NAMESPACE"
@@ -1426,16 +1721,42 @@ jobs:
           kubectl port-forward svc/milvus-etcd 2379:2379 -n milvus &
           echo "MILVUS_PF_ETCD_PID=$!" >> $GITHUB_ENV
 
-          kubectl port-forward svc/milvus-pulsar-zookeeper 8000:8000 -n milvus &
+          # Resolve Pulsar service names — supports both milvus-pulsar-* (v2) and milvus-pulsarv3-* (v3) naming
+          PULSAR_ZK_SVC=$(kubectl get svc -n milvus -o name | grep -oE "milvus-pulsar(v3)?-zookeeper" | head -1)
+          PULSAR_BOOKIE_SVC=$(kubectl get svc -n milvus -o name | grep -oE "milvus-pulsar(v3)?-bookie" | head -1)
+          PULSAR_BROKER_SVC=$(kubectl get svc -n milvus -o name | grep -oE "milvus-pulsar(v3)?-broker" | head -1)
+          PULSAR_PROXY_SVC=$(kubectl get svc -n milvus -o name | grep -oE "milvus-pulsar(v3)?-proxy" | head -1)
+
+          # Fail fast if any service could not be resolved
+          for svc_var in PULSAR_ZK_SVC PULSAR_BOOKIE_SVC PULSAR_BROKER_SVC PULSAR_PROXY_SVC; do
+            svc_val="${!svc_var}"
+            if [ -z "${svc_val}" ]; then
+              echo "❌ Could not resolve Pulsar service for ${svc_var} in namespace 'milvus'. Check that the Milvus Pulsar services exist."
+              kubectl get svc -n milvus
+              exit 1
+            fi
+          done
+
+          # Detect proxy HTTP port: v3 exposes port 80, v2 exposes port 8080
+          PULSAR_PROXY_HTTP_PORT=$(kubectl get svc "${PULSAR_PROXY_SVC}" -n milvus -o jsonpath='{.spec.ports[*].port}' | tr ' ' '\n' | grep -E "^80$|^8080$" | sort -n | head -1)
+          if [ -z "${PULSAR_PROXY_HTTP_PORT}" ]; then
+            echo "❌ Could not detect HTTP port (80 or 8080) on service '${PULSAR_PROXY_SVC}' in namespace 'milvus'."
+            kubectl get svc "${PULSAR_PROXY_SVC}" -n milvus
+            exit 1
+          fi
+
+          echo "Resolved Pulsar services: zookeeper=${PULSAR_ZK_SVC}, bookie=${PULSAR_BOOKIE_SVC}, broker=${PULSAR_BROKER_SVC}, proxy=${PULSAR_PROXY_SVC} (http_port=${PULSAR_PROXY_HTTP_PORT})"
+
+          kubectl port-forward "svc/${PULSAR_ZK_SVC}" 8000:8000 -n milvus &
           echo "MILVUS_PF_ZK_PID=$!" >> $GITHUB_ENV
 
-          kubectl port-forward svc/milvus-pulsar-bookie 8001:8000 -n milvus &
+          kubectl port-forward "svc/${PULSAR_BOOKIE_SVC}" 8001:8000 -n milvus &
           echo "MILVUS_PF_BOOKIE_PID=$!" >> $GITHUB_ENV
 
-          kubectl port-forward svc/milvus-pulsar-broker 8082:8080 -n milvus &
+          kubectl port-forward "svc/${PULSAR_BROKER_SVC}" 8082:8080 -n milvus &
           echo "MILVUS_PF_BROKER_PID=$!" >> $GITHUB_ENV
 
-          kubectl port-forward svc/milvus-pulsar-proxy 8083:8080 -n milvus &
+          kubectl port-forward "svc/${PULSAR_PROXY_SVC}" 8083:${PULSAR_PROXY_HTTP_PORT} -n milvus &
           echo "MILVUS_PF_PROXY_PID=$!" >> $GITHUB_ENV
 
           MILVUS_READY=0
@@ -1461,7 +1782,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MILVUS_ENDPOINT: "http://127.0.0.1:19530"
@@ -1520,7 +1841,7 @@ jobs:
           MILVUS_DURATION="${MILVUS_DURATION:-N/A}"
 
           echo "## Milvus Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -1677,7 +1998,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MINIO_ENDPOINT: "http://127.0.0.1:9000"
@@ -1731,7 +2052,7 @@ jobs:
           MINIO_DURATION="${MINIO_DURATION:-N/A}"
 
           echo "## MinIO Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -1838,7 +2159,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           OPA_ENDPOINT: "http://127.0.0.1:8181"
@@ -1892,7 +2213,7 @@ jobs:
           OPA_DURATION="${OPA_DURATION:-N/A}"
 
           echo "## OPA Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2021,7 +2342,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           REDIS_HOST: "127.0.0.1"
@@ -2072,7 +2393,7 @@ jobs:
           REDIS_DURATION="${REDIS_DURATION:-N/A}"
 
           echo "## Redis Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2137,6 +2458,10 @@ jobs:
           SECGOV_DOMAIN_EVENT_ROUTER_WORKLOAD_ALIAS: "domain-event-router"
           SECGOV_DECISION_AUDIT_WORKLOAD_PREFERRED: "audit-consumer-to-decision-audit-events"
           SECGOV_DECISION_AUDIT_WORKLOAD_ALIAS: "decision-audit-consumer"
+          # Phase 1 is the default (consumers not required). Set to 'true' in
+          # the GitHub Environment for Phase 2 deployments where all consumer
+          # apps are expected to be running.
+          SECGOV_AUDIT_CONSUMERS_REQUIRED: ${{ vars.SECGOV_AUDIT_CONSUMERS_REQUIRED || 'false' }}
         run: |
           START_TIME=$(date +%s)
           echo "Running secgov_audit_k8s_prerequisites.py [DevOps] with REGION_NAME=$REGION_NAME, ENVIRONMENT_NAME=$ENVIRONMENT_NAME, SECGOV_AUDIT_NAMESPACE=$SECGOV_AUDIT_NAMESPACE, SECGOV_AUDIT_EVENTS_NAMESPACE=$SECGOV_AUDIT_EVENTS_NAMESPACE, SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE=$SECGOV_AUDIT_DOMAIN_EVENT_ROUTER_NAMESPACE, SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE=$SECGOV_DECISION_AUDIT_EVENTS_NAMESPACE"
@@ -2166,7 +2491,7 @@ jobs:
           SECGOV_AUDIT_DURATION="${SECGOV_AUDIT_DURATION:-N/A}"
 
           echo "## SecGov Audit Consumers Kubernetes Validation" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2193,6 +2518,9 @@ jobs:
           case "$SECGOV_AUDIT_STATUS" in
             success)
               echo "| Overall result | ✅ PASS | ${SECGOV_AUDIT_DURATION} | |" >> $GITHUB_STEP_SUMMARY
+              ;;
+            warning)
+              echo "| Overall result | ⚠️ PASS WITH WARNINGS | ${SECGOV_AUDIT_DURATION} | Check prerequisite logs for warning details |" >> $GITHUB_STEP_SUMMARY
               ;;
             skipped)
               echo "| Overall result | ⏭️ SKIPPED | ${SECGOV_AUDIT_DURATION} | SecGov Audit Consumers checks were skipped |" >> $GITHUB_STEP_SUMMARY
@@ -2267,7 +2595,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TEMPORAL_ENDPOINT: "http://127.0.0.1:7243"
@@ -2314,7 +2642,7 @@ jobs:
           TEMPORAL_DURATION="${TEMPORAL_DURATION:-N/A}"
 
           echo "## Temporal Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2484,7 +2812,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TIMESCALEDB_HOST: "127.0.0.1"
@@ -2537,7 +2865,7 @@ jobs:
           TSDB_DURATION="${TSDB_DURATION:-N/A}"
 
           echo "## TimescaleDB Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2618,7 +2946,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           ENTERPRISE_MEMORY_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/enterprise-memory"
@@ -2656,7 +2984,7 @@ jobs:
           EM_DURATION="${EM_DURATION:-N/A}"
 
           echo "## Enterprise Memory Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2736,7 +3064,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           INTEGRATION_HUB_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/integration-hub"
@@ -2784,7 +3112,7 @@ jobs:
           IH_DURATION="${IH_DURATION:-N/A}"
 
           echo "## Integration Hub Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -2889,7 +3217,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           SECURITY_API_ENDPOINT: "http://127.0.0.1:8003"
@@ -2936,7 +3264,7 @@ jobs:
           SECURITY_API_DURATION="${SECURITY_API_DURATION:-N/A}"
 
           echo "## Security API Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -3017,7 +3345,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           TOOLS_API_ENDPOINT: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}/riai/tools"
@@ -3055,7 +3383,7 @@ jobs:
           TOOLS_API_DURATION="${TOOLS_API_DURATION:-N/A}"
 
           echo "## Tools API Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -3135,7 +3463,7 @@ jobs:
           AWS_REGION: ${{ vars.AWS_REGION }}
           REGION_NAME: ${{ vars.AWS_REGION }}
           ENVIRONMENT_NAME: ${{ inputs.environment }}
-          ENVIRONMENT_TYPE: ${{ env.ENVIRONMENT_TYPE }}
+          ENVIRONMENT_TYPE: ${{ vars.ENVIRONMENT_TYPE }}
           DOMAIN_NAME: ${{ steps.env-domain-settings.outputs.domain_name }}
           SUBDOMAIN_NAME: ${{ steps.env-domain-settings.outputs.subdomain_name }}
           MARKETPLACE_BASE_DOMAIN: "https://${{ steps.env-domain-settings.outputs.subdomain_name }}.${{ steps.env-domain-settings.outputs.domain_name }}"
@@ -3177,7 +3505,7 @@ jobs:
           MARKETPLACE_DURATION="${MARKETPLACE_DURATION:-N/A}"
 
           echo "## Marketplace Sanity Check" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           echo "### Pre-requisites results" >> $GITHUB_STEP_SUMMARY
@@ -3283,14 +3611,72 @@ jobs:
           echo "dynatrace_status=${DYNATRACE_STATUS}" >> $GITHUB_OUTPUT
           echo "dynatrace_duration=$(format_duration "${DYNATRACE_STATUS}" "${DYNATRACE_DURATION_RAW}")" >> $GITHUB_OUTPUT
 
-          # --- EKS Runtime Diagnostics (steps: eks-diagnostics) ---
+          # --- EKS diagnostics aggregate (steps: eks-diagnostics, ecr-image-tag-existence-sanity) ---
           if [ "${{ inputs.run_eks_diagnostics }}" == "true" ]; then
-            DIAG_STATUS="${{ steps.eks-diagnostics.outcome }}"
+            case "${{ steps.eks-diagnostics.outputs.exit_code }}" in
+              0) EKS_RUNTIME_STATUS="success" ;;
+              1) EKS_RUNTIME_STATUS="warning" ;;
+              *) EKS_RUNTIME_STATUS="${{ steps.eks-diagnostics.outcome }}" ;;
+            esac
+
+            ECR_IMAGE_TAG_STATUS="$(derive_status \
+              "${{ steps.ecr-image-tag-existence-sanity.outcome }}" \
+              "${{ steps.ecr-image-tag-existence-sanity.outputs.warning }}")"
+
+            # Worst-case aggregate for the shared diagnostics toggle.
+            # Precedence: failure > cancelled > warning > success > skipped
+            DIAG_STATUS="success"
+            for STATUS in "$EKS_RUNTIME_STATUS" "$ECR_IMAGE_TAG_STATUS"; do
+              if [ "$STATUS" = "failure" ]; then
+                DIAG_STATUS="failure"
+                break
+              elif [ "$STATUS" = "cancelled" ] && [ "$DIAG_STATUS" != "failure" ]; then
+                DIAG_STATUS="cancelled"
+              elif [ "$STATUS" = "warning" ] && [ "$DIAG_STATUS" != "failure" ] && [ "$DIAG_STATUS" != "cancelled" ]; then
+                DIAG_STATUS="warning"
+              elif [ "$STATUS" = "success" ] && [ "$DIAG_STATUS" = "skipped" ]; then
+                DIAG_STATUS="success"
+              elif [ "$STATUS" = "skipped" ] && [ "$DIAG_STATUS" = "success" ]; then
+                DIAG_STATUS="success"
+              fi
+            done
+
+            # Aggregate duration across both diagnostics when numeric.
+            EKS_RUNTIME_DURATION_RAW="${{ steps.eks-diagnostics.outputs.duration }}"
+            ECR_IMAGE_TAG_DURATION_RAW="${{ steps.ecr-image-tag-existence-sanity.outputs.duration }}"
+            EKS_RUNTIME_DURATION_NUM=0
+            ECR_IMAGE_TAG_DURATION_NUM=0
+            [[ "$EKS_RUNTIME_DURATION_RAW" =~ ^[0-9]+$ ]] && EKS_RUNTIME_DURATION_NUM="$EKS_RUNTIME_DURATION_RAW"
+            [[ "$ECR_IMAGE_TAG_DURATION_RAW" =~ ^[0-9]+$ ]] && ECR_IMAGE_TAG_DURATION_NUM="$ECR_IMAGE_TAG_DURATION_RAW"
+            DIAG_DURATION_RAW=$((EKS_RUNTIME_DURATION_NUM + ECR_IMAGE_TAG_DURATION_NUM))
           else
             DIAG_STATUS="skipped"
+            DIAG_DURATION_RAW=""
           fi
           echo "eks_diagnostics_status=${DIAG_STATUS}" >> $GITHUB_OUTPUT
-          echo "eks_diagnostics_duration=$(format_duration "${DIAG_STATUS}" "${{ steps.eks-diagnostics.outputs.duration }}")" >> $GITHUB_OUTPUT
+          echo "eks_diagnostics_duration=$(format_duration "${DIAG_STATUS}" "${DIAG_DURATION_RAW}")" >> $GITHUB_OUTPUT
+
+          # --- ALB sanity (steps: alb-sanity) ---
+          if [ "${{ inputs.check_alb_sanity }}" == "true" ]; then
+            ALB_SANITY_STATUS="$(derive_status \
+              "${{ steps.alb-sanity.outcome }}" \
+              "${{ steps.alb-sanity.outputs.warning }}")"
+          else
+            ALB_SANITY_STATUS="skipped"
+          fi
+          echo "alb_sanity_status=${ALB_SANITY_STATUS}" >> $GITHUB_OUTPUT
+          echo "alb_sanity_duration=$(format_duration "${ALB_SANITY_STATUS}" "${{ steps.alb-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
+
+          # --- K8s secret reference integrity sanity (steps: k8s-secret-sanity) ---
+          if [ "${{ inputs.check_k8s_secret_reference_integrity }}" == "true" ]; then
+            K8S_SECRET_SANITY_STATUS="$(derive_status \
+              "${{ steps.k8s-secret-sanity.outcome }}" \
+              "${{ steps.k8s-secret-sanity.outputs.warning }}")"
+          else
+            K8S_SECRET_SANITY_STATUS="skipped"
+          fi
+          echo "k8s_secret_reference_integrity_status=${K8S_SECRET_SANITY_STATUS}" >> $GITHUB_OUTPUT
+          echo "k8s_secret_reference_integrity_duration=$(format_duration "${K8S_SECRET_SANITY_STATUS}" "${{ steps.k8s-secret-sanity.outputs.duration }}")" >> $GITHUB_OUTPUT
 
           # --- Kafka (steps: kafka-sanity) ---
           if [ "${{ inputs.check_kafka }}" == "true" ]; then
@@ -3601,7 +3987,7 @@ jobs:
         if: always()
         run: |
           echo "## 📊 Overall Sanity Check Summary" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "### Final Summary Table" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
@@ -3624,6 +4010,8 @@ jobs:
             [aurora]="Aurora"
             [dynatrace]="Dynatrace"
             [eks_diagnostics]="EKS Diagnostics"
+            [alb_sanity]="ALB Sanity"
+            [k8s_secret_reference_integrity]="K8s Secret Reference Integrity"
             [kafka]="Kafka"
             [keycloak]="Keycloak"
             [litellm]="LiteLLM"
@@ -3644,6 +4032,8 @@ jobs:
             [aurora]="DevOps"
             [dynatrace]="DevOps"
             [eks_diagnostics]="DevOps"
+            [alb_sanity]="DevOps"
+            [k8s_secret_reference_integrity]="DevOps"
             [kafka]="DevOps"
             [keycloak]="DevOps"
             [litellm]="DevOps"
@@ -3665,6 +4055,8 @@ jobs:
             [aurora]="${{ steps.results.outputs.aurora_status }}"
             [dynatrace]="${{ steps.results.outputs.dynatrace_status }}"
             [eks_diagnostics]="${{ steps.results.outputs.eks_diagnostics_status }}"
+            [alb_sanity]="${{ steps.results.outputs.alb_sanity_status }}"
+            [k8s_secret_reference_integrity]="${{ steps.results.outputs.k8s_secret_reference_integrity_status }}"
             [kafka]="${{ steps.results.outputs.kafka_status }}"
             [keycloak]="${{ steps.results.outputs.keycloak_status }}"
             [litellm]="${{ steps.results.outputs.litellm_status }}"
@@ -3685,6 +4077,8 @@ jobs:
             [aurora]="${{ steps.results.outputs.aurora_duration }}"
             [dynatrace]="${{ steps.results.outputs.dynatrace_duration }}"
             [eks_diagnostics]="${{ steps.results.outputs.eks_diagnostics_duration }}"
+            [alb_sanity]="${{ steps.results.outputs.alb_sanity_duration }}"
+            [k8s_secret_reference_integrity]="${{ steps.results.outputs.k8s_secret_reference_integrity_duration }}"
             [kafka]="${{ steps.results.outputs.kafka_duration }}"
             [keycloak]="${{ steps.results.outputs.keycloak_duration }}"
             [litellm]="${{ steps.results.outputs.litellm_duration }}"
@@ -3733,6 +4127,8 @@ jobs:
           emit_row aurora
           emit_row dynatrace
           emit_row eks_diagnostics
+          emit_row alb_sanity
+          emit_row k8s_secret_reference_integrity
           emit_row kafka
           emit_row keycloak
           emit_row litellm
@@ -3788,6 +4184,18 @@ jobs:
             fi
           done
 
+          for component in alb-sanity k8s-secret-reference-integrity-sanity ecr-image-tag-existence-sanity; do
+            mkdir -p "sanity-logs-artifact/$component"
+
+            if [ -f ".github/scripts/__logs__/${component}_sanity_details.log" ]; then
+              cp ".github/scripts/__logs__/${component}_sanity_details.log" "sanity-logs-artifact/$component/details.log"
+            fi
+
+            if [ -f ".github/scripts/__logs__/${component}_summary.log" ]; then
+              cp ".github/scripts/__logs__/${component}_summary.log" "sanity-logs-artifact/$component/summary.log"
+            fi
+          done
+
           # Copy LiteLLM test images (produced by image generation checks) into the litellm artifact folder
           if [ -d ".github/scripts/__logs__" ]; then
             find .github/scripts/__logs__ -maxdepth 1 -name "*_test_image.*" | while read -r img_file; do
@@ -3817,6 +4225,10 @@ jobs:
             --arg litellm_duration "${{ steps.results.outputs.litellm_duration }}" \
             --arg eks_diagnostics_status "${{ steps.results.outputs.eks_diagnostics_status }}" \
             --arg eks_diagnostics_duration "${{ steps.results.outputs.eks_diagnostics_duration }}" \
+            --arg alb_sanity_status "${{ steps.results.outputs.alb_sanity_status }}" \
+            --arg alb_sanity_duration "${{ steps.results.outputs.alb_sanity_duration }}" \
+            --arg k8s_secret_reference_integrity_status "${{ steps.results.outputs.k8s_secret_reference_integrity_status }}" \
+            --arg k8s_secret_reference_integrity_duration "${{ steps.results.outputs.k8s_secret_reference_integrity_duration }}" \
             --arg redis_status "${{ steps.results.outputs.redis_status }}" \
             --arg redis_duration "${{ steps.results.outputs.redis_duration }}" \
             --arg minio_status "${{ steps.results.outputs.minio_status }}" \
@@ -3851,6 +4263,14 @@ jobs:
                 eks_diagnostics: {
                   status: $eks_diagnostics_status,
                   duration: $eks_diagnostics_duration
+                },
+                alb_sanity: {
+                  status: $alb_sanity_status,
+                  duration: $alb_sanity_duration
+                },
+                k8s_secret_reference_integrity: {
+                  status: $k8s_secret_reference_integrity_status,
+                  duration: $k8s_secret_reference_integrity_duration
                 },
                 kafka: {
                   status: $kafka_status,
@@ -3917,7 +4337,7 @@ jobs:
 
       - name: Upload Structured Artifact
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: sanity-details-logs
           path: sanity-logs-artifact/**
@@ -3939,6 +4359,8 @@ jobs:
             "${{ needs.sanity-checks.outputs.aurora_status }}" \
             "${{ needs.sanity-checks.outputs.dynatrace_status }}" \
             "${{ needs.sanity-checks.outputs.eks_diagnostics_status }}" \
+            "${{ needs.sanity-checks.outputs.alb_sanity_status }}" \
+            "${{ needs.sanity-checks.outputs.k8s_secret_reference_integrity_status }}" \
             "${{ needs.sanity-checks.outputs.kafka_status }}" \
             "${{ needs.sanity-checks.outputs.keycloak_status }}" \
             "${{ needs.sanity-checks.outputs.litellm_status }}" \
@@ -4001,7 +4423,7 @@ jobs:
           esac
 
           echo "## Overall Result Summary" >> $GITHUB_STEP_SUMMARY
-          echo "**Environment:** \`${{ inputs.environment }}\` | **Region:** \`${{ vars.AWS_REGION }}\`" >> $GITHUB_STEP_SUMMARY
+          echo "**Environment:** \`${{ inputs.environment }}\` | **Account:** \`${{ vars.AWS_ACCOUNT_NAME }}\` | **Region:** \`${{ vars.AWS_REGION }}\` | **Type:** \`${{ vars.ENVIRONMENT_TYPE }}\`" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Result | Notes |" >> $GITHUB_STEP_SUMMARY
           echo "|--------|-------|" >> $GITHUB_STEP_SUMMARY

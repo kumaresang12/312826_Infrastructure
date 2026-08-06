@@ -7,7 +7,7 @@
 # --- Environment & identity ---------------------------------------------------
 subscription_id  = "" # empty = use ambient subscription (az login / OIDC)
 location         = "eastus"
-environment_name = "devops03"
+environment_name = "devops18"
 environment_type = "sandbox"
 client_id        = "riai"
 product          = "common"

@@ -167,7 +167,7 @@ resource "helm_release" "minio" {
     for_each = var.enable_alb_integration && var.domain_name != "" ? [1] : []
     content {
       name  = "environment.MINIO_BROWSER_REDIRECT_URL"
-      value = "https://${var.environment_name}.${var.domain_name}/minio-console"
+      value = "https://${local.subdomain_name}.${var.domain_name}/minio-console"
     }
   }
 
@@ -175,14 +175,14 @@ resource "helm_release" "minio" {
   # Dedicated Subdomain for S3 API (Presigned URLs)
   # =============================================================================
   # When enabled, set MINIO_SERVER_URL so MinIO generates presigned URLs with
-  # the correct external hostname (<environment_name>-minio.<domain_name>).
+  # the correct external hostname (<subdomain_name>-minio.<domain_name>).
   # Without this, presigned URL signatures will not match.
 
   dynamic "set" {
     for_each = var.enable_minio_api_subdomain && var.domain_name != "" ? [1] : []
     content {
       name  = "environment.MINIO_SERVER_URL"
-      value = "https://${var.environment_name}-minio.${var.domain_name}"
+      value = "https://${local.subdomain_name}-minio.${var.domain_name}"
     }
   }
 

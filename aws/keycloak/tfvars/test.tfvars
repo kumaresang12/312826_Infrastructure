@@ -23,3 +23,5 @@ keycloak_health_check_timeout  = 10
 
 # Logging - More verbose for test
 keycloak_log_level = "DEBUG"
+
+enable_granular_env_access = true

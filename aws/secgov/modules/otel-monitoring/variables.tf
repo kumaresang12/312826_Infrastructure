@@ -12,12 +12,12 @@ variable "aws_region" {
 }
 
 variable "environment_name" {
-  description = "Environment name used for resource naming and SSM paths (e.g., devops03, prod01)"
+  description = "Environment name used for resource naming and SSM paths (e.g., devops18, prod01)"
   type        = string
 }
 
 variable "client_id" {
-  description = "Client identifier (e.g., devops03, pesb01)"
+  description = "Client identifier (e.g., devops18, pesb01)"
   type        = string
 }
 

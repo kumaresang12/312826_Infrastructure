@@ -147,6 +147,12 @@ variable "disk_size" {
   default     = 20
 }
 
+variable "enable_imds_hop_limit_fix" {
+  description = "Attach a launch template to raise HttpPutResponseHopLimit from 1 to 2, enabling pod IMDS access. Requires node group replacement — apply only during a maintenance window."
+  type        = bool
+  default     = false
+}
+
 # Scaling Configuration
 variable "desired_size" {
   description = "Desired number of nodes in the EKS Node Group"
@@ -212,6 +218,12 @@ variable "enable_efs_csi_driver" {
 
 variable "enable_cloudwatch_observability" {
   description = "Enable Amazon CloudWatch Observability add-on for container insights, metrics, and logs"
+  type        = bool
+  default     = false
+}
+
+variable "enable_s3_csi_driver" {
+  description = "Enable Mountpoint for Amazon S3 CSI Driver add-on (required for S3-backed PersistentVolumes)"
   type        = bool
   default     = false
 }

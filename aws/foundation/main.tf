@@ -81,7 +81,8 @@ module "eks" {
   desired_size      = var.eks_desired_size
   max_size          = var.eks_max_size
   min_size          = var.eks_min_size
-  disk_size         = var.eks_disk_size
+  disk_size                 = var.eks_disk_size
+  enable_imds_hop_limit_fix = var.eks_enable_imds_hop_limit_fix
 
   # EKS Add-ons configuration
   enable_coredns                  = var.eks_enable_coredns
@@ -90,6 +91,7 @@ module "eks" {
   enable_ebs_csi_driver           = var.eks_enable_ebs_csi_driver
   enable_efs_csi_driver           = var.eks_enable_efs_csi_driver
   enable_cloudwatch_observability = var.eks_enable_cloudwatch_observability
+  enable_s3_csi_driver            = var.eks_enable_s3_csi_driver
   addons_versions                 = var.eks_addons_versions
 
   tags = local.common_tags
@@ -279,6 +281,10 @@ module "alb" {
   # WAF configuration
   enable_waf             = var.alb_enable_waf
   waf_log_retention_days = var.alb_waf_log_retention_days
+  waf_allowed_hostnames = (var.alb_enable_waf && var.domain_name != "") ? [
+    "${local.subdomain_name}.${var.domain_name}",
+    "${var.environment_name}-minio.${var.domain_name}",
+  ] : []
 
 
   tags = local.common_tags

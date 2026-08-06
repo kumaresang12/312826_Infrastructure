@@ -79,6 +79,9 @@ resource "keycloak_openid_client" "construct_backend" {
   # Enable Standard Token Exchange
   standard_token_exchange_enabled = true
 
+  # Disable full scope, roles are assigned via keycloak_generic_role_mapper
+  full_scope_allowed = false
+
   valid_redirect_uris = [
     "http://localhost:3000/auth/callback"
   ]
@@ -247,6 +250,10 @@ resource "aws_ssm_parameter" "construct_client_id" {
   description = "Keycloak client ID for construct (public client)"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "construct_backend_client_id" {
@@ -257,6 +264,10 @@ resource "aws_ssm_parameter" "construct_backend_client_id" {
   description = "Keycloak client ID for construct backend (confidential client)"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "construct_backend_client_secret" {
@@ -267,6 +278,10 @@ resource "aws_ssm_parameter" "construct_backend_client_secret" {
   description = "Keycloak client secret for construct backend (confidential client)"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "construct_keycloak_realm" {
@@ -277,6 +292,10 @@ resource "aws_ssm_parameter" "construct_keycloak_realm" {
   description = "Keycloak realm for construct"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "construct_keycloak_url" {
@@ -287,6 +306,10 @@ resource "aws_ssm_parameter" "construct_keycloak_url" {
   description = "Keycloak URL for construct"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "construct_external_url" {
@@ -298,6 +321,10 @@ resource "aws_ssm_parameter" "construct_external_url" {
   description = "Construct external URL"
 
   tags = local.common_tags
+
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
 }
 
 resource "aws_ssm_parameter" "construct_pkce_client_id" {

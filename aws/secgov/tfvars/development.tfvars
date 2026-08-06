@@ -34,6 +34,24 @@ kafka_topic_min_insync_replicas = 1
 # Audit - Keep jobs longer for debugging
 db_init_job_ttl_seconds = 600
 
+# ── OPA Management Pod Resources (Development - Standard) ──────────────────
+# Development uses standard resources for integration testing
+opa_management_backend_resources = {
+  requests_cpu    = "100m"
+  requests_memory = "256Mi"
+  limits_cpu      = "500m"
+  limits_memory   = "512Mi"
+}
+opa_management_backend_replicas = 1
+
+opa_management_web_resources = {
+  requests_cpu    = "50m"
+  requests_memory = "128Mi"
+  limits_cpu      = "250m"
+  limits_memory   = "256Mi"
+}
+opa_management_web_replicas = 1
+
 # =============================================================================
 # Shared Application Configuration — Development Overrides
 # =============================================================================

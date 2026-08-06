@@ -1,0 +1,114 @@
+# =============================================================================
+# Multi-Environment Foundation Deployment — ENGINEERING ACCOUNT
+# =============================================================================
+# Runs the foundation deployment across multiple engineering environments in
+# parallel. Tick the environments you want, choose a stage, and each selected
+# environment will run as a parallel matrix job.
+#
+# Each job calls ot_foundation_aws_deployment.yml so all logic, secrets, and
+# environment-scoped vars are identical to a manual single-environment run.
+#
+# NOTE: Destroy is intentionally excluded. Use the single-environment workflow
+# for destructive operations.
+# =============================================================================
+
+name: "[Engineering] OT Foundation (Multi-Environment) AWS Deployment"
+run-name: "[Engineering] OT Foundation Multi-Env [${{ inputs.stage }}] by @${{ github.actor }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+        default: 'plan'
+
+      # -----------------------------------------------------------------------
+      # ENGINEERING environments — dev / test / umpdev
+      # -----------------------------------------------------------------------
+      env_dev01:
+        description: 'dev01'
+        type: boolean
+        default: false
+      env_dev02:
+        description: 'dev02'
+        type: boolean
+        default: false
+
+      env_test01:
+        description: 'test01'
+        type: boolean
+        default: false
+      env_test02:
+        description: 'test02'
+        type: boolean
+        default: false
+
+      env_umpdev01:
+        description: 'umpdev01'
+        type: boolean
+        default: false
+
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments (applied to all environments)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  actions: read
+  id-token: write
+
+jobs:
+  # ============================================
+  # JOB 0: BUILD MATRIX FROM SELECTED ENVS
+  # ============================================
+  build-matrix:
+    name: Build Environment Matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set-matrix.outputs.matrix }}
+      has_environments: ${{ steps.set-matrix.outputs.has_environments }}
+    steps:
+      - name: Resolve selected environments
+        id: set-matrix
+        run: |
+          ENVS=()
+          if [ "${{ inputs.env_dev01 }}"   == "true" ]; then ENVS+=("dev01");   fi
+          if [ "${{ inputs.env_dev02 }}"   == "true" ]; then ENVS+=("dev02");   fi
+          if [ "${{ inputs.env_test01 }}"  == "true" ]; then ENVS+=("test01");  fi
+          if [ "${{ inputs.env_test02 }}"  == "true" ]; then ENVS+=("test02");  fi
+          if [ "${{ inputs.env_umpdev01 }}" == "true" ]; then ENVS+=("umpdev01"); fi
+
+          if [ ${#ENVS[@]} -eq 0 ]; then
+            echo "❌ No environments selected. Tick at least one environment checkbox."
+            echo "has_environments=false" >> $GITHUB_OUTPUT
+            echo "matrix={\"environment\":[]}" >> $GITHUB_OUTPUT
+            exit 1
+          fi
+
+          JSON=$(printf '%s\n' "${ENVS[@]}" | jq -R . | jq -sc .)
+          echo "matrix={\"environment\":${JSON}}" >> $GITHUB_OUTPUT
+          echo "has_environments=true" >> $GITHUB_OUTPUT
+          echo "✅ Selected environments: ${ENVS[*]}"
+
+  # ============================================
+  # JOB 1: FAN-OUT DEPLOYMENT (MATRIX)
+  # ============================================
+  deploy:
+    name: Foundation [${{ matrix.environment }}]
+    needs: build-matrix
+    if: needs.build-matrix.outputs.has_environments == 'true'
+    strategy:
+      matrix: ${{ fromJson(needs.build-matrix.outputs.matrix) }}
+      fail-fast: false
+    uses: ./.github/workflows/ot_foundation_aws_deployment.yml
+    with:
+      environment: ${{ matrix.environment }}
+      stage: ${{ inputs.stage }}
+      ot_command_arguments: ${{ inputs.ot_command_arguments }}
+    secrets: inherit

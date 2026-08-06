@@ -5,19 +5,6 @@
 # for the Integration Hub application.
 # =============================================================================
 
-terraform {
-  required_providers {
-    aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
-    }
-    keycloak = {
-      source  = "keycloak/keycloak"
-      version = "~> 5.0"
-    }
-  }
-}
-
 # =============================================================================
 # Data Sources - Broker Client
 # =============================================================================
@@ -33,12 +20,33 @@ data "keycloak_role" "broker_read_token" {
   name      = "read-token"
 }
 
+data "keycloak_openid_client" "secgov_backend_core" {
+  realm_id  = var.keycloak_realm_name
+  client_id = "sec-gov-control-plane-backend-core"
+}
+
+data "keycloak_role" "hub_opa_manager" {
+  realm_id  = var.keycloak_realm_name
+  client_id = data.keycloak_openid_client.secgov_backend_core.id
+  name      = "hub-opa-manager"
+}
+
+# authorized_idp role lookup (temporary)
+data "keycloak_role" "authorized_idp" {
+  count    = var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.authorized_idp_role_name
+}
+
 # =============================================================================
 # Local Values
 # =============================================================================
 
 locals {
   ssm_prefix = "/${var.environment_name}/riai"
+
+  # IDP access gate role name — derived from the IDP alias
+  authorized_idp_role_name = "authorized_${var.oidc_identity_provider_alias}"
 
   # Integration Hub external URL
   integration_hub_external_url = var.environment_base_url != "" ? "${var.environment_base_url}${var.integration_hub_path}" : ""
@@ -47,6 +55,10 @@ locals {
   integration_hub_admin_group    = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_admin"
   integration_hub_executor_role  = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_executor"
   integration_hub_executor_group = "${var.keycloak_name_prefix}-integration_hub-${var.keycloak_name_env_code}-ih_executor"
+
+  # New group names for RIAI-9167 (granular env access, no realm role, no authorized_idp)
+  integration_hub_admin_new_group    = "integration_hub-ih_admin"
+  integration_hub_executor_new_group = "integration_hub-ih_executor"
 
   # Module-specific tags
   module_tags = merge(var.tags, {
@@ -89,12 +101,14 @@ resource "keycloak_group" "integration_hub_admin" {
 resource "keycloak_group_roles" "integration_hub_admin" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.integration_hub_admin.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.integration_hub_admin.id,
     keycloak_role.integration_hub_manager.id,
     keycloak_role.integration_hub_backend_manager.id,
-    data.keycloak_role.broker_read_token.id
-  ]
+    data.keycloak_role.hub_opa_manager.id,
+    data.keycloak_role.broker_read_token.id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_role" "integration_hub_executor" {
@@ -111,12 +125,13 @@ resource "keycloak_group" "integration_hub_executor" {
 resource "keycloak_group_roles" "integration_hub_executor" {
   realm_id = var.keycloak_realm_name
   group_id = keycloak_group.integration_hub_executor.id
-  role_ids = [
+  role_ids = compact([
     keycloak_role.integration_hub_executor.id,
     keycloak_role.integration_hub_viewer.id,
     keycloak_role.integration_hub_backend_viewer.id,
-    data.keycloak_role.broker_read_token.id
-  ]
+    data.keycloak_role.broker_read_token.id,
+    var.enable_granular_env_access ? data.keycloak_role.authorized_idp[0].id : null,
+  ])
 }
 
 resource "keycloak_custom_identity_provider_mapper" "integration_hub_admin" {
@@ -164,6 +179,46 @@ resource "keycloak_custom_identity_provider_mapper" "integration_hub_executor" {
 
   depends_on = [
     keycloak_group.integration_hub_executor
+  ]
+}
+
+# =============================================================================
+# New Groups for Granular Environment Access (RIAI-9167)
+# Format: <product>-<groupname>
+# Old groups are preserved. Realm roles are NOT assigned to new groups.
+# =============================================================================
+
+resource "keycloak_group" "integration_hub_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.integration_hub_admin_new_group
+}
+
+resource "keycloak_group_roles" "integration_hub_admin_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.integration_hub_admin_new[0].id
+  role_ids = [
+    keycloak_role.integration_hub_manager.id,
+    keycloak_role.integration_hub_backend_manager.id,
+    data.keycloak_role.broker_read_token.id,
+  ]
+}
+
+resource "keycloak_group" "integration_hub_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  name     = local.integration_hub_executor_new_group
+}
+
+resource "keycloak_group_roles" "integration_hub_executor_new" {
+  count    = var.keycloak_default_group_mode == "restricted" && var.enable_granular_env_access ? 1 : 0
+  realm_id = var.keycloak_realm_name
+  group_id = keycloak_group.integration_hub_executor_new[0].id
+  role_ids = [
+    keycloak_role.integration_hub_viewer.id,
+    keycloak_role.integration_hub_backend_viewer.id,
+    data.keycloak_role.broker_read_token.id,
   ]
 }
 
@@ -333,6 +388,7 @@ resource "keycloak_role" "integration_hub_backend_viewer" {
   name        = "viewer"
   description = "Viewer role for Integration Hub Backend application"
 }
+
 
 # =============================================================================
 # Role Mappers - Add Integration Hub Backend roles to Integration Hub Web client scope
@@ -542,4 +598,198 @@ resource "aws_ssm_parameter" "irsa_role_arn" {
   description = "IAM role ARN for Integration Hub IRSA"
 
   tags = local.module_tags
+}
+
+# =============================================================================
+# IRSA: IAM Role for Integration Hub Forward-Engineering Agents
+# =============================================================================
+# IAM role assumed via IRSA by the forward-engineering agent pods
+# (ServiceAccount "${var.ih_agents_forward_eng_service_account_name}" in the
+# "${var.ih_agents_forward_eng_namespace}" namespace). Grants Bedrock model
+# invocation, S3 artifact access, Lambda deployment, scoped IAM PassRole for the
+# shared lambdaExecutionRole, and CloudWatch Logs.
+#
+# Reuses the ih-agents locals for account id, artifacts bucket, tags, and SSM
+# prefix. Gated by var.enable_ih_agents.
+# =============================================================================
+
+resource "aws_iam_role" "ih_agents_forward_eng" {
+  count = var.enable_ih_agents ? 1 : 0
+
+  name = "${var.environment_name}-integration-hub-forward-eng-agents-irsa"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = local.eks_oidc_provider_arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "${local.oidc_issuer_id}:aud" = "sts.amazonaws.com"
+            "${local.oidc_issuer_id}:sub" = "system:serviceaccount:${var.ih_agents_forward_eng_namespace}:${var.ih_agents_forward_eng_service_account_name}"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = merge(local.ih_agents_tags, {
+    Name = "${var.environment_name}-integration-hub-forward-eng-agents-irsa"
+  })
+}
+
+# =============================================================================
+# IAM Policy: Forward-Engineering Agents Permissions
+# =============================================================================
+
+data "aws_iam_policy_document" "ih_agents_forward_eng" {
+  count = var.enable_ih_agents ? 1 : 0
+
+  statement {
+    sid    = "BedrockInvokeApprovedModels"
+    effect = "Allow"
+    actions = [
+      "bedrock:InvokeModel",
+      "bedrock:InvokeModelWithResponseStream"
+    ]
+    resources = [
+      "arn:aws:bedrock:${var.aws_region}::foundation-model/amazon.titan-embed-text-v2:0",
+      "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "arn:aws:bedrock:*::foundation-model/anthropic.claude-opus-4-5-20251101-v1:0",
+      "arn:aws:bedrock:${var.aws_region}:${local.ih_agents_account_id}:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "arn:aws:bedrock:${var.aws_region}:${local.ih_agents_account_id}:inference-profile/global.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "arn:aws:bedrock:${var.aws_region}:${local.ih_agents_account_id}:inference-profile/us.anthropic.claude-opus-4-5-20251101-v1:0"
+    ]
+  }
+
+  statement {
+    sid    = "S3ArtifactsBucketAccess"
+    effect = "Allow"
+    actions = [
+      "s3:PutObject",
+      "s3:GetObject",
+      "s3:DeleteObject"
+    ]
+    resources = [
+      "arn:aws:s3:::${local.ih_agents_artifacts_bucket}/*"
+    ]
+  }
+
+  statement {
+    sid    = "S3ArtifactsBucketList"
+    effect = "Allow"
+    actions = [
+      "s3:ListBucket"
+    ]
+    resources = [
+      "arn:aws:s3:::${local.ih_agents_artifacts_bucket}"
+    ]
+  }
+
+  statement {
+    sid    = "LambdaManageAppFunctions"
+    effect = "Allow"
+    actions = [
+      "lambda:CreateFunction",
+      "lambda:UpdateFunctionCode",
+      "lambda:UpdateFunctionConfiguration",
+      "lambda:GetFunction",
+      "lambda:GetFunctionConfiguration",
+      "lambda:PublishVersion",
+      "lambda:ListVersionsByFunction",
+      "lambda:GetFunctionUrlConfig",
+      "lambda:CreateFunctionUrlConfig",
+      "lambda:UpdateFunctionUrlConfig",
+      "lambda:DeleteFunctionUrlConfig",
+      "lambda:AddPermission",
+      "lambda:RemovePermission",
+      "lambda:GetPolicy"
+    ]
+    resources = [
+      "arn:aws:lambda:${var.aws_region}:${local.ih_agents_account_id}:function:agent-deployed-app"
+    ]
+  }
+
+  statement {
+    sid    = "IAMReadAndPassExecutionRole"
+    effect = "Allow"
+    actions = [
+      "iam:GetRole",
+      "iam:PassRole"
+    ]
+    resources = [
+      "arn:aws:iam::${local.ih_agents_account_id}:role/lambdaExecutionRole"
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["lambda.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid    = "IAMCreateAndManagePrefixedRoles"
+    effect = "Allow"
+    actions = [
+      "iam:CreateRole",
+      "iam:AttachRolePolicy",
+      "iam:PutRolePolicy"
+    ]
+    resources = [
+      "arn:aws:iam::${local.ih_agents_account_id}:role/ih-agent-*"
+    ]
+  }
+
+  statement {
+    sid    = "CloudWatchLogsForAppFunctions"
+    effect = "Allow"
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+      "logs:DescribeLogGroups"
+    ]
+    resources = [
+      "arn:aws:logs:${var.aws_region}:${local.ih_agents_account_id}:log-group:/ecs/${var.environment_name}-ih-agents*"
+    ]
+  }
+}
+
+resource "aws_iam_policy" "ih_agents_forward_eng" {
+  count = var.enable_ih_agents ? 1 : 0
+
+  name        = "${var.environment_name}-integration-hub-forward-eng-agents-irsaPolicy"
+  description = "Permissions for Integration Hub forward-engineering agents: Bedrock invoke, S3 artifacts, Lambda deployment, scoped IAM, and CloudWatch Logs"
+  policy      = data.aws_iam_policy_document.ih_agents_forward_eng[0].json
+
+  tags = merge(local.ih_agents_tags, {
+    Name = "${var.environment_name}-integration-hub-forward-eng-agents-irsaPolicy"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ih_agents_forward_eng" {
+  count = var.enable_ih_agents ? 1 : 0
+
+  role       = aws_iam_role.ih_agents_forward_eng[0].name
+  policy_arn = aws_iam_policy.ih_agents_forward_eng[0].arn
+}
+
+# =============================================================================
+# SSM Parameter: Forward-Engineering Agents IRSA Role ARN
+# =============================================================================
+
+resource "aws_ssm_parameter" "ih_agents_forward_eng_irsa_role_arn" {
+  count = var.enable_ih_agents ? 1 : 0
+
+  name        = "${local.ih_agents_ssm_prefix}/irsa_role_arn"
+  type        = "String"
+  value       = aws_iam_role.ih_agents_forward_eng[0].arn
+  description = "IAM role ARN for Integration Hub forward-engineering agents IRSA — annotate ServiceAccount ${var.ih_agents_forward_eng_service_account_name} in namespace ${var.ih_agents_forward_eng_namespace}"
+  overwrite   = true
+
+  tags = local.ih_agents_tags
 }
