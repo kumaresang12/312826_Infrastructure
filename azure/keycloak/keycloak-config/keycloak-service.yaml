@@ -9,7 +9,9 @@ spec:
   ports:
     - name: http
       port: 8080
-      targetPort: 8080
+      # backend_https: AGIC talks HTTPS to the pod, so the service targets the
+      # Keycloak TLS port 8443 (azure-362 end-to-end TLS).
+      targetPort: ${backend_https ? 8443 : 8080}
   selector:
     app: keycloak
   # ClusterIP (not NodePort): AGIC routes the Application Gateway backend pool

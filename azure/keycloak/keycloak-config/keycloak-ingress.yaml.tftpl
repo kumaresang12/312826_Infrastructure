@@ -29,6 +29,14 @@ metadata:
     kubernetes.io/ingress.class: azure/application-gateway
     appgw.ingress.kubernetes.io/backend-path-prefix: "/keycloak"
     appgw.ingress.kubernetes.io/health-probe-path: "/keycloak/realms/master"
+%{ if backend_https ~}
+    # azure-362 end-to-end TLS: AGIC connects to the pod over HTTPS and trusts
+    # the backend cert via the gateway's Trusted Root Certificate. backend-hostname
+    # must match the cert CN/SAN.
+    appgw.ingress.kubernetes.io/backend-protocol: "https"
+    appgw.ingress.kubernetes.io/appgw-trusted-root-certificate: "${appgw_backend_trusted_root_cert_name}"
+    appgw.ingress.kubernetes.io/backend-hostname: "${appgw_backend_hostname}"
+%{ endif ~}
 %{ if appgw_ssl_cert_name != "" ~}
     appgw.ingress.kubernetes.io/appgw-ssl-certificate: "${appgw_ssl_cert_name}"
     appgw.ingress.kubernetes.io/ssl-redirect: "true"

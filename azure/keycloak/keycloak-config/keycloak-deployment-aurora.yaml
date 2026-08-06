@@ -145,6 +145,15 @@ spec:
               value: 'false'
             - name: KC_HTTP_RELATIVE_PATH
               value: '/keycloak'   
+%{ if backend_https ~}
+            # azure-362 end-to-end TLS: serve HTTPS on 8443 from the backend
+            # cert azure/foundation published (mounted below). KC_HTTP_ENABLED
+            # stays true so the 8080 readiness probe keeps working in-pod.
+            - name: KC_HTTPS_CERTIFICATE_FILE
+              value: '/opt/keycloak/conf/tls/tls.crt'
+            - name: KC_HTTPS_CERTIFICATE_KEY_FILE
+              value: '/opt/keycloak/conf/tls/tls.key'
+%{ endif ~}
           ports:
             - name: http
               containerPort: 8080
@@ -170,7 +179,17 @@ spec:
           volumeMounts:
             - name: realm-config
               mountPath: /opt/keycloak/data/import
+%{ if backend_https ~}
+            - name: backend-tls
+              mountPath: /opt/keycloak/conf/tls
+              readOnly: true
+%{ endif ~}
       volumes:
         - name: realm-config
           configMap:
             name: keycloak-realm-config
+%{ if backend_https ~}
+        - name: backend-tls
+          secret:
+            secretName: keycloak-backend-tls
+%{ endif ~}

@@ -29,6 +29,13 @@ locals {
     database_name = "${local.kv_postgres_prefix}-database-name"
     admin_login   = "${local.kv_postgres_prefix}-administrator-login"
   } : {}
+
+  # Backend end-to-end TLS material published by azure/foundation (azure-362).
+  kv_appgw_prefix = "${var.environment_name}-${var.client_id}-app-gateway"
+  backend_tls_input_keys = var.enable_backend_https ? {
+    cert_pem = "${local.kv_appgw_prefix}-backend-cert-pem"
+    key_pem  = "${local.kv_appgw_prefix}-backend-cert-key-pem"
+  } : {}
 }
 
 # Shared handover Key Vault (also used by kv-outputs.tf).
@@ -46,6 +53,13 @@ data "azurerm_key_vault_secret" "aks" {
 
 data "azurerm_key_vault_secret" "postgres" {
   for_each = local.postgres_input_keys
+
+  name         = each.value
+  key_vault_id = data.azurerm_key_vault.handover.id
+}
+
+data "azurerm_key_vault_secret" "backend_tls" {
+  for_each = local.backend_tls_input_keys
 
   name         = each.value
   key_vault_id = data.azurerm_key_vault.handover.id

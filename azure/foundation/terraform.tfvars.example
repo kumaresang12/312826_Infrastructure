@@ -56,6 +56,14 @@ app_gateway_waf_mode       = "Detection"
 # keycloak/temporal appgw_rewrite_rule_set_name.
 app_gateway_rewrite_rule_set_name = "security-response-headers"
 app_gateway_hsts_header_value     = "max-age=31536000; includeSubDomains"
+# Backend end-to-end TLS (azure-362): generate a self-signed backend cert,
+# install it as a Trusted Root Certificate on the gateway, and publish it to
+# Key Vault for the keycloak/temporal TLS backends. ALL-OR-NOTHING: only set
+# true once keycloak AND temporal also have enable_backend_https = true, else
+# AGIC is denied and both ingresses break.
+app_gateway_enable_backend_https           = false
+app_gateway_backend_trusted_root_cert_name = "backend-e2e-tls"
+app_gateway_backend_cert_common_name       = "backend.internal"
 
 # --- Azure Files (EFS equivalent) --------------------------------------------
 enable_file_share             = true

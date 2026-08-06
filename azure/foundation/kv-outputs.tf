@@ -36,6 +36,17 @@ locals {
     "app-gateway/public_ip" = module.app_gateway[0].public_ip_address
   } : {}
 
+  # Backend end-to-end TLS material (azure-362). The self-signed backend cert +
+  # key are consumed by the platform TLS sidecars (keycloak/temporal), which
+  # read them from Key Vault; the cert name / hostname drive the AGIC ingress
+  # annotations (appgw-trusted-root-certificate / backend-hostname).
+  handover_values_appgw_tls = var.enable_application_gateway && var.app_gateway_enable_backend_https ? {
+    "app-gateway/backend_trusted_root_cert_name" = module.app_gateway[0].backend_trusted_root_cert_name
+    "app-gateway/backend_cert_common_name"       = module.app_gateway[0].backend_cert_common_name
+    "app-gateway/backend_cert_pem"               = module.app_gateway[0].backend_cert_pem
+    "app-gateway/backend_cert_key_pem"           = module.app_gateway[0].backend_cert_private_key_pem
+  } : {}
+
   # Azure Files coordinates (parallels /${env}/riai/efs/*).
   handover_values_files = var.enable_file_share ? {
     "files/storage_account_name" = module.file_share[0].storage_account_name
@@ -51,6 +62,7 @@ locals {
   handover_values = merge(
     local.handover_values_aks,
     local.handover_values_appgw,
+    local.handover_values_appgw_tls,
     local.handover_values_files,
     local.handover_values_law,
   )

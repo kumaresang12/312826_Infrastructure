@@ -99,6 +99,10 @@ module "app_gateway" {
   rewrite_rule_set_name = var.app_gateway_rewrite_rule_set_name
   hsts_header_value     = var.app_gateway_hsts_header_value
 
+  enable_backend_https           = var.app_gateway_enable_backend_https
+  backend_trusted_root_cert_name = var.app_gateway_backend_trusted_root_cert_name
+  backend_cert_common_name       = var.app_gateway_backend_cert_common_name
+
   tags = local.common_tags
 
   depends_on = [azurerm_resource_group.main]
