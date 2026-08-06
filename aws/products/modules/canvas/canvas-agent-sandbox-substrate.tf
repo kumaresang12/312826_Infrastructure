@@ -53,7 +53,7 @@ data "aws_ssm_parameter" "agent_sandbox_tavily_api_key" {
 # Namespace
 # -----------------------------------------------------------------------------
 locals {
-  agent_sandbox_namespace = coalesce(var.agent_sandbox_namespace, "${var.environment_name}-agents")
+  agent_sandbox_namespace = coalesce(var.agent_sandbox_namespace, "${var.environment_name}-canvas-agents")
 }
 
 resource "kubectl_manifest" "agent_sandbox_namespace" {
