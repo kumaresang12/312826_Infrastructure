@@ -1308,6 +1308,18 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_id" {
   tags = local.common_tags
 }
 
+resource "aws_ssm_parameter" "opa_mgmt_github_app_id_b64" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_app_id_b64"
+  type        = "String"
+  value       = base64encode(var.opa_mgmt_github_app_id)
+  description = "Base64-encoded GitHub App ID — used in Kubernetes Secret data: to avoid YAML integer type coercion (GITHUB_APP_ID_B64)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "opa_management_consumer_limits_memory" {
   count = var.enable_opa_management ? 1 : 0
 
@@ -1328,6 +1340,18 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_installation_id" {
   type        = "String"
   value       = var.opa_mgmt_github_app_installation_id
   description = "GitHub App installation ID (GITHUB_APP_INSTALLATION_ID)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_github_app_installation_id_b64" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_app_installation_id_b64"
+  type        = "String"
+  value       = base64encode(var.opa_mgmt_github_app_installation_id)
+  description = "Base64-encoded GitHub App installation ID — used in Kubernetes Secret data: to avoid YAML integer type coercion (GITHUB_APP_INSTALLATION_ID_B64)"
   overwrite   = true
 
   tags = local.common_tags
