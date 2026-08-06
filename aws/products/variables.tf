@@ -271,6 +271,37 @@ variable "enable_codegen_apps" {
   default     = true
 }
 
+variable "enable_agent_sandbox_eks" {
+  description = "Enable a dedicated EKS cluster for agent sandbox workloads. When false, the agent sandbox substrate targets the primary cluster."
+  type        = bool
+  default     = false
+}
+
+variable "agent_sandbox_cluster_name_override" {
+  description = "Explicit EKS cluster name for the agent sandbox substrate. Use to point at a shared cross-environment cluster. Overrides primary and dedicated defaults. Leave empty to use derived name."
+  type        = string
+  default     = ""
+}
+
+variable "enable_agent_sandbox_substrate" {
+  description = "Enable the EKS agent sandbox substrate (namespace + shared secret) for on-demand agent pods deployed via deploy-agent-to-eks.yml. Defaults to false."
+  type        = bool
+  default     = false
+}
+
+variable "agent_sandbox_namespace" {
+  description = "Kubernetes namespace for on-demand agent pods. Defaults to '{environment_name}-agents' if empty."
+  type        = string
+  default     = ""
+}
+
+variable "agent_sandbox_parallel_api_key" {
+  description = "Parallel AI API key for agent web search. Passed as a secret variable — not stored in SSM."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "codegen_apps_base_domain" {
   description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. If empty, automatically constructed as '$${subdomain_name}-codegen-apps.$${domain_name}' (uses subdomain_name from SSM or environment_name as fallback)."
   type        = string

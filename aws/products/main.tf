@@ -132,6 +132,13 @@ module "canvas" {
 
   # Codegen-apps (ECS Fargate substrate for user-provided apps)
   enable_codegen_apps = var.enable_codegen_apps
+
+  # Codegen-agent sandbox (EKS namespace + shared secret)
+  enable_agent_sandbox_eks                = var.enable_agent_sandbox_eks
+  agent_sandbox_cluster_name_override     = var.agent_sandbox_cluster_name_override
+  enable_agent_sandbox_substrate   = var.enable_agent_sandbox_substrate
+  agent_sandbox_namespace        = var.agent_sandbox_namespace
+  agent_sandbox_parallel_api_key = var.agent_sandbox_parallel_api_key
   codegen_apps_base_domain = (
     var.codegen_apps_base_domain != ""
     ? var.codegen_apps_base_domain
