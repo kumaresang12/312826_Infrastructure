@@ -213,6 +213,13 @@ resource "aws_cloudwatch_log_resource_policy" "waf" {
       }
     }]
   })
+
+  # This policy is shared by every WAF stack (fixed name, idempotent document).
+  # Block accidental deletion so destroying one environment cannot remove the
+  # policy that all other environments still depend on.
+  lifecycle {
+    prevent_destroy = true
+  }
 }
 
 resource "aws_wafv2_web_acl_logging_configuration" "this" {
