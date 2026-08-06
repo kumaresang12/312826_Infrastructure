@@ -157,6 +157,35 @@ output "ih_agents_log_group_name" {
 }
 
 # =============================================================================
+# IH-Agents EKS Cluster Outputs
+# =============================================================================
+
+output "ih_agents_eks_cluster_name" {
+  description = "Name of the IH-Agents EKS cluster"
+  value       = var.enable_ih_agents_eks ? module.ih_agents_eks[0].cluster_name : null
+}
+
+output "ih_agents_eks_cluster_endpoint" {
+  description = "API endpoint of the IH-Agents EKS cluster"
+  value       = var.enable_ih_agents_eks ? module.ih_agents_eks[0].cluster_endpoint : null
+}
+
+output "ih_agents_eks_oidc_provider_arn" {
+  description = "OIDC provider ARN of the IH-Agents EKS cluster (for IRSA)"
+  value       = var.enable_ih_agents_eks ? module.ih_agents_eks[0].oidc_provider_arn : null
+}
+
+output "ih_agents_eks_alb_dns_name" {
+  description = "DNS name of the IH-Agents EKS internal ALB"
+  value       = var.enable_ih_agents_eks ? aws_lb.ih_agents_eks[0].dns_name : null
+}
+
+output "ih_agents_eks_alb_listener_arn" {
+  description = "ARN of the HTTP listener on the IH-Agents EKS internal ALB"
+  value       = var.enable_ih_agents_eks ? aws_lb_listener.ih_agents_eks_http[0].arn : null
+}
+
+# =============================================================================
 # Integration Hub Module Aurora Database Outputs
 # =============================================================================
 

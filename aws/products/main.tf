@@ -379,6 +379,20 @@ module "integration_hub" {
   )
   ih_agents_acm_certificate_arn = var.ih_agents_acm_certificate_arn
 
+  # IH-Agents EKS cluster (replacement for the ECS Fargate substrate)
+  client_id                                     = var.client_id
+  enable_ih_agents_eks                          = var.enable_ih_agents_eks
+  ih_agents_eks_kubernetes_version              = var.ih_agents_eks_kubernetes_version
+  ih_agents_eks_instance_types                  = var.ih_agents_eks_instance_types
+  ih_agents_eks_ami_type                        = var.ih_agents_eks_ami_type
+  ih_agents_eks_capacity_type                   = var.ih_agents_eks_capacity_type
+  ih_agents_eks_desired_size                    = var.ih_agents_eks_desired_size
+  ih_agents_eks_max_size                        = var.ih_agents_eks_max_size
+  ih_agents_eks_min_size                        = var.ih_agents_eks_min_size
+  ih_agents_eks_disk_size                       = var.ih_agents_eks_disk_size
+  ih_agents_eks_enable_cloudwatch_observability = var.ih_agents_eks_enable_cloudwatch_observability
+  ih_agents_eks_addons_versions                 = var.ih_agents_eks_addons_versions
+
   # Kubernetes namespace
   integration_hub_namespace = var.integration_hub_namespace
 
@@ -404,31 +418,6 @@ module "integration_hub" {
 # =============================================================================
 # UMP Module
 # =============================================================================
-
-# =============================================================================
-# IH-Agents EKS Module
-# =============================================================================
-
-module "ih_agents_eks" {
-  source = "./modules/ih-agents-eks"
-  count  = var.enable_ih_agents_eks ? 1 : 0
-
-  environment_name = var.environment_name
-  client_id        = var.client_id
-
-  kubernetes_version              = var.ih_agents_eks_kubernetes_version
-  instance_types                  = var.ih_agents_eks_instance_types
-  ami_type                        = var.ih_agents_eks_ami_type
-  capacity_type                   = var.ih_agents_eks_capacity_type
-  desired_size                    = var.ih_agents_eks_desired_size
-  max_size                        = var.ih_agents_eks_max_size
-  min_size                        = var.ih_agents_eks_min_size
-  disk_size                       = var.ih_agents_eks_disk_size
-  enable_cloudwatch_observability = var.ih_agents_eks_enable_cloudwatch_observability
-  addons_versions                 = var.ih_agents_eks_addons_versions
-
-  tags = local.common_tags
-}
 
 module "ump" {
   source = "./modules/ump"
