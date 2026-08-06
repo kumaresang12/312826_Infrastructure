@@ -415,7 +415,6 @@ module "ih_agents_eks" {
 
   environment_name = var.environment_name
   client_id        = var.client_id
-  aws_region       = var.aws_region
 
   kubernetes_version              = var.ih_agents_eks_kubernetes_version
   instance_types                  = var.ih_agents_eks_instance_types

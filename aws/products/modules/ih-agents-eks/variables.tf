@@ -12,12 +12,6 @@ variable "client_id" {
   type        = string
 }
 
-variable "aws_region" {
-  description = "AWS region"
-  type        = string
-  default     = "us-east-1"
-}
-
 variable "tags" {
   description = "Tags to apply to all resources (passed from root common_tags)"
   type        = map(string)
@@ -112,4 +106,22 @@ variable "alb_enable_deletion_protection" {
   description = "Enable deletion protection on the internal ALB"
   type        = bool
   default     = false
+}
+
+variable "alb_enable_access_logs" {
+  description = "Enable access logging on the internal ALB"
+  type        = bool
+  default     = false
+}
+
+variable "alb_access_logs_bucket" {
+  description = "S3 bucket name for ALB access logs (required when alb_enable_access_logs is true)"
+  type        = string
+  default     = ""
+}
+
+variable "alb_access_logs_prefix" {
+  description = "S3 key prefix for ALB access logs (defaults to ih-agents-eks/<environment_name>)"
+  type        = string
+  default     = ""
 }
