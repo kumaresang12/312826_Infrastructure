@@ -8,6 +8,12 @@ variable "aws_region" {
   default     = "us-east-1"
 }
 
+variable "environment_name" {
+  description = "GitHub Environment name — injected automatically by the opentofu-plan/apply actions"
+  type        = string
+  default     = ""
+}
+
 variable "agent_environment" {
   description = "GitHub Environment name for the agent cluster (drives OIDC auth and cluster resolution)"
   type        = string
