@@ -1228,7 +1228,7 @@ variable "opa_mgmt_github_app_id" {
 variable "opa_mgmt_github_app_installation_id" {
   description = "GitHub App installation ID (GITHUB_APP_INSTALLATION_ID)"
   type        = string
-  default     = ""
+  default     = "not-configured"
 }
 
 variable "opa_mgmt_github_app_jwt_lifetime_seconds" {
@@ -1247,7 +1247,7 @@ variable "opa_mgmt_github_app_private_key" {
   description = "GitHub App private key PEM content. Pass via TF_VAR_opa_mgmt_github_app_private_key."
   type        = string
   sensitive   = true
-  default     = ""
+  default     = "not-configured"
 }
 
 variable "opa_mgmt_github_auth_method" {
@@ -1344,7 +1344,7 @@ variable "opa_mgmt_postgres_dsn" {
   description = "Full PostgreSQL DSN override. When set, individual POSTGRES_HOST/PORT/DB/USER/PASSWORD are ignored. Pass via TF_VAR_opa_mgmt_postgres_dsn."
   type        = string
   sensitive   = true
-  default     = ""
+  default     = "not-configured"
 }
 
 # ── Pod Resources & Scaling (Backend + Frontend) ──────────────────────────
