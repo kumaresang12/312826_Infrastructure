@@ -556,6 +556,26 @@ def test_application_schema_discovery_does_not_depend_on_ingestion_repository():
         )
 
 
+def test_schema_discovery_reads_dotenv_and_skips_non_utf8_files():
+    module = _load_module()
+    repository = Path(__file__).resolve().parent / (
+        f".tmp-schema-discovery-{uuid.uuid4().hex}"
+    )
+    try:
+        repository.mkdir()
+        (repository / ".env").write_text(
+            "POSTGRES_SCHEMA=memory_app\n",
+            encoding="utf-8",
+        )
+        (repository / "unreadable.yaml").write_bytes(b"\xff\xfe")
+
+        assert module._discover_postgres_schema_names(repository) == (
+            "memory_app",
+        )
+    finally:
+        shutil.rmtree(repository, ignore_errors=True)
+
+
 def test_runtime_required_columns_guard_is_extracted_as_structure_contract():
     module = _load_module()
     with _application_contract_repositories() as (repository, _cognee):
@@ -599,6 +619,29 @@ def test_application_contract_mismatch_is_reported():
     assert resolved == []
     assert "application database 'different_db' is not declared" in mismatches[0]
     assert "declared=['memory_db']" in mismatches[0]
+
+
+def test_application_contract_syntax_error_is_reported(monkeypatch):
+    module = _load_module()
+    _prepare(module, monkeypatch)
+
+    def raise_syntax_error():
+        raise SyntaxError("unsupported application source syntax")
+
+    monkeypatch.setattr(
+        module,
+        "load_enterprise_memory_application_contract",
+        raise_syntax_error,
+    )
+
+    module.check_enterprise_memory_database_contract()
+
+    contract_check = next(
+        check for check in _checks(module)
+        if check["check_name"] == module.ENTERPRISE_MEMORY_DATABASE_CONTRACT_CHECK_NAME
+    )
+    assert contract_check["status"] == "FAILED"
+    assert "SyntaxError" in contract_check["details"]
 
 
 def test_application_master_and_generic_database_wiring_are_reported():

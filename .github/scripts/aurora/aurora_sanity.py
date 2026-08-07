@@ -600,6 +600,11 @@ def _discover_postgres_schema_names(repository_root: Path) -> tuple[str, ...]:
         rf"^\s*{schema_key}\s*:\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?\s*$",
         re.MULTILINE,
     )
+    dotenv_pattern = re.compile(
+        rf"^\s*(?:export\s+)?{schema_key}\s*=\s*"
+        r"['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?\s*(?:#.*)?$",
+        re.MULTILINE,
+    )
     assignment_pattern = re.compile(
         rf"\b{schema_key}\s*=\s*['\"]([A-Za-z_][A-Za-z0-9_]*)['\"]",
     )
@@ -610,20 +615,34 @@ def _discover_postgres_schema_names(repository_root: Path) -> tuple[str, ...]:
     )
 
     for path in repository_root.rglob("*"):
-        if not path.is_file() or path.suffix.lower() not in {
-            ".py", ".sql", ".yaml", ".yml", ".env"
-        }:
+        suffix = path.suffix.lower()
+        is_dotenv = path.name.lower() == ".env" or suffix == ".env"
+        if not path.is_file() or (
+            suffix not in {".py", ".sql", ".yaml", ".yml"}
+            and not is_dotenv
+        ):
             continue
         relative_parts = {
             part.lower() for part in path.relative_to(repository_root).parts
         }
         if relative_parts & {"tests", "test", ".venv", "venv"}:
             continue
-        content = path.read_text(encoding="utf-8")
-        patterns = (
-            (yaml_pattern,) if path.suffix.lower() in {".yaml", ".yml", ".env"}
-            else (assignment_pattern, environment_default_pattern)
-        )
+        try:
+            content = path.read_text(encoding="utf-8")
+        except (OSError, UnicodeError) as error:
+            logger.warning(
+                "Skipping unreadable PostgreSQL schema source '%s': %s",
+                path,
+                mask_sensitive_data(str(error)),
+            )
+            continue
+
+        if suffix in {".yaml", ".yml"}:
+            patterns = (yaml_pattern,)
+        elif is_dotenv:
+            patterns = (dotenv_pattern,)
+        else:
+            patterns = (assignment_pattern, environment_default_pattern)
         for pattern in patterns:
             schema_names.update(pattern.findall(content))
 
@@ -2298,7 +2317,7 @@ def check_enterprise_memory_database_contract(
         resolved_application_contracts, application_mismatches = (
             _resolve_application_contract(contracts, application_contracts)
         )
-    except (OSError, ValueError, TypeError) as error:
+    except (OSError, ValueError, TypeError, SyntaxError) as error:
         error_msg = mask_sensitive_data(str(error))
         results.add_failed(
             function_name,
