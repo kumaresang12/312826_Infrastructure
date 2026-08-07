@@ -32,6 +32,9 @@ locals {
 # SSM inputs — shared infrastructure credentials
 # -----------------------------------------------------------------------------
 data "aws_ssm_parameter" "agent_llm_proxy_api_key" {
+  # TODO: use a trust_level-differentiated key — sandbox should reference a restricted-model key,
+  # production the full-access key. Requires separate LiteLLM virtual keys to be generated via
+  # the LiteLLM UI and stored in SSM before this can be parameterised.
   name = "${var.ssm_prefix}/litellm/keys/key-canvas-tenant1"
 }
 
