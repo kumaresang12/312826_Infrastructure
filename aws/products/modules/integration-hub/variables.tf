@@ -216,7 +216,7 @@ variable "client_id" {
 variable "enable_ih_agents_eks" {
   description = "Deploy a dedicated EKS cluster for IH-Agents (replaces the ECS-based substrate)"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "ih_agents_eks_vpn_cidr" {

@@ -368,7 +368,7 @@ variable "integration_hub_path" {
 variable "enable_ih_agents_eks" {
   description = "Deploy a dedicated EKS cluster for IH-Agents (replaces ECS-based ih-agents)"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "ih_agents_eks_kubernetes_version" {
