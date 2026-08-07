@@ -148,6 +148,38 @@ variable "tenant_marketplace_backend_core_client_id" {
   default     = "marketplace-backend-core"
 }
 
+# =============================================================================
+# Rate Limiting Configuration (Nginx)
+# =============================================================================
+# GENERAL_ prefixed rate limiting parameters applied by default to all services.
+# Can be overridden per-service in future implementations.
+# Used by the Security API and Control Plane API containers to configure nginx
+# rate limiting via environment variables and envsubst.
+
+variable "general_rate_limit_per_minute" {
+  description = "General rate limit: maximum requests per minute per IP address (GENERAL_RATE_LIMIT_PER_MINUTE)"
+  type        = string
+  default     = "60"
+}
+
+variable "general_rate_limit_per_hour" {
+  description = "General rate limit: maximum requests per hour per IP address (GENERAL_RATE_LIMIT_PER_HOUR)"
+  type        = string
+  default     = "1000"
+}
+
+variable "general_rate_limit_burst_per_minute" {
+  description = "General rate limit: burst allowance above per-minute limit (GENERAL_RATE_LIMIT_BURST_PER_MINUTE)"
+  type        = string
+  default     = "20"
+}
+
+variable "general_rate_limit_burst_per_hour" {
+  description = "General rate limit: burst allowance above per-hour limit (GENERAL_RATE_LIMIT_BURST_PER_HOUR)"
+  type        = string
+  default     = "100"
+}
+
 variable "tenant_marketplace_web_core_client_id" {
   description = "Client ID for the Marketplace Web Core OIDC client"
   type        = string

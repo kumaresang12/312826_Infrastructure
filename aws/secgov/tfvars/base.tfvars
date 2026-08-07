@@ -315,3 +315,16 @@ opa_mgmt_github_app_private_key_path           = ""
 # opa_mgmt_github_app_private_key       → secrets.OPA_MGMT_GITHUB_APP_PRIVATE_KEY
 # opa_mgmt_session_secret               → secrets.OPA_MGMT_SESSION_SECRET
 # opa_mgmt_postgres_dsn                 → secrets.OPA_MGMT_POSTGRES_DSN         (optional)
+
+# =============================================================================
+# Rate Limiting Configuration (Nginx)
+# =============================================================================
+# GENERAL_ prefixed rate limiting parameters applied by default to all services.
+# Controls nginx rate limiting via environment variables in Security API and
+# Control Plane API containers. Rate-limited requests receive 429 response.
+# Override in per-environment tfvars to adjust limits for each environment.
+
+general_rate_limit_per_minute       = "60"    # max requests per minute per IP
+general_rate_limit_per_hour         = "1000"  # max requests per hour per IP
+general_rate_limit_burst_per_minute = "20"    # burst allowance per minute
+general_rate_limit_burst_per_hour   = "100"   # burst allowance per hour

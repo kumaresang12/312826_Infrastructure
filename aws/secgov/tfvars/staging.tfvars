@@ -134,3 +134,15 @@ maintenance_jobs_resources = {
   limits_cpu      = "250m"
   limits_memory   = "256Mi"
 }
+
+# =============================================================================
+# Rate Limiting Configuration (Staging - Production-like)
+# =============================================================================
+# Production-like rate limits for staging to validate behavior before
+# deploying to production. These limits are stricter than development
+# but may need adjustment based on staging load testing.
+
+general_rate_limit_per_minute       = "120"   # 120 req/min per IP (2x base)
+general_rate_limit_per_hour         = "2000"  # 2,000 req/hr per IP (2x base)
+general_rate_limit_burst_per_minute = "40"    # 40 burst per minute
+general_rate_limit_burst_per_hour   = "200"   # 200 burst per hour

@@ -98,6 +98,17 @@ enable_otel_monitoring                 = false
 # environment variable (Settings → Environments → <env> → Variables).
 # When unset the base.tfvars default (empty string) is used — no SNS subscription.
 otel_consumer_lag_threshold            = 2000
+
+# =============================================================================
+# Rate Limiting Configuration (Development - Relaxed)
+# =============================================================================
+# Relaxed rate limits for development environments to allow testing
+# and load testing without triggering rate limit errors.
+
+general_rate_limit_per_minute       = "300"   # 300 req/min (5x base)
+general_rate_limit_per_hour         = "10000" # 10,000 req/hr (10x base)
+general_rate_limit_burst_per_minute = "100"   # 100 burst per minute
+general_rate_limit_burst_per_hour   = "500"   # 500 burst per hour
 otel_lag_alarm_evaluation_periods      = 5
 otel_pod_restart_threshold             = 5
 otel_no_consumption_evaluation_periods = 3

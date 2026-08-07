@@ -1548,6 +1548,54 @@ resource "aws_ssm_parameter" "opa_mgmt_github_api_url" {
   tags = local.common_tags
 }
 
+# =============================================================================
+# Rate Limiting Configuration (Nginx)
+# =============================================================================
+# GENERAL_ prefixed rate limiting parameters applied by default to all services.
+# Used by the Security API and Control Plane API containers via nginx rate limiting.
+# Parameters control both per-minute and per-hour request limits with burst allowance.
+# Rate-limited requests receive a 429 (Too Many Requests) response.
+
+resource "aws_ssm_parameter" "general_rate_limit_per_minute" {
+  name        = "${local.ssm_prefix}/secgov/general_rate_limit_per_minute"
+  type        = "String"
+  value       = var.general_rate_limit_per_minute
+  description = "General rate limit: max requests per minute per IP. Controls nginx limit_req_zone rate (GENERAL_RATE_LIMIT_PER_MINUTE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "general_rate_limit_per_hour" {
+  name        = "${local.ssm_prefix}/secgov/general_rate_limit_per_hour"
+  type        = "String"
+  value       = var.general_rate_limit_per_hour
+  description = "General rate limit: max requests per hour per IP. Controls nginx limit_req_zone rate (GENERAL_RATE_LIMIT_PER_HOUR)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "general_rate_limit_burst_per_minute" {
+  name        = "${local.ssm_prefix}/secgov/general_rate_limit_burst_per_minute"
+  type        = "String"
+  value       = var.general_rate_limit_burst_per_minute
+  description = "General rate limit: burst allowance above per-minute limit. Controls nginx burst parameter (GENERAL_RATE_LIMIT_BURST_PER_MINUTE)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "general_rate_limit_burst_per_hour" {
+  name        = "${local.ssm_prefix}/secgov/general_rate_limit_burst_per_hour"
+  type        = "String"
+  value       = var.general_rate_limit_burst_per_hour
+  description = "General rate limit: burst allowance above per-hour limit. Controls nginx burst parameter (GENERAL_RATE_LIMIT_BURST_PER_HOUR)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key_path" {
   name        = "${local.ssm_prefix}/opa-management/github_app_private_key_path"
   type        = "String"

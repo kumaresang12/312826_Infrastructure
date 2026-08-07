@@ -141,3 +141,14 @@ maintenance_jobs_resources = {
   limits_cpu      = "250m"
   limits_memory   = "256Mi"
 }
+
+# =============================================================================
+# Rate Limiting Configuration (Production - Strict)
+# =============================================================================
+# Strict rate limits for production environments to protect against
+# DoS attacks, data extraction, and other security threats.
+
+general_rate_limit_per_minute       = "60"    # 60 req/min per IP (base)
+general_rate_limit_per_hour         = "1000"  # 1,000 req/hr per IP (base)
+general_rate_limit_burst_per_minute = "20"    # 20 burst per minute
+general_rate_limit_burst_per_hour   = "100"   # 100 burst per hour
