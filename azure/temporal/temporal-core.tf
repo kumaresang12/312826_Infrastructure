@@ -321,12 +321,18 @@ resource "kubectl_manifest" "temporal_ingress" {
   count = var.enable_ingress ? 1 : 0
 
   yaml_body = templatefile("${path.module}/temporal-config/temporal-ingress.yaml.tftpl", {
-    namespace                   = kubernetes_namespace.temporal.metadata[0].name
-    release_name                = var.temporal_release_name
-    service_port                = var.temporal_web_port
-    appgw_ssl_cert_name         = var.appgw_ssl_cert_name
-    appgw_rewrite_rule_set_name = var.appgw_rewrite_rule_set_name
+    namespace                            = kubernetes_namespace.temporal.metadata[0].name
+    backend_service_name                 = var.enable_backend_https ? local.tls_proxy_name : "${var.temporal_release_name}-web"
+    backend_service_port                 = var.enable_backend_https ? 8443 : var.temporal_web_port
+    appgw_ssl_cert_name                  = var.appgw_ssl_cert_name
+    appgw_rewrite_rule_set_name          = var.appgw_rewrite_rule_set_name
+    backend_https                        = var.enable_backend_https
+    appgw_backend_trusted_root_cert_name = var.appgw_backend_trusted_root_cert_name
+    appgw_backend_hostname               = var.appgw_backend_hostname
   })
 
-  depends_on = [helm_release.temporal]
+  depends_on = [
+    helm_release.temporal,
+    kubernetes_service.temporal_tls_proxy,
+  ]
 }

@@ -107,3 +107,27 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "enable_backend_https" {
+  type        = bool
+  default     = false
+  description = "Enable backend end-to-end TLS (azure-362). Generates a self-signed backend certificate and installs its public half as a Trusted Root Certificate on the gateway so AGIC ingresses can set backend-protocol=https. Requires the app pods to serve TLS (e.g. via a sidecar mounting the published cert)."
+}
+
+variable "backend_trusted_root_cert_name" {
+  type        = string
+  default     = "backend-e2e-tls"
+  description = "Name of the Trusted Root Certificate installed on the gateway. AGIC ingresses reference it via the appgw.ingress.kubernetes.io/appgw-trusted-root-certificate annotation."
+}
+
+variable "backend_cert_common_name" {
+  type        = string
+  default     = "backend.internal"
+  description = "Common name / SAN of the self-signed backend certificate. Must match the appgw.ingress.kubernetes.io/backend-hostname annotation so App Gateway can validate the backend during the E2E TLS handshake."
+}
+
+variable "backend_cert_validity_hours" {
+  type        = number
+  default     = 87600
+  description = "Validity period (hours) of the self-signed backend certificate. Default 10 years (long-lived internal backend trust; rotated by re-applying foundation)."
+}

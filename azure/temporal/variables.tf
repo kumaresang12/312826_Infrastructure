@@ -395,6 +395,24 @@ variable "appgw_rewrite_rule_set_name" {
   default     = "security-response-headers"
 }
 
+variable "enable_backend_https" {
+  description = "Front Temporal Web with a TLS-terminating proxy and make AGIC use backend-protocol=https (azure-362 end-to-end TLS). Reads the backend cert/key that azure/foundation published to Key Vault. Requires azure/foundation app_gateway_enable_backend_https AND Keycloak's toggle enabled in the same window — azure-362 is all-or-nothing."
+  type        = bool
+  default     = false
+}
+
+variable "appgw_backend_trusted_root_cert_name" {
+  description = "Trusted Root Certificate name on the gateway (AGIC appgw-trusted-root-certificate annotation). Must match azure/foundation app_gateway_backend_trusted_root_cert_name."
+  type        = string
+  default     = "backend-e2e-tls"
+}
+
+variable "appgw_backend_hostname" {
+  description = "Hostname AGIC presents to the backend (AGIC backend-hostname annotation); must match the backend cert CN/SAN. Must match azure/foundation app_gateway_backend_cert_common_name."
+  type        = string
+  default     = "backend.internal"
+}
+
 # =============================================================================
 # Dynamic URL Configuration
 # =============================================================================

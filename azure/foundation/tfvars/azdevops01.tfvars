@@ -15,3 +15,13 @@
 # =============================================================================
 
 node_pool_zones = ["1", "3"]
+
+# -----------------------------------------------------------------------------
+# Backend end-to-end TLS (azure-362)
+# -----------------------------------------------------------------------------
+# Generate the self-signed backend cert, install it as a Trusted Root Certificate
+# on the gateway, and publish it to Key Vault. Deploy foundation FIRST (publishes
+# the cert), then keycloak + temporal TOGETHER (azure-362 is all-or-nothing).
+app_gateway_enable_backend_https = true
+
+

@@ -353,6 +353,24 @@ variable "app_gateway_hsts_header_value" {
   }
 }
 
+variable "app_gateway_enable_backend_https" {
+  description = "Enable backend end-to-end TLS (azure-362): generate a self-signed backend cert, install it as a Trusted Root Certificate on the gateway, and publish it to Key Vault for the platform TLS backends. All-or-nothing across app backends: only enable once Keycloak AND Temporal serve TLS, otherwise AGIC is denied and both ingresses break."
+  type        = bool
+  default     = false
+}
+
+variable "app_gateway_backend_trusted_root_cert_name" {
+  description = "Name of the Trusted Root Certificate installed on the gateway for backend E2E TLS. Ingresses reference it via appgw.ingress.kubernetes.io/appgw-trusted-root-certificate (keep in sync with keycloak/temporal appgw_backend_trusted_root_cert_name)."
+  type        = string
+  default     = "backend-e2e-tls"
+}
+
+variable "app_gateway_backend_cert_common_name" {
+  description = "CN/SAN of the self-signed backend certificate. Ingresses reference it via appgw.ingress.kubernetes.io/backend-hostname (keep in sync with keycloak/temporal appgw_backend_hostname)."
+  type        = string
+  default     = "backend.internal"
+}
+
 # -----------------------------------------------------------------------------
 # Azure Files (Storage Account + File Share) — parallels EFS
 # -----------------------------------------------------------------------------
