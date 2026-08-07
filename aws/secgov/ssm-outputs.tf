@@ -1333,7 +1333,7 @@ resource "aws_ssm_parameter" "opa_management_consumer_limits_memory" {
 }
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_installation_id" {
-  # Only created when the installation ID is supplied via TF_VAR_opa_mgmt_github_app_installation_id.
+  # Only created when OPA Management is enabled.
   count = var.enable_opa_management ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_app_installation_id"
@@ -1498,7 +1498,7 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_token_refresh_skew_minutes" {
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
-  # Only created when the private key PEM is supplied via TF_VAR_opa_mgmt_github_app_private_key.
+  # Only created when OPA Management is enabled.
   count = var.enable_opa_management ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_app_private_key"
@@ -1512,7 +1512,7 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key" {
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key_b64" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
-  # Only created when the private key PEM is supplied (guards against base64encode("") = "" rejection).
+  # Only created when OPA Management is enabled.
   count = var.enable_opa_management ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_app_private_key_b64"
