@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import json
 import logging
+import base64
+import hashlib
+import secrets
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional, Tuple
+from http.cookiejar import CookieJar
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import urlencode, urlparse, parse_qs
+from urllib.request import Request, urlopen, build_opener, HTTPCookieProcessor, HTTPRedirectHandler
 
 import jwt
 from jwt import InvalidTokenError, PyJWK
@@ -261,6 +265,193 @@ def helper_check_oidc_discovery(
         else:
             results.add_failed(function_name, f"{type(exc).__name__}: {exc}")
         return None, None, None, None
+
+
+def helper_start_keycloak_broker_auth_s256(
+    authorization_endpoint: str,
+    client_id: str,
+    redirect_uri: str,
+    scope: str,
+    idp_hint: str,
+    timeout_seconds: int,
+    logger: logging.Logger,
+    results: Any,
+    component_name_friendly: str,
+    test_case: str | None = None,
+    function_name: str = "OIDC Broker Auth Redirect",
+) -> Optional[Dict[str, Any]]:
+    """Start brokered OIDC auth at Keycloak and follow redirects to Microsoft.
+
+    This helper executes only the first leg of the enterprise sign-in flow:
+      app -> Keycloak auth endpoint -> Keycloak broker login -> Microsoft login.
+    It dynamically generates state, nonce, and PKCE values (S256), follows
+    redirects with cookies, and reports whether the final host is
+    login.microsoftonline.com.
+
+    Args:
+        authorization_endpoint:
+            Keycloak authorization endpoint for the realm.
+            Example:
+            https://devops18.riai-le.accenture.com/keycloak/realms/riai-sec/protocol/openid-connect/auth
+        client_id:
+            OIDC client identifier at Keycloak.
+            Example: canvas-web-core
+        redirect_uri:
+            Callback URI configured for the Keycloak client.
+            Example:
+            https://devops18.riai-le.accenture.com/riai/canvas-backend/auth/callback
+        scope:
+            OIDC scopes passed to the auth request.
+            Example: openid profile email
+        idp_hint:
+            Optional Keycloak identity-provider alias to force broker routing.
+            Example: accenture-oidc
+        timeout_seconds:
+            Network timeout for HTTP requests and redirects.
+            Example: 20
+        logger:
+            Logger used for operational progress/debug messages.
+        results:
+            Result collector that supports add_passed/add_failed.
+        component_name_friendly:
+            Human-readable component label for debug logs.
+            Example: KC-AUTH-FLOW
+        test_case:
+            Optional test-case id attached to result rows.
+            Example: KC-AUTH-01A
+        function_name:
+            Result/log function label.
+            Example: OIDC Broker Auth Redirect
+
+    Returns:
+        Dictionary on successful initialization, including:
+          - authorization_url: full Keycloak auth URL with dynamic query params
+          - final_url: URL reached after redirect-following
+          - final_host: host from final_url
+          - is_microsoft_redirect: True when final_host is login.microsoftonline.com
+          - redirect_chain: list of followed redirect URLs
+          - generated: state/nonce/code_verifier/code_challenge metadata
+          - broker_context: parsed session_code/tab_id when present
+
+        Returns None when request building or redirect traversal fails.
+
+    Notes:
+        Example Microsoft target URL pattern reached by this helper:
+        https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/authorize?... 
+    """
+    def _record_failed(message: str) -> None:
+        if test_case:
+            results.add_failed(function_name, message, test_case=test_case)
+        else:
+            results.add_failed(function_name, message)
+
+    def _record_passed(message: str) -> None:
+        if test_case:
+            results.add_passed(function_name, message, test_case=test_case)
+        else:
+            results.add_passed(function_name, message)
+
+    def _record_info(msg: str) -> None:
+        if test_case:
+            logger.info("===> [%s] [%s] %s <===", test_case, function_name, msg)
+        else:
+            logger.info("===> [%s] %s <===", function_name, msg)
+
+    if not authorization_endpoint.strip():
+        _record_failed("authorization_endpoint must not be empty")
+        return None
+    if not client_id.strip():
+        _record_failed("client_id must not be empty")
+        return None
+    if not redirect_uri.strip():
+        _record_failed("redirect_uri must not be empty")
+        return None
+    if not scope.strip():
+        _record_failed("scope must not be empty")
+        return None
+
+    state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(24)
+    code_verifier = secrets.token_urlsafe(64)
+    challenge_bytes = hashlib.sha256(code_verifier.encode("utf-8")).digest()
+    code_challenge = base64.urlsafe_b64encode(challenge_bytes).decode("utf-8").rstrip("=")
+
+    query: dict[str, str] = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": scope,
+        "state": state,
+        "nonce": nonce,
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
+    }
+    if idp_hint.strip():
+        query["kc_idp_hint"] = idp_hint.strip()
+
+    auth_url = f"{authorization_endpoint}?{urlencode(query)}"
+    _record_info(f"Starting broker auth request at {authorization_endpoint}")
+
+    redirect_chain: list[str] = []
+
+    class _TrackingRedirectHandler(HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+            redirect_chain.append(str(newurl))
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+    cookie_jar = CookieJar()
+    opener = build_opener(HTTPCookieProcessor(cookie_jar), _TrackingRedirectHandler())
+    request = Request(auth_url, method="GET")
+
+    try:
+        with opener.open(request, timeout=timeout_seconds) as response:
+            final_url = str(response.geturl())
+    except (HTTPError, URLError, OSError, ValueError, RuntimeError) as exc:
+        _record_failed(f"{type(exc).__name__}: {exc}")
+        return None
+
+    final_host = (urlparse(final_url).hostname or "").lower()
+    is_microsoft_redirect = final_host == "login.microsoftonline.com"
+
+    parsed_params = parse_qs(urlparse(final_url).query)
+    session_code = parsed_params.get("session_code", [""])[0]
+    tab_id = parsed_params.get("tab_id", [""])[0]
+
+    if is_microsoft_redirect:
+        _record_passed(f"redirected to Microsoft login host={final_host}; URL={final_url}")
+    else:
+        _record_failed(
+            "Flow did not reach Microsoft login. "
+            f"final_host={final_host or 'n/a'}; final_url={final_url}"
+        )
+
+    logger.debug(
+        "%s broker auth init details: state_len=%d nonce_len=%d verifier_len=%d redirects=%d",
+        component_name_friendly,
+        len(state),
+        len(nonce),
+        len(code_verifier),
+        len(redirect_chain),
+    )
+
+    return {
+        "authorization_url": auth_url,
+        "final_url": final_url,
+        "final_host": final_host,
+        "is_microsoft_redirect": is_microsoft_redirect,
+        "redirect_chain": redirect_chain,
+        "generated": {
+            "state": state,
+            "nonce": nonce,
+            "code_verifier": code_verifier,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+        },
+        "broker_context": {
+            "session_code": session_code,
+            "tab_id": tab_id,
+        },
+    }
 
 
 def helper_acquire_access_token_client_credentials(
