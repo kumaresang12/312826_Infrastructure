@@ -99,7 +99,7 @@ jobs:
           ref: main
 
       - name: Setup OpenTofu
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-opentofu@dev
+        uses: ./.github/actions/setup-opentofu
         with:
           version: ${{ env.TOFU_VERSION }}
 
@@ -138,7 +138,7 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
 
       - name: OpenTofu Init
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-init@dev
+        uses: ./.github/actions/opentofu-init
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           application-name: ${{ env.APPLICATION_NAME }}
@@ -162,7 +162,7 @@ jobs:
           echo "EOF" >> $GITHUB_ENV
 
       - name: OpenTofu Plan
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-plan@dev
+        uses: ./.github/actions/opentofu-plan
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           environment: ${{ inputs.agent_environment }}
@@ -217,7 +217,7 @@ jobs:
           path: ${{ env.WORKING_DIRECTORY }}
 
       - name: Setup OpenTofu
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-opentofu@dev
+        uses: ./.github/actions/setup-opentofu
         with:
           version: ${{ env.TOFU_VERSION }}
 
@@ -267,7 +267,7 @@ jobs:
           echo "EOF" >> $GITHUB_ENV
 
       - name: OpenTofu Apply
-        uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-apply@dev
+        uses: ./.github/actions/opentofu-apply
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           application-name: ${{ env.APPLICATION_NAME }}
