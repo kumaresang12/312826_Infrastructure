@@ -84,18 +84,36 @@ LiteLLM is an API proxy that provides a unified OpenAI-compatible API for multip
 This module is deployed via environment-specific tfvars files. The configuration is split across:
 
 - **`tfvars/base.tfvars`** — Shared settings across all environments (namespaces, service config, IRSA enablement)
-- **`tfvars/{environment_type}.tfvars`** — Per-environment resources, scaling, and model configuration
+- **`tfvars/{environment_type}.tfvars`** — Per-environment resources, scaling, secrets, and operational settings
+- **`tfvars/{model_set}.tfvars`** — Canonical model definitions for `litellm_model_list`
+
+Default model set: `tfvars/base_models.tfvars`.
+
+Model-set files currently available:
+- `tfvars/base_models.tfvars`
+- `tfvars/aws-only.tfvars`
+- `tfvars/ms-azure-only.tfvars`
+- `tfvars/gcp-only.tfvars`
+- `tfvars/full-pledged.tfvars`
+
+Variable layering precedence for deployments:
+1. `tfvars/base.tfvars`
+2. `tfvars/{environment_type}.tfvars`
+3. `tfvars/{environment_name}.tfvars` (optional environment override)
+4. `tfvars/{model_set}.tfvars` (late override for `litellm_model_list`)
 
 ```bash
 # Deploy to sandbox
 tofu init
-tofu plan -var-file="tfvars/base.tfvars" -var-file="tfvars/sandbox.tfvars" -var="environment_name=devops11"
-tofu apply -var-file="tfvars/base.tfvars" -var-file="tfvars/sandbox.tfvars" -var="environment_name=devops11"
+tofu plan -var-file="tfvars/base.tfvars" -var-file="tfvars/sandbox.tfvars" -var-file="tfvars/base_models.tfvars" -var="environment_name=devops11"
+tofu apply -var-file="tfvars/base.tfvars" -var-file="tfvars/sandbox.tfvars" -var-file="tfvars/base_models.tfvars" -var="environment_name=devops11"
 ```
 
 ## Model Management
 
-Models are configured declaratively in the environment tfvars files. API keys and endpoints are stored in AWS Secrets Manager and injected into the pods at deploy time.
+Models are configured declaratively in canonical model-set tfvars files. Environment tfvars keep secrets and operational settings, while `litellm_model_list` is selected centrally via a late `-var-file` override.
+
+The default model set for workflows is `base_models.tfvars`.
 
 ### How It Works
 
@@ -158,7 +176,7 @@ litellm_model_secrets = {
 - `secret_key` is required for JSON secrets (extracts a specific field)
 - Omit `secret_key` for plain text secrets
 
-#### 4. Add the model to `litellm_model_list`
+#### 4. Add the model to a model-set file (`tfvars/{model_set}.tfvars`)
 
 ```hcl
 litellm_model_list = [
@@ -192,8 +210,8 @@ litellm_model_list = [
 #### 5. Run the pipeline
 
 ```bash
-tofu plan -var-file="tfvars/base.tfvars" -var-file="tfvars/development.tfvars" -var="environment_name=devops11"
-tofu apply -var-file="tfvars/base.tfvars" -var-file="tfvars/development.tfvars" -var="environment_name=devops11"
+tofu plan -var-file="tfvars/base.tfvars" -var-file="tfvars/development.tfvars" -var-file="tfvars/base_models.tfvars" -var="environment_name=devops11"
+tofu apply -var-file="tfvars/base.tfvars" -var-file="tfvars/development.tfvars" -var-file="tfvars/base_models.tfvars" -var="environment_name=devops11"
 ```
 
 Terraform reads the secrets from Secrets Manager at apply time and injects them as `set_sensitive` env vars in the Helm release. The pods restart with the updated configuration.

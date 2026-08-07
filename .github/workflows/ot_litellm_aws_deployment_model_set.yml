@@ -1,0 +1,112 @@
+# =============================================================================
+# GitHub Actions Workflow for LiteLLM Deployment with model-set override
+# =============================================================================
+# Wrapper workflow over ot_litellm_aws_deployment.yml.
+# It injects a late model-set var-file override so infra/env settings remain
+# environment-specific while litellm_model_list is selected centrally.
+# =============================================================================
+
+name: OT LiteLLM AWS Deployment (Model Set)
+run-name: "OT LiteLLM AWS Deployment [${{ inputs.environment }} / ${{ inputs.stage }} / model_set=${{ inputs.model_set }}]"
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target Environment (e.g., devops01, devops18, pesb01)'
+        required: true
+        type: string
+        default: ''
+      stage:
+        description: 'Deployment Stage'
+        required: true
+        type: choice
+        options:
+          - plan
+          - apply
+          - destroy
+        default: 'plan'
+      model_set:
+        description: 'LiteLLM model-set tfvars override'
+        required: true
+        type: choice
+        options:
+          - base_models.tfvars
+          - aws-only.tfvars
+          - ms-azure-only.tfvars
+          - gcp-only.tfvars
+          - full-pledged.tfvars
+        default: 'base_models.tfvars'
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        default: ''
+
+  workflow_call:
+    inputs:
+      environment:
+        description: 'Target Environment'
+        required: true
+        type: string
+      stage:
+        description: 'Deployment Stage (plan, apply, destroy)'
+        required: true
+        type: string
+      model_set:
+        description: 'LiteLLM model-set tfvars override'
+        required: false
+        type: string
+        default: 'base_models.tfvars'
+      ot_command_arguments:
+        description: 'Additional OpenTofu command arguments'
+        required: false
+        type: string
+        default: ''
+    outputs:
+      plan_summary:
+        description: 'Summary of planned changes'
+        value: ${{ jobs.deploy.outputs.plan_summary }}
+
+permissions:
+  contents: write
+  id-token: write
+  actions: read
+
+jobs:
+  validate-model-set:
+    name: Validate model_set Input
+    runs-on: ubuntu-latest
+    outputs:
+      effective_args: ${{ steps.prepare.outputs.effective_args }}
+    steps:
+      - name: Validate and Prepare model_set override
+        id: prepare
+        shell: bash
+        run: |
+          MODEL_SET='${{ inputs.model_set }}'
+          case "$MODEL_SET" in
+            base_models.tfvars|aws-only.tfvars|ms-azure-only.tfvars|gcp-only.tfvars|full-pledged.tfvars)
+              ;;
+            *)
+              echo "❌ Invalid model_set: $MODEL_SET"
+              echo "Allowed values: base_models.tfvars, aws-only.tfvars, ms-azure-only.tfvars, gcp-only.tfvars, full-pledged.tfvars"
+              exit 1
+              ;;
+          esac
+
+          EFFECTIVE_ARGS='${{ inputs.ot_command_arguments }}'
+          EFFECTIVE_ARGS="${EFFECTIVE_ARGS} -var-file=tfvars/${MODEL_SET}"
+
+          echo "effective_args=${EFFECTIVE_ARGS}" >> "$GITHUB_OUTPUT"
+          echo "✅ Selected model_set: ${MODEL_SET}"
+          echo "✅ Effective OpenTofu args: ${EFFECTIVE_ARGS}"
+
+  deploy:
+    name: Deploy LiteLLM with model_set
+    needs: validate-model-set
+    uses: ./.github/workflows/ot_litellm_aws_deployment.yml
+    with:
+      environment: ${{ inputs.environment }}
+      stage: ${{ inputs.stage }}
+      ot_command_arguments: ${{ needs.validate-model-set.outputs.effective_args }}
+    secrets: inherit

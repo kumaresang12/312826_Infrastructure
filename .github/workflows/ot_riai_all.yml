@@ -20,7 +20,7 @@
 
 name: Reinvention.AI - Component Deployment
 run-name: >-
-  RIAI - Comp Deploy - ${{ inputs.environment }} - ${{ inputs.stage }} [ ${{
+  RIAI - Comp Deploy - ${{ inputs.environment }} - ${{ inputs.stage }} - ${{ inputs.model_set }} [ ${{
   (inputs.deploy_network && inputs.deploy_foundation && inputs.deploy_aurora
   && !inputs.deploy_keycloak && !inputs.deploy_temporal && !inputs.deploy_milvus
   && !inputs.deploy_opa && !inputs.deploy_minio && !inputs.deploy_redis
@@ -69,6 +69,17 @@ on:
           - apply
           - destroy
         default: 'plan'
+      model_set:
+        description: 'LiteLLM model-set tfvars override'
+        required: true
+        type: choice
+        options:
+          - base_models.tfvars
+          - aws-only.tfvars
+          - ms-azure-only.tfvars
+          - gcp-only.tfvars
+          - full-pledged.tfvars
+        default: 'base_models.tfvars'
       deploy_network:
         description: 'Network (VPC, Subnets, ...)'
         required: false
@@ -193,6 +204,7 @@ jobs:
           echo "📋 Deployment Configuration:"
           echo "  Environment: ${{ inputs.environment }}"
           echo "  Stage: ${{ inputs.stage }}"
+          echo "  LiteLLM model_set: ${{ inputs.model_set }}"
           echo ""
           echo "📦 Core Infrastructure:"
           echo "  Network: ${{ inputs.deploy_network }}"
@@ -456,10 +468,11 @@ jobs:
       (needs.aurora.result == 'success' || needs.aurora.result == 'skipped') &&
       (needs.dns-approval.result == 'success' || needs.dns-approval.result == 'skipped') &&
       (needs.redis.result == 'success' || needs.redis.result == 'skipped')
-    uses: ./.github/workflows/ot_litellm_aws_deployment.yml
+    uses: ./.github/workflows/ot_litellm_aws_deployment_model_set.yml
     with:
       environment: ${{ inputs.environment }}
       stage: ${{ inputs.stage }}
+      model_set: ${{ inputs.model_set }}
     secrets: inherit
 
   # --------------------------------------------------------------------------

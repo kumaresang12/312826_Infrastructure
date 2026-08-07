@@ -28,7 +28,7 @@
 # =============================================================================
 
 name: Reinvention.AI - Product Infrastructure Deployment
-run-name: "Reinvention.AI - Product Infrastructure Deployment [${{ inputs.environment }} / ${{ inputs.stage }}]"
+run-name: "Reinvention.AI - Product Infrastructure Deployment [${{ inputs.environment }} / ${{ inputs.stage }} / model_set=${{ inputs.model_set }}]"
 
 on:
   workflow_dispatch:
@@ -47,6 +47,17 @@ on:
           - plan
           - apply
         default: 'info'
+      model_set:
+        description: 'LiteLLM model-set tfvars override'
+        required: true
+        type: choice
+        options:
+          - base_models.tfvars
+          - aws-only.tfvars
+          - ms-azure-only.tfvars
+          - gcp-only.tfvars
+          - full-pledged.tfvars
+        default: 'base_models.tfvars'
       # -------------------------------------------------------------------------
       # Product Selection
       # Products are read from PRODUCTS_INSTALLED environment variable
@@ -216,6 +227,7 @@ jobs:
           echo "📋 Deployment Configuration:"
           echo "  Environment: ${{ inputs.environment }}"
           echo "  Stage: ${{ inputs.stage }}"
+          echo "  LiteLLM model_set: ${{ inputs.model_set }}"
           echo ""
           echo "🎯 Selected Products: $SELECTED_PRODUCTS"
           echo "📦 Needed Modules: $RESOLVED_MODULES"
@@ -446,10 +458,11 @@ jobs:
       ) &&
       (needs.foundation.result == 'success' || needs.foundation.result == 'skipped') &&
       (needs.redis.result == 'success' || needs.redis.result == 'skipped')
-    uses: ./.github/workflows/ot_litellm_aws_deployment.yml
+    uses: ./.github/workflows/ot_litellm_aws_deployment_model_set.yml
     with:
       environment: ${{ inputs.environment }}
       stage: ${{ inputs.stage }}
+      model_set: ${{ inputs.model_set }}
     secrets: inherit
 
   kafka:

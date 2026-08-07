@@ -89,6 +89,7 @@ litellm_model_secrets = {
 # =============================================================================
 # Model Configuration - production set
 # =============================================================================
+/*
 litellm_model_list = [
   {
     model_name = "azure-whisper"
@@ -354,6 +355,9 @@ litellm_model_list = [
     }
   }
 ]
+*/
+
+# Model list is selected via late model-set var-file override.
 
 # =============================================================================
 # LiteLLM Teams & API Keys
