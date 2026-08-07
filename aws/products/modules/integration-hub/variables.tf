@@ -303,6 +303,20 @@ variable "integrationhub_databases" {
     ])
     error_message = "integrationhub_databases entries with url_safe_password = true must use a db_password containing only letters, digits, '-' or '_' (no '!', '@', '#', '$', '%', '&', '+', '=' or other URL-reserved characters)."
   }
+
+  # Ensures any explicitly supplied db_password begins with an alphanumeric
+  # character. Auto-generated passwords already enforce this via the
+  # random_string prefix in integrationhub-db.tf; this validation extends
+  # the same rule to caller-supplied values so downstream consumers never
+  # have to handle a password that starts with a special character.
+  validation {
+    condition = alltrue([
+      for db in values(var.integrationhub_databases) :
+      try(db.db_password, "") == "" ||
+      can(regex("^[A-Za-z0-9]", db.db_password))
+    ])
+    error_message = "integrationhub_databases db_password values must start with an alphanumeric character (A-Z, a-z, or 0-9)."
+  }
 }
 
 variable "aurora_endpoint" {

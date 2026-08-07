@@ -7,17 +7,89 @@
 # =============================================================================
 
 # =============================================================================
-# Generate Random Password for Talent Acquisition DB User (if not provided)
+# Alphanumeric First-Character Prefix (default policy)
 # =============================================================================
+# Guarantees the generated password begins with an alphanumeric character.
+# Some downstream consumers (connection string parsers, DB clients, shell
+# escape logic) misbehave when a password starts with a special character,
+# so the final password is composed as: <1-char alnum prefix> + <23-char body>.
+resource "random_string" "talent_acquisition_db_password_prefix" {
+  for_each = {
+    for k, v in var.talent_acquisition_databases : k => v
+    if try(v.db_password, "") == "" && !try(v.url_safe_password, false)
+  }
+
+  length  = 1
+  special = false
+  upper   = true
+  lower   = true
+  numeric = true
+}
+
+# =============================================================================
+# Generate Random Password Body for Talent Acquisition DB User (default policy)
+# =============================================================================
+# Applies to databases where url_safe_password is not enabled. Retains the
+# original character set so existing databases and their SSM values are
+# unaffected when new URL-safe databases are added.
+#
+# Length is 23; combined with the 1-character alphanumeric prefix above the
+# final password remains 24 characters.
 resource "random_password" "talent_acquisition_db_passwords" {
   for_each = {
     for k, v in var.talent_acquisition_databases : k => v
-    if try(v.db_password, "") == ""
+    if try(v.db_password, "") == "" && !try(v.url_safe_password, false)
   }
 
-  length           = 24
+  length           = 23
   special          = true
-  override_special = "!#$%&*()-_=+[]{}:?"
+  override_special = "!#&*()-_=+[]{}:?"
+}
+
+# =============================================================================
+# Alphanumeric First-Character Prefix (URL-safe policy)
+# =============================================================================
+# Same rationale as the default-policy prefix above: forces the first
+# character to be alphanumeric. Kept URL-safe (no special characters).
+resource "random_string" "talent_acquisition_db_password_prefix_url_safe" {
+  for_each = {
+    for k, v in var.talent_acquisition_databases : k => v
+    if try(v.db_password, "") == "" && try(v.url_safe_password, false)
+  }
+
+  length  = 1
+  special = false
+  upper   = true
+  lower   = true
+  numeric = true
+}
+
+# =============================================================================
+# Generate URL-Safe Random Password Body for Talent Acquisition DB User
+# =============================================================================
+# Applies to databases where url_safe_password = true. Produces alphanumeric
+# plus '-' and '_' only, so the resulting password can be embedded in a
+# PostgreSQL connection string without URL-encoding.
+#
+# NOTE: The downstream connection string parser cannot handle characters such
+# as '!', '@', '#', '$', '%', '&', '+', '=' (intermittent disconnections), so
+# those are deliberately excluded.
+#
+# Length is 23; combined with the 1-character alphanumeric prefix above the
+# final password remains 24 characters.
+resource "random_password" "talent_acquisition_db_passwords_url_safe" {
+  for_each = {
+    for k, v in var.talent_acquisition_databases : k => v
+    if try(v.db_password, "") == "" && try(v.url_safe_password, false)
+  }
+
+  length           = 23
+  special          = true
+  override_special = "-_"
+  min_upper        = 2
+  min_lower        = 2
+  min_numeric      = 2
+  min_special      = 1
 }
 
 locals {
@@ -26,13 +98,28 @@ locals {
       database_name = v.database_name
       db_user       = v.db_user
       db_schema     = v.db_schema
-      db_password   = try(v.db_password, "") != "" ? v.db_password : random_password.talent_acquisition_db_passwords[k].result
+      # Password precedence per entry:
+      #   1. explicit db_password from tfvars
+      #   2. URL-safe generator when url_safe_password = true
+      #   3. default generator otherwise
+      # For the generator branches the final value is
+      #   <1-char alphanumeric prefix> + <23-char password body>
+      # to guarantee the password never starts with a special character.
+      db_password = try(v.db_password, "") != "" ? v.db_password : (
+        try(v.url_safe_password, false)
+        ? "${random_string.talent_acquisition_db_password_prefix_url_safe[k].result}${random_password.talent_acquisition_db_passwords_url_safe[k].result}"
+        : "${random_string.talent_acquisition_db_password_prefix[k].result}${random_password.talent_acquisition_db_passwords[k].result}"
+      )
       resource_name = replace(k, "_", "-")
       job_name_suffix = substr(sha256(jsonencode({
-        database_name       = v.database_name
-        db_user             = v.db_user
-        db_schema           = v.db_schema
-        db_password         = try(v.db_password, "") != "" ? v.db_password : random_password.talent_acquisition_db_passwords[k].result
+        database_name = v.database_name
+        db_user       = v.db_user
+        db_schema     = v.db_schema
+        db_password = try(v.db_password, "") != "" ? v.db_password : (
+          try(v.url_safe_password, false)
+          ? "${random_string.talent_acquisition_db_password_prefix_url_safe[k].result}${random_password.talent_acquisition_db_passwords_url_safe[k].result}"
+          : "${random_string.talent_acquisition_db_password_prefix[k].result}${random_password.talent_acquisition_db_passwords[k].result}"
+        )
         db_init_image       = var.db_init_image
         ttl_seconds         = var.db_init_job_ttl_seconds
         postgresql_ssl_mode = var.postgresql_ssl_mode

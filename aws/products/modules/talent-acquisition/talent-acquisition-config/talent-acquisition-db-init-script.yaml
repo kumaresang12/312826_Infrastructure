@@ -35,8 +35,17 @@ data:
     -- Create schema if it doesn't exist
     CREATE SCHEMA IF NOT EXISTS ${talent_acquisition_db_schema};
 
-    -- Grant database connect permission
-    GRANT CONNECT ON DATABASE ${database_name} TO ${talent_acquisition_db_user};
+    -- Harden the module schema: revoke any default privileges that PUBLIC
+    -- may hold on it so only the app user and explicitly granted roles can
+    -- access objects inside ${talent_acquisition_db_schema}.
+    REVOKE ALL ON SCHEMA ${talent_acquisition_db_schema} FROM PUBLIC;
+
+    -- Database-level access for the app user:
+    --   CONNECT   - open sessions to the database
+    --   CREATE    - create new schemas within the database
+    --   TEMPORARY - create temporary tables/objects for the session
+    GRANT CONNECT, CREATE, TEMPORARY ON DATABASE ${database_name}
+      TO ${talent_acquisition_db_user};
 
     -- Grant schema usage
     GRANT USAGE ON SCHEMA ${talent_acquisition_db_schema} TO ${talent_acquisition_db_user};

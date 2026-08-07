@@ -42,8 +42,17 @@ data:
     CREATE SCHEMA IF NOT EXISTS ${enterprisememory_db_schema} AUTHORIZATION ${enterprisememory_db_user};
     ALTER  SCHEMA ${enterprisememory_db_schema} OWNER TO ${enterprisememory_db_user};
 
-    -- Database-level access for the app user
-    GRANT CONNECT ON DATABASE ${database_name} TO ${enterprisememory_db_user};
+    -- Harden the module schema: revoke any default privileges that PUBLIC
+    -- may hold on it so only the app user (schema owner) and explicitly
+    -- granted roles can access objects inside ${enterprisememory_db_schema}.
+    REVOKE ALL ON SCHEMA ${enterprisememory_db_schema} FROM PUBLIC;
+
+    -- Database-level access for the app user:
+    --   CONNECT   - open sessions to the database
+    --   CREATE    - create new schemas within the database
+    --   TEMPORARY - create temporary tables/objects for the session
+    GRANT CONNECT, CREATE, TEMPORARY ON DATABASE ${database_name}
+      TO ${enterprisememory_db_user};
 
     -- Allow the app user to create its own objects in the public schema too.
     -- Objects created there will be owned by the app user (full DDL/DML on
