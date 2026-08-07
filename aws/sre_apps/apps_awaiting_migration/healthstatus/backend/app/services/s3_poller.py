@@ -135,12 +135,12 @@ def _list_new_files(s3_folder: str, last_key: str | None) -> list[str]:
 
 
 def _map_check_to_component(check_name: str) -> str:
-    """Map a check_name (e.g., TC-PUB-CANVAS-001) to a component ID.
+    """Map a check_name (e.g., TC-PUB-CANVAS-BACKEND-001) to a component ID.
 
     Extracts the component from the check name prefix pattern:
     TC-PUB-{COMPONENT}-NNN → component ID in lowercase with hyphens.
     """
-    # Pattern: TC-PUB-CANVAS-001 → canvas
+    # Pattern: TC-PUB-CANVAS-BACKEND-001 → canvas-backend
     # Pattern: TC-PUB-SEC-API-001 → sec-api
     # Pattern: TC-ENT-MEM-API-001 → enterprise-memory
     parts = check_name.split("-")

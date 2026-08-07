@@ -599,3 +599,197 @@ resource "aws_ssm_parameter" "irsa_role_arn" {
 
   tags = local.module_tags
 }
+
+# =============================================================================
+# IRSA: IAM Role for Integration Hub Forward-Engineering Agents
+# =============================================================================
+# IAM role assumed via IRSA by the forward-engineering agent pods
+# (ServiceAccount "${var.ih_agents_forward_eng_service_account_name}" in the
+# "${var.ih_agents_forward_eng_namespace}" namespace). Grants Bedrock model
+# invocation, S3 artifact access, Lambda deployment, scoped IAM PassRole for the
+# shared lambdaExecutionRole, and CloudWatch Logs.
+#
+# Reuses the ih-agents locals for account id, artifacts bucket, tags, and SSM
+# prefix. Gated by var.enable_ih_agents.
+# =============================================================================
+
+resource "aws_iam_role" "ih_agents_forward_eng" {
+  count = var.enable_ih_agents ? 1 : 0
+
+  name = "${var.environment_name}-integration-hub-forward-eng-agents-irsa"
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Federated = local.eks_oidc_provider_arn
+        }
+        Action = "sts:AssumeRoleWithWebIdentity"
+        Condition = {
+          StringEquals = {
+            "${local.oidc_issuer_id}:aud" = "sts.amazonaws.com"
+            "${local.oidc_issuer_id}:sub" = "system:serviceaccount:${var.ih_agents_forward_eng_namespace}:${var.ih_agents_forward_eng_service_account_name}"
+          }
+        }
+      }
+    ]
+  })
+
+  tags = merge(local.ih_agents_tags, {
+    Name = "${var.environment_name}-integration-hub-forward-eng-agents-irsa"
+  })
+}
+
+# =============================================================================
+# IAM Policy: Forward-Engineering Agents Permissions
+# =============================================================================
+
+data "aws_iam_policy_document" "ih_agents_forward_eng" {
+  count = var.enable_ih_agents ? 1 : 0
+
+  statement {
+    sid    = "BedrockInvokeApprovedModels"
+    effect = "Allow"
+    actions = [
+      "bedrock:InvokeModel",
+      "bedrock:InvokeModelWithResponseStream"
+    ]
+    resources = [
+      "arn:aws:bedrock:${var.aws_region}::foundation-model/amazon.titan-embed-text-v2:0",
+      "arn:aws:bedrock:*::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "arn:aws:bedrock:*::foundation-model/anthropic.claude-opus-4-5-20251101-v1:0",
+      "arn:aws:bedrock:${var.aws_region}:${local.ih_agents_account_id}:inference-profile/us.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "arn:aws:bedrock:${var.aws_region}:${local.ih_agents_account_id}:inference-profile/global.anthropic.claude-sonnet-4-5-20250929-v1:0",
+      "arn:aws:bedrock:${var.aws_region}:${local.ih_agents_account_id}:inference-profile/us.anthropic.claude-opus-4-5-20251101-v1:0"
+    ]
+  }
+
+  statement {
+    sid    = "S3ArtifactsBucketAccess"
+    effect = "Allow"
+    actions = [
+      "s3:PutObject",
+      "s3:GetObject",
+      "s3:DeleteObject"
+    ]
+    resources = [
+      "arn:aws:s3:::${local.ih_agents_artifacts_bucket}/*"
+    ]
+  }
+
+  statement {
+    sid    = "S3ArtifactsBucketList"
+    effect = "Allow"
+    actions = [
+      "s3:ListBucket"
+    ]
+    resources = [
+      "arn:aws:s3:::${local.ih_agents_artifacts_bucket}"
+    ]
+  }
+
+  statement {
+    sid    = "LambdaManageAppFunctions"
+    effect = "Allow"
+    actions = [
+      "lambda:CreateFunction",
+      "lambda:UpdateFunctionCode",
+      "lambda:UpdateFunctionConfiguration",
+      "lambda:GetFunction",
+      "lambda:GetFunctionConfiguration",
+      "lambda:PublishVersion",
+      "lambda:ListVersionsByFunction",
+      "lambda:GetFunctionUrlConfig",
+      "lambda:CreateFunctionUrlConfig",
+      "lambda:UpdateFunctionUrlConfig",
+      "lambda:DeleteFunctionUrlConfig",
+      "lambda:AddPermission",
+      "lambda:RemovePermission",
+      "lambda:GetPolicy"
+    ]
+    resources = [
+      "arn:aws:lambda:${var.aws_region}:${local.ih_agents_account_id}:function:agent-deployed-app"
+    ]
+  }
+
+  statement {
+    sid    = "IAMReadAndPassExecutionRole"
+    effect = "Allow"
+    actions = [
+      "iam:GetRole",
+      "iam:PassRole"
+    ]
+    resources = [
+      "arn:aws:iam::${local.ih_agents_account_id}:role/lambdaExecutionRole"
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["lambda.amazonaws.com"]
+    }
+  }
+
+  statement {
+    sid    = "IAMCreateAndManagePrefixedRoles"
+    effect = "Allow"
+    actions = [
+      "iam:CreateRole",
+      "iam:AttachRolePolicy",
+      "iam:PutRolePolicy"
+    ]
+    resources = [
+      "arn:aws:iam::${local.ih_agents_account_id}:role/ih-agent-*"
+    ]
+  }
+
+  statement {
+    sid    = "CloudWatchLogsForAppFunctions"
+    effect = "Allow"
+    actions = [
+      "logs:CreateLogGroup",
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+      "logs:DescribeLogGroups"
+    ]
+    resources = [
+      "arn:aws:logs:${var.aws_region}:${local.ih_agents_account_id}:log-group:/ecs/${var.environment_name}-ih-agents*"
+    ]
+  }
+}
+
+resource "aws_iam_policy" "ih_agents_forward_eng" {
+  count = var.enable_ih_agents ? 1 : 0
+
+  name        = "${var.environment_name}-integration-hub-forward-eng-agents-irsaPolicy"
+  description = "Permissions for Integration Hub forward-engineering agents: Bedrock invoke, S3 artifacts, Lambda deployment, scoped IAM, and CloudWatch Logs"
+  policy      = data.aws_iam_policy_document.ih_agents_forward_eng[0].json
+
+  tags = merge(local.ih_agents_tags, {
+    Name = "${var.environment_name}-integration-hub-forward-eng-agents-irsaPolicy"
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "ih_agents_forward_eng" {
+  count = var.enable_ih_agents ? 1 : 0
+
+  role       = aws_iam_role.ih_agents_forward_eng[0].name
+  policy_arn = aws_iam_policy.ih_agents_forward_eng[0].arn
+}
+
+# =============================================================================
+# SSM Parameter: Forward-Engineering Agents IRSA Role ARN
+# =============================================================================
+
+resource "aws_ssm_parameter" "ih_agents_forward_eng_irsa_role_arn" {
+  count = var.enable_ih_agents ? 1 : 0
+
+  name        = "${local.ih_agents_ssm_prefix}/irsa_role_arn"
+  type        = "String"
+  value       = aws_iam_role.ih_agents_forward_eng[0].arn
+  description = "IAM role ARN for Integration Hub forward-engineering agents IRSA — annotate ServiceAccount ${var.ih_agents_forward_eng_service_account_name} in namespace ${var.ih_agents_forward_eng_namespace}"
+  overwrite   = true
+
+  tags = local.ih_agents_tags
+}

@@ -17,7 +17,7 @@ variable "location" {
 }
 
 variable "environment_name" {
-  description = "Environment name, used in resource names + handover prefix (e.g. devops18, prod01)."
+  description = "Environment name, used in resource names + handover prefix (e.g. devops03, prod01)."
   type        = string
 
   validation {
@@ -334,6 +334,41 @@ variable "app_gateway_waf_mode" {
     condition     = contains(["Detection", "Prevention"], var.app_gateway_waf_mode)
     error_message = "app_gateway_waf_mode must be Detection or Prevention."
   }
+}
+
+variable "app_gateway_rewrite_rule_set_name" {
+  description = "Name of the App Gateway rewrite rule set that injects security response headers (HSTS). Ingresses reference it via appgw.ingress.kubernetes.io/rewrite-rule-set (keep in sync with keycloak/temporal appgw_rewrite_rule_set_name)."
+  type        = string
+  default     = "security-response-headers"
+}
+
+variable "app_gateway_hsts_header_value" {
+  description = "Value for the Strict-Transport-Security (HSTS) response header. max-age must be >= 31536000 to satisfy the Accenture Application Security Standard."
+  type        = string
+  default     = "max-age=31536000; includeSubDomains"
+
+  validation {
+    condition     = can(regex("max-age=[0-9]+", var.app_gateway_hsts_header_value)) && tonumber(regex("max-age=([0-9]+)", var.app_gateway_hsts_header_value)[0]) >= 31536000
+    error_message = "app_gateway_hsts_header_value must include max-age with a value >= 31536000."
+  }
+}
+
+variable "app_gateway_enable_backend_https" {
+  description = "Enable backend end-to-end TLS (azure-362): generate a self-signed backend cert, install it as a Trusted Root Certificate on the gateway, and publish it to Key Vault for the platform TLS backends. All-or-nothing across app backends: only enable once Keycloak AND Temporal serve TLS, otherwise AGIC is denied and both ingresses break."
+  type        = bool
+  default     = false
+}
+
+variable "app_gateway_backend_trusted_root_cert_name" {
+  description = "Name of the Trusted Root Certificate installed on the gateway for backend E2E TLS. Ingresses reference it via appgw.ingress.kubernetes.io/appgw-trusted-root-certificate (keep in sync with keycloak/temporal appgw_backend_trusted_root_cert_name)."
+  type        = string
+  default     = "backend-e2e-tls"
+}
+
+variable "app_gateway_backend_cert_common_name" {
+  description = "CN/SAN of the self-signed backend certificate. Ingresses reference it via appgw.ingress.kubernetes.io/backend-hostname (keep in sync with keycloak/temporal appgw_backend_hostname)."
+  type        = string
+  default     = "backend.internal"
 }
 
 # -----------------------------------------------------------------------------

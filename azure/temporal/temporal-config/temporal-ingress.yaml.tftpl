@@ -27,9 +27,23 @@ metadata:
   annotations:
     kubernetes.io/ingress.class: azure/application-gateway
     appgw.ingress.kubernetes.io/health-probe-path: "/temporal"
+%{ if backend_https ~}
+    # azure-362 end-to-end TLS: AGIC connects to the temporal-web-tls proxy over
+    # HTTPS and trusts the backend cert via the gateway's Trusted Root
+    # Certificate. backend-hostname must match the cert CN/SAN.
+    appgw.ingress.kubernetes.io/backend-protocol: "https"
+    appgw.ingress.kubernetes.io/appgw-trusted-root-certificate: "${appgw_backend_trusted_root_cert_name}"
+    appgw.ingress.kubernetes.io/backend-hostname: "${appgw_backend_hostname}"
+    # Pin the HTTPS probe to the proxy's TLS port so AGIC never derives it from
+    # a plain-HTTP service port (the mismatch that made the gateway "cannot connect").
+    appgw.ingress.kubernetes.io/health-probe-port: "8443"
+%{ endif ~}
 %{ if appgw_ssl_cert_name != "" ~}
     appgw.ingress.kubernetes.io/appgw-ssl-certificate: "${appgw_ssl_cert_name}"
     appgw.ingress.kubernetes.io/ssl-redirect: "true"
+    # Attach the gateway's HSTS rewrite rule set so responses carry
+    # Strict-Transport-Security (Accenture Application Security Standard).
+    appgw.ingress.kubernetes.io/rewrite-rule-set: "${appgw_rewrite_rule_set_name}"
 %{ endif ~}
 spec:
   rules:
@@ -39,6 +53,6 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: ${release_name}-web
+                name: ${backend_service_name}
                 port:
-                  number: ${service_port}
+                  number: ${backend_service_port}

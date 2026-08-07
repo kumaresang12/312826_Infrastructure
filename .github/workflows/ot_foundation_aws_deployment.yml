@@ -45,6 +45,11 @@ on:
         description: 'EKS maximum node count (overrides tfvars, leave empty for default)'
         required: false
         default: ''
+      enable_imds_hop_limit_fix:
+        description: 'Raise IMDS hop limit to 2 via launch template (triggers node group replacement — maintenance window required). WARNING: if left unchecked, you must manually run scripts/eks_fix_imds_hop_limit.py on all nodes before applying, as CloudWatch Observability v6.x requires hop limit 2.'
+        required: false
+        type: boolean
+        default: false
 
   # Enable calling from ot_riai_all master workflow
   workflow_call:
@@ -77,6 +82,11 @@ on:
         required: false
         type: string
         default: ''
+      enable_imds_hop_limit_fix:
+        description: 'Raise IMDS hop limit to 2 via launch template (triggers node group replacement — maintenance window required). WARNING: if left unchecked, you must manually run scripts/eks_fix_imds_hop_limit.py on all nodes before applying, as CloudWatch Observability v6.x requires hop limit 2.'
+        required: false
+        type: boolean
+        default: false
     outputs:
       plan_summary:
         description: 'Summary of planned changes'
@@ -265,7 +275,12 @@ jobs:
           if [ -n "$EKS_MAX" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_max_size=${EKS_MAX}"$'\n'
           fi
-          
+
+          # IMDS hop limit fix (node group replacement — maintenance window only)
+          if [ "${{ inputs.enable_imds_hop_limit_fix }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_enable_imds_hop_limit_fix=true"$'\n'
+          fi
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -436,7 +451,12 @@ jobs:
           if [ -n "$EKS_MAX" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_max_size=${EKS_MAX}"$'\n'
           fi
-          
+
+          # IMDS hop limit fix (node group replacement — maintenance window only)
+          if [ "${{ inputs.enable_imds_hop_limit_fix }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_enable_imds_hop_limit_fix=true"$'\n'
+          fi
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -667,7 +687,12 @@ jobs:
           if [ -n "$EKS_MAX" ]; then
             ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_max_size=${EKS_MAX}"$'\n'
           fi
-          
+
+          # IMDS hop limit fix (node group replacement — maintenance window only)
+          if [ "${{ inputs.enable_imds_hop_limit_fix }}" == "true" ]; then
+            ADDITIONAL_VARS="${ADDITIONAL_VARS}eks_enable_imds_hop_limit_fix=true"$'\n'
+          fi
+
           # Store in environment file for next step
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV

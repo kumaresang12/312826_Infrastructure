@@ -29,11 +29,38 @@ metadata:
     kubernetes.io/ingress.class: azure/application-gateway
     appgw.ingress.kubernetes.io/backend-path-prefix: "/keycloak"
     appgw.ingress.kubernetes.io/health-probe-path: "/keycloak/realms/master"
+%{ if backend_https ~}
+    # azure-362 end-to-end TLS: AGIC connects to the pod over HTTPS and trusts
+    # the backend cert via the gateway's Trusted Root Certificate. backend-hostname
+    # must match the cert CN/SAN.
+    appgw.ingress.kubernetes.io/backend-protocol: "https"
+    appgw.ingress.kubernetes.io/appgw-trusted-root-certificate: "${appgw_backend_trusted_root_cert_name}"
+    appgw.ingress.kubernetes.io/backend-hostname: "${appgw_backend_hostname}"
+    # AGIC derives the probe port from the Service port (8080); force it onto
+    # the TLS port (8443) so the HTTPS probe hits the port Keycloak serves TLS.
+    appgw.ingress.kubernetes.io/health-probe-port: "8443"
+%{ endif ~}
 %{ if appgw_ssl_cert_name != "" ~}
     appgw.ingress.kubernetes.io/appgw-ssl-certificate: "${appgw_ssl_cert_name}"
     appgw.ingress.kubernetes.io/ssl-redirect: "true"
+    # Attach the gateway's HSTS rewrite rule set so responses carry
+    # Strict-Transport-Security (Accenture Application Security Standard).
+    appgw.ingress.kubernetes.io/rewrite-rule-set: "${appgw_rewrite_rule_set_name}"
 %{ endif ~}
 spec:
+%{ if enable_root_default_backend ~}
+  # Catch-all for the single App Gateway host: unmatched paths (including the
+  # root "/", which AGIC otherwise answers with a gateway-generated 502 that
+  # can't carry HSTS) are served by Keycloak, so the response includes
+  # Strict-Transport-Security (Accenture Application Security Standard). Only
+  # ONE ingress may own this default per host — disable if a dedicated root
+  # service takes over.
+  defaultBackend:
+    service:
+      name: keycloak
+      port:
+        number: ${service_port}
+%{ endif ~}
   rules:
     - http:
         paths:

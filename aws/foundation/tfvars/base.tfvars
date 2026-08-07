@@ -62,20 +62,28 @@ eks_enable_efs_csi_driver = true
 eks_enable_s3_csi_driver  = true
 
 # EKS Add-ons versions (DO NOT leave empty - latest versions may break app pods)
-# The CloudWatch Observability addon auto-injects OTel into pods. Versions
-# v5+ can trigger IMDS 403 errors that crash Python apps on startup, so this
-# is pinned to the v4.x series. If upgrading, see
-# aws/secgov/modules/otel-monitoring/README.md and, where needed, opt out of
-# Python auto-injection with:
-# instrumentation.opentelemetry.io/inject-python: "false"
+# The CloudWatch Observability addon auto-injects OTel into pods.
+# Previously pinned to v4.x due to IMDS 403 errors crashing Python apps on
+# startup — root cause was HttpPutResponseHopLimit=1 on all nodes (pod→node→IMDS
+# requires 2 hops). Fixed by the launch template in modules/eks/main.tf which
+# raises the hop limit to 2. The addon is now upgraded to v6.x.
+# Pods that self-instrument (e.g. secgov audit consumers) must opt out of
+# auto-injection to avoid a duplicate SDK pipeline:
+#   instrumentation.opentelemetry.io/inject-python: "false"
+# See: aws/secgov/modules/otel-monitoring/README.md
 eks_addons_versions = {
-  "amazon-cloudwatch-observability" = "v4.10.3-eksbuild.1"
+  "amazon-cloudwatch-observability" = "v6.4.0-eksbuild.1"
   "coredns"                         = "v1.12.3-eksbuild.1"
   "kube-proxy"                      = "v1.34.0-eksbuild.2"
   "vpc-cni"                         = "v1.20.4-eksbuild.2"
   "aws-ebs-csi-driver"              = "v1.56.0-eksbuild.1"
   "aws-mountpoint-s3-csi-driver"    = "v2.7.0-eksbuild.1"
 }
+
+# Attach a launch template to permanently set HttpPutResponseHopLimit=2 on all nodes.
+# Requires a full node group replacement — only enable during a planned maintenance window.
+# Set to true in the target environment's tfvars when ready to apply.
+eks_enable_imds_hop_limit_fix = false
 
 # =============================================================================
 # EFS Configuration

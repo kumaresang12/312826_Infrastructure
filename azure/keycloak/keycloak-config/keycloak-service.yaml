@@ -10,6 +10,14 @@ spec:
     - name: http
       port: 8080
       targetPort: 8080
+%{ if backend_https ~}
+    # AGIC derives the backend setting AND the health probe from the Service
+    # port the ingress references, so this port and targetPort must both be 8443
+    # (azure-362 end-to-end TLS). Setting only targetPort left the probe on 8080.
+    - name: https
+      port: 8443
+      targetPort: 8443
+%{ endif ~}
   selector:
     app: keycloak
   # ClusterIP (not NodePort): AGIC routes the Application Gateway backend pool

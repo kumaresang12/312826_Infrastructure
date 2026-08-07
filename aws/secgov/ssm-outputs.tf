@@ -978,11 +978,9 @@ resource "aws_ssm_parameter" "secgov_postgres_table_evidence_packs" {
 
 resource "aws_ssm_parameter" "secgov_kafka_ssl_certificate_location" {
   #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
-  count = var.kafka_ssl_certificate_location != "" ? 1 : 0
-
   name        = "${local.ssm_prefix}/secgov/kafka/ssl_certificate_location"
   type        = "SecureString"
-  value       = var.kafka_ssl_certificate_location
+  value       = var.kafka_ssl_certificate_location != "" ? var.kafka_ssl_certificate_location : "not-configured"
   description = "Client TLS certificate path/PEM for Kafka mTLS (KAFKA_SSL_CERTIFICATE_LOCATION)"
   overwrite   = true
 
@@ -991,11 +989,9 @@ resource "aws_ssm_parameter" "secgov_kafka_ssl_certificate_location" {
 
 resource "aws_ssm_parameter" "secgov_kafka_ssl_key_location" {
   #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
-  count = var.kafka_ssl_key_location != "" ? 1 : 0
-
   name        = "${local.ssm_prefix}/secgov/kafka/ssl_key_location"
   type        = "SecureString"
-  value       = var.kafka_ssl_key_location
+  value       = var.kafka_ssl_key_location != "" ? var.kafka_ssl_key_location : "not-configured"
   description = "Client TLS private key path/PEM for Kafka mTLS (KAFKA_SSL_KEY_LOCATION)"
   overwrite   = true
 
@@ -1004,11 +1000,9 @@ resource "aws_ssm_parameter" "secgov_kafka_ssl_key_location" {
 
 resource "aws_ssm_parameter" "secgov_kafka_ssl_key_password" {
   #checkov:skip=CKV_AWS_337: Module-wide SSM parameters use the AWS-managed key (alias/aws/ssm); CMK adoption tracked for all SecureString params as a future hardening task
-  count = var.kafka_ssl_key_password != "" ? 1 : 0
-
   name        = "${local.ssm_prefix}/secgov/kafka/ssl_key_password"
   type        = "SecureString"
-  value       = var.kafka_ssl_key_password
+  value       = var.kafka_ssl_key_password != "" ? var.kafka_ssl_key_password : "not-configured"
   description = "Password for the Kafka client TLS private key (KAFKA_SSL_KEY_PASSWORD)"
   overwrite   = true
 
@@ -1206,7 +1200,7 @@ resource "aws_ssm_parameter" "opa_mgmt_opa_rules_root" {
 resource "aws_ssm_parameter" "opa_mgmt_github_pat" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
   # Only created when a PAT is supplied — not needed when using GitHub App auth.
-  count = var.enable_opa_management && var.opa_mgmt_github_pat != "" ? 1 : 0
+  count = var.enable_opa_management ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_pat"
   type        = "SecureString"
@@ -1303,12 +1297,24 @@ resource "aws_ssm_parameter" "opa_management_consumer_requests_memory" {
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_id" {
   # Only created when the App ID is supplied via TF_VAR_opa_mgmt_github_app_id.
-  count = var.enable_opa_management && var.opa_mgmt_github_app_id != "" ? 1 : 0
+  count = var.enable_opa_management ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_app_id"
   type        = "String"
   value       = var.opa_mgmt_github_app_id
   description = "GitHub App ID for OPA Management (GITHUB_APP_ID)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_github_app_id_b64" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_app_id_b64"
+  type        = "String"
+  value       = base64encode(var.opa_mgmt_github_app_id)
+  description = "Base64-encoded GitHub App ID — used in Kubernetes Secret data: to avoid YAML integer type coercion (GITHUB_APP_ID_B64)"
   overwrite   = true
 
   tags = local.common_tags
@@ -1327,13 +1333,25 @@ resource "aws_ssm_parameter" "opa_management_consumer_limits_memory" {
 }
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_installation_id" {
-  # Only created when the installation ID is supplied via TF_VAR_opa_mgmt_github_app_installation_id.
-  count = var.enable_opa_management && var.opa_mgmt_github_app_installation_id != "" ? 1 : 0
+  # Only created when OPA Management is enabled.
+  count = var.enable_opa_management ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_app_installation_id"
   type        = "String"
   value       = var.opa_mgmt_github_app_installation_id
   description = "GitHub App installation ID (GITHUB_APP_INSTALLATION_ID)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_mgmt_github_app_installation_id_b64" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/github_app_installation_id_b64"
+  type        = "String"
+  value       = base64encode(var.opa_mgmt_github_app_installation_id)
+  description = "Base64-encoded GitHub App installation ID — used in Kubernetes Secret data: to avoid YAML integer type coercion (GITHUB_APP_INSTALLATION_ID_B64)"
   overwrite   = true
 
   tags = local.common_tags
@@ -1480,8 +1498,8 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_token_refresh_skew_minutes" {
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
-  # Only created when the private key PEM is supplied via TF_VAR_opa_mgmt_github_app_private_key.
-  count = var.enable_opa_management && var.opa_mgmt_github_app_private_key != "" ? 1 : 0
+  # Only created when OPA Management is enabled.
+  count = var.enable_opa_management ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_app_private_key"
   type        = "SecureString"
@@ -1494,8 +1512,8 @@ resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key" {
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key_b64" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
-  # Only created when the private key PEM is supplied (guards against base64encode("") = "" rejection).
-  count = var.enable_opa_management && var.opa_mgmt_github_app_private_key != "" ? 1 : 0
+  # Only created when OPA Management is enabled.
+  count = var.enable_opa_management ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/github_app_private_key_b64"
   type        = "SecureString"
@@ -1531,12 +1549,9 @@ resource "aws_ssm_parameter" "opa_mgmt_github_api_url" {
 }
 
 resource "aws_ssm_parameter" "opa_mgmt_github_app_private_key_path" {
-  # Only created when a file-based key path is provided (empty string = inline key used instead)
-  count = var.enable_opa_management && var.opa_mgmt_github_app_private_key_path != "" ? 1 : 0
-
   name        = "${local.ssm_prefix}/opa-management/github_app_private_key_path"
   type        = "String"
-  value       = var.opa_mgmt_github_app_private_key_path
+  value       = var.opa_mgmt_github_app_private_key_path != "" ? var.opa_mgmt_github_app_private_key_path : "not-configured"
   description = "Path to GitHub App private key file inside the container (GITHUB_APP_PRIVATE_KEY_PATH)"
   overwrite   = true
 
@@ -1620,7 +1635,7 @@ resource "aws_ssm_parameter" "opa_mgmt_auth_cookie_name" {
 resource "aws_ssm_parameter" "opa_mgmt_session_secret" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
   # Only created when a session secret is supplied via TF_VAR_opa_mgmt_session_secret.
-  count = var.enable_opa_management && var.opa_mgmt_session_secret != "" ? 1 : 0
+  count = var.enable_opa_management ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/session_secret"
   type        = "SecureString"
@@ -1673,7 +1688,7 @@ resource "aws_ssm_parameter" "opa_mgmt_postgres_table_opa_management_jobs" {
 
 resource "aws_ssm_parameter" "opa_mgmt_postgres_dsn" {
   #checkov:skip=CKV_AWS_337: Using AWS-managed SSM key; CMK adoption tracked as future hardening task
-  count = var.enable_opa_management && (var.opa_mgmt_postgres_dsn != "" || local.opa_mgmt_postgres_dsn_constructed != "") ? 1 : 0
+  count = var.enable_opa_management ? 1 : 0
 
   name        = "${local.ssm_prefix}/opa-management/postgres_dsn"
   type        = "SecureString"
@@ -1723,66 +1738,130 @@ resource "aws_ssm_parameter" "opa_mgmt_kafka_ssl_ca_location" {
 }
 
 # ── Pod Resources & Scaling ──────────────────────────────────────────────────
+# Separated by component: backend and web (frontend)
 
-resource "aws_ssm_parameter" "opa_mgmt_requests_cpu" {
+# Backend resources
+resource "aws_ssm_parameter" "opa_management_backend_requests_cpu" {
   count = var.enable_opa_management ? 1 : 0
 
-  name        = "${local.ssm_prefix}/opa-management/requests_cpu"
+  name        = "${local.ssm_prefix}/opa-management/backend_requests_cpu"
   type        = "String"
-  value       = var.opa_mgmt_resources.requests_cpu
-  description = "CPU request for OPA Management backend pods (CPU_REQUEST)"
+  value       = var.opa_management_backend_resources.requests_cpu
+  description = "CPU request for OPA Management backend pods (OPA_MANAGEMENT_BACKEND_REQUESTS_CPU)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "opa_mgmt_requests_memory" {
+resource "aws_ssm_parameter" "opa_management_backend_requests_memory" {
   count = var.enable_opa_management ? 1 : 0
 
-  name        = "${local.ssm_prefix}/opa-management/requests_memory"
+  name        = "${local.ssm_prefix}/opa-management/backend_requests_memory"
   type        = "String"
-  value       = var.opa_mgmt_resources.requests_memory
-  description = "Memory request for OPA Management backend pods (MEMORY_REQUEST)"
+  value       = var.opa_management_backend_resources.requests_memory
+  description = "Memory request for OPA Management backend pods (OPA_MANAGEMENT_BACKEND_REQUESTS_MEMORY)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "opa_mgmt_limits_cpu" {
+resource "aws_ssm_parameter" "opa_management_backend_limits_cpu" {
   count = var.enable_opa_management ? 1 : 0
 
-  name        = "${local.ssm_prefix}/opa-management/limits_cpu"
+  name        = "${local.ssm_prefix}/opa-management/backend_limits_cpu"
   type        = "String"
-  value       = var.opa_mgmt_resources.limits_cpu
-  description = "CPU limit for OPA Management backend pods (CPU_LIMIT)"
+  value       = var.opa_management_backend_resources.limits_cpu
+  description = "CPU limit for OPA Management backend pods (OPA_MANAGEMENT_BACKEND_LIMITS_CPU)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "opa_mgmt_limits_memory" {
+resource "aws_ssm_parameter" "opa_management_backend_limits_memory" {
   count = var.enable_opa_management ? 1 : 0
 
-  name        = "${local.ssm_prefix}/opa-management/limits_memory"
+  name        = "${local.ssm_prefix}/opa-management/backend_limits_memory"
   type        = "String"
-  value       = var.opa_mgmt_resources.limits_memory
-  description = "Memory limit for OPA Management backend pods (MEMORY_LIMIT)"
+  value       = var.opa_management_backend_resources.limits_memory
+  description = "Memory limit for OPA Management backend pods (OPA_MANAGEMENT_BACKEND_LIMITS_MEMORY)"
   overwrite   = true
 
   tags = local.common_tags
 }
 
-resource "aws_ssm_parameter" "opa_mgmt_replicas" {
+resource "aws_ssm_parameter" "opa_management_backend_replicas" {
   count = var.enable_opa_management ? 1 : 0
 
-  name        = "${local.ssm_prefix}/opa-management/replicas"
+  name        = "${local.ssm_prefix}/opa-management/backend_replicas"
   type        = "String"
-  value       = tostring(var.opa_mgmt_replicas)
-  description = "Number of OPA Management backend pod replicas (REPLICAS)"
+  value       = tostring(var.opa_management_backend_replicas)
+  description = "Number of OPA Management backend pod replicas (OPA_MANAGEMENT_BACKEND_REPLICAS)"
   overwrite   = true
 
   tags = local.common_tags
 }
+
+# Web (Frontend) resources
+resource "aws_ssm_parameter" "opa_management_web_requests_cpu" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/web_requests_cpu"
+  type        = "String"
+  value       = var.opa_management_web_resources.requests_cpu
+  description = "CPU request for OPA Management web (frontend) pods (OPA_MANAGEMENT_WEB_REQUESTS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_web_requests_memory" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/web_requests_memory"
+  type        = "String"
+  value       = var.opa_management_web_resources.requests_memory
+  description = "Memory request for OPA Management web (frontend) pods (OPA_MANAGEMENT_WEB_REQUESTS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_web_limits_cpu" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/web_limits_cpu"
+  type        = "String"
+  value       = var.opa_management_web_resources.limits_cpu
+  description = "CPU limit for OPA Management web (frontend) pods (OPA_MANAGEMENT_WEB_LIMITS_CPU)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_web_limits_memory" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/web_limits_memory"
+  type        = "String"
+  value       = var.opa_management_web_resources.limits_memory
+  description = "Memory limit for OPA Management web (frontend) pods (OPA_MANAGEMENT_WEB_LIMITS_MEMORY)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
+resource "aws_ssm_parameter" "opa_management_web_replicas" {
+  count = var.enable_opa_management ? 1 : 0
+
+  name        = "${local.ssm_prefix}/opa-management/web_replicas"
+  type        = "String"
+  value       = tostring(var.opa_management_web_replicas)
+  description = "Number of OPA Management web (frontend) pod replicas (OPA_MANAGEMENT_WEB_REPLICAS)"
+  overwrite   = true
+
+  tags = local.common_tags
+}
+
 
 # ── Kafka Signal Topics (OPA Management backend) ─────────────────────────────
 

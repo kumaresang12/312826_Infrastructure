@@ -124,6 +124,22 @@ variable "integration_hub_service_account_name" {
 }
 
 # -----------------------------------------------------------------------------
+# Forward-Engineering Agents IRSA Configuration
+# -----------------------------------------------------------------------------
+
+variable "ih_agents_forward_eng_namespace" {
+  description = "Kubernetes namespace where the Integration Hub forward-engineering agents run (used to scope the IRSA trust policy)."
+  type        = string
+  default     = "ih-agent"
+}
+
+variable "ih_agents_forward_eng_service_account_name" {
+  description = "Kubernetes service account name for the Integration Hub forward-engineering agents (used in the IRSA trust policy). The service account itself is created by the application pipeline."
+  type        = string
+  default     = "agents-serviceaccount"
+}
+
+# -----------------------------------------------------------------------------
 # IH-Agents ECS Fargate Substrate
 # -----------------------------------------------------------------------------
 

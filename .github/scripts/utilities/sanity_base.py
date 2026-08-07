@@ -12,6 +12,7 @@ override ``run_checks()`` to implement their specific sanity logic.
 """
 import logging
 import os
+import sys
 from pathlib import Path
 from typing import Callable, Final
 
@@ -37,6 +38,18 @@ class SanityBase:
     SUBDOMAIN_NAME: str
 
     SCRIPT_DIR: Final[Path] = Path(__file__).resolve().parent.parent
+
+    @staticmethod
+    def _configure_utf8_console_streams() -> None:
+        """Prefer UTF-8 for console streams when the runtime supports reconfigure."""
+        for stream in (sys.stdout, sys.stderr):
+            reconfigure = getattr(stream, "reconfigure", None)
+            if callable(reconfigure):
+                try:
+                    reconfigure(encoding="utf-8")
+                except (ValueError, OSError):
+                    # Keep existing encoding when UTF-8 cannot be applied.
+                    continue
 
     def __init__(
         self,
@@ -107,6 +120,8 @@ class SanityBase:
                 self.logger.removeHandler(handler)
                 handler.close()
 
+        self._configure_utf8_console_streams()
+
         default_formatter = logging.Formatter(
             "%(asctime)s %(name)s %(levelname)s  %(message)s",
             datefmt="%Y-%m-%d %H:%M:%S",
@@ -122,11 +137,11 @@ class SanityBase:
         self.logger.addHandler(console_handler)
 
         if not self.use_cloudwatch_logs:
-            full_log_handler = logging.FileHandler(self.log_file)
+            full_log_handler = logging.FileHandler(self.log_file, encoding="utf-8")
             full_log_handler.setLevel(logging.DEBUG)
             full_log_handler.setFormatter(default_formatter)
 
-            summary_handler = logging.FileHandler(self.summary_file)
+            summary_handler = logging.FileHandler(self.summary_file, encoding="utf-8")
             summary_handler.setLevel(logging.INFO)
             summary_handler.setFormatter(logging.Formatter("%(message)s"))
 

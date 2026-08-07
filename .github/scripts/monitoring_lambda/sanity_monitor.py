@@ -32,6 +32,7 @@ from canvas.canvas_backend_sanity import check_canvas_backend_simple_health_endp
 from canvas.canvas_backend_sanity import check_canvas_backend_health_endpoint as canvas_check_health_endpoint  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from canvas.canvas_backend_sanity import check_canvas_backend_health_db_endpoint as canvas_check_health_db_endpoint  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from canvas.canvas_backend_sanity import check_canvas_backend_health_ready_endpoint as canvas_check_health_ready_endpoint  # noqa: E402  # pylint: disable=wrong-import-position,import-error
+from canvas.canvas_front_end_sanity import check_canvas_front_end_root_endpoint as canvas_front_end_check_root_endpoint  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from litellm.litellm_sanity import check_public_model_hub_info as litellm_check_public_model_hub_info  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from litellm.litellm_sanity import check_health as litellm_check_health  # noqa: E402  # pylint: disable=wrong-import-position,import-error
 from litellm.litellm_sanity import check_auth_required_endpoint_reachability as litellm_check_auth_required_endpoint_reachability  # noqa: E402  # pylint: disable=wrong-import-position,import-error
@@ -49,11 +50,23 @@ results = _base.results
 BASE_URL: Final[str] = f"https://{_base.SUBDOMAIN_NAME}.{_base.DOMAIN_NAME}"
 BASE_RIAI_URL: Final[str] = f"https://{_base.SUBDOMAIN_NAME}.{_base.DOMAIN_NAME}/riai"
 
-CANVAS_BACKEND_PUBLIC_ENDPOINT: Final[str] = os.getenv(
-    "CANVAS_BACKEND_PUBLIC_ENDPOINT",
+CANVAS_BACKEND_ENDPOINT: Final[str] = os.getenv(
+    "CANVAS_BACKEND_ENDPOINT",
     f"{BASE_RIAI_URL}/canvas-backend",
 ).strip()
 
+CANVAS_BACKEND_EXPECTED_HTTP_STATUS: Final[int] = int(
+    os.getenv("CANVAS_BACKEND_EXPECTED_HTTP_STATUS", "403")
+)
+
+CANVAS_FRONT_END_PUBLIC_ENDPOINT: Final[str] = os.getenv(
+    "CANVAS_FRONT_END_PUBLIC_ENDPOINT",
+    f"{BASE_RIAI_URL}/canvas-web",
+).strip()
+
+CANVAS_FRONT_END_PUBLIC_EXPECTED_HTTP_STATUS: Final[int] = int(
+    os.getenv("CANVAS_FRONT_END_PUBLIC_EXPECTED_HTTP_STATUS", "200")
+)
 
 SEC_API_PUBLIC_HEALTH_ENDPOINT: Final[str] = os.getenv(
     "SEC_API_PUBLIC_HEALTH_ENDPOINT",
@@ -408,49 +421,71 @@ def check_canvas_backend_public_endpoints() -> None:
 
     COMPONENT_NAME_FRIENDLY: Final[str] = "CANVAS"
 
-    # TC-PUB-CANVAS-001 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/
+    # TC-PUB-CANVAS-BACKEND-001 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/
     canvas_check_root_endpoint(
-        canvas_backend_endpoint=CANVAS_BACKEND_PUBLIC_ENDPOINT,
+        canvas_backend_endpoint=CANVAS_BACKEND_ENDPOINT,
         timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        expected_http_status=CANVAS_BACKEND_EXPECTED_HTTP_STATUS,
         component_name_friendly=COMPONENT_NAME_FRIENDLY,
         run_logger=logger,
         run_results=results
     )
 
-    # TC-PUB-CANVAS-002 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/health
+    # TC-PUB-CANVAS-BACKEND-002 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/health
     canvas_check_simple_health_endpoint(
-        canvas_backend_endpoint=CANVAS_BACKEND_PUBLIC_ENDPOINT,
+        canvas_backend_endpoint=CANVAS_BACKEND_ENDPOINT,
         timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        expected_http_status=CANVAS_BACKEND_EXPECTED_HTTP_STATUS,
         component_name_friendly=COMPONENT_NAME_FRIENDLY,
         run_logger=logger,
         run_results=results
     )
 
-    # TC-PUB-CANVAS-003 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/v1/health/
+    # TC-PUB-CANVAS-BACKEND-003 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/v1/health/
     canvas_check_health_endpoint(
-        canvas_backend_endpoint=CANVAS_BACKEND_PUBLIC_ENDPOINT,
+        canvas_backend_endpoint=CANVAS_BACKEND_ENDPOINT,
         timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        expected_http_status=CANVAS_BACKEND_EXPECTED_HTTP_STATUS,
         component_name_friendly=COMPONENT_NAME_FRIENDLY,
         run_logger=logger,
         run_results=results
     )
 
-    # TC-PUB-CANVAS-004 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/v1/health/db
+    # TC-PUB-CANVAS-BACKEND-004 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/v1/health/db
     canvas_check_health_db_endpoint(
-        canvas_backend_endpoint=CANVAS_BACKEND_PUBLIC_ENDPOINT,
+        canvas_backend_endpoint=CANVAS_BACKEND_ENDPOINT,
         timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        expected_http_status=CANVAS_BACKEND_EXPECTED_HTTP_STATUS,
         component_name_friendly=COMPONENT_NAME_FRIENDLY,
         run_logger=logger,
         run_results=results
     )
 
-    # TC-PUB-CANVAS-005 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/v1/health/ready
+    # TC-PUB-CANVAS-BACKEND-005 - Endpoint: {CANVAS_BACKEND_PUBLIC_ENDPOINT}/v1/health/ready
     canvas_check_health_ready_endpoint(
-        canvas_backend_endpoint=CANVAS_BACKEND_PUBLIC_ENDPOINT,
+        canvas_backend_endpoint=CANVAS_BACKEND_ENDPOINT,
         timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        expected_http_status=CANVAS_BACKEND_EXPECTED_HTTP_STATUS,
         component_name_friendly=COMPONENT_NAME_FRIENDLY,
         run_logger=logger,
         run_results=results
+    )
+
+
+def check_canvas_front_end_public_endpoint() -> None:
+    """Validate Canvas front-end public endpoint using reusable Canvas front-end check."""
+
+    COMPONENT_NAME_FRIENDLY: Final[str] = "CANVAS WEB"
+
+    # TC-PUB-CANVAS-WEB-001 - Endpoint: {CANVAS_FRONT_END_PUBLIC_ENDPOINT}
+    canvas_front_end_check_root_endpoint(
+        canvas_front_end_endpoint=CANVAS_FRONT_END_PUBLIC_ENDPOINT,
+        timeout_seconds=REQUEST_TIMEOUT_SECONDS,
+        expected_http_status=CANVAS_FRONT_END_PUBLIC_EXPECTED_HTTP_STATUS,
+        component_name_friendly=COMPONENT_NAME_FRIENDLY,
+        run_logger=logger,
+        run_results=results,
+        test_case="TC-PUB-CANVAS-WEB-001",
     )
 
 
@@ -1262,6 +1297,7 @@ def sanity_monitor_main(simulated_failure: bool = SIMULATED_FAILURE) -> None:
         logger.info("Skipping base URL exposure checks for environment: %s", _base.ENVIRONMENT_NAME)
 
     check_canvas_backend_public_endpoints()
+    check_canvas_front_end_public_endpoint()
     check_sec_api_public_health_endpoint()
     check_minio_public_health_endpoint()
     check_keycloak_public_endpoints()

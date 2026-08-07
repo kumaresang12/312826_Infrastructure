@@ -95,12 +95,22 @@ resource "azurerm_subnet" "aks" {
   address_prefixes     = [local.aks_subnet_cidr]
 }
 
-# PODS subnet (Azure CNI dynamic pod allocation — no delegation required)
+# PODS subnet (dedicated AKS pod subnet — Azure CNI with pod_subnet_id).
+# AKS stamps a Microsoft.ContainerService/managedClusters delegation + service
+# association link on this subnet, so it must be declared here to avoid drift.
 resource "azurerm_subnet" "pods" {
   name                 = "${local.name_prefix}-pods-snet"
   resource_group_name  = local.rg_name
   virtual_network_name = azurerm_virtual_network.main.name
   address_prefixes     = [local.pods_subnet_cidr]
+
+  delegation {
+    name = "aks-delegation"
+    service_delegation {
+      name    = "Microsoft.ContainerService/managedClusters"
+      actions = ["Microsoft.Network/virtualNetworks/subnets/join/action"]
+    }
+  }
 }
 
 # GATEWAY subnet (Application Gateway / ingress — dedicated subnet)

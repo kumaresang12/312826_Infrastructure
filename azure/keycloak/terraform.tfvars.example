@@ -46,6 +46,12 @@ enable_https = true
 # --- AGIC ingress ------------------------------------------------------------
 enable_ingress      = true
 appgw_ssl_cert_name = ""                       # name of the cert on the App Gateway; empty = HTTP only
+# Backend end-to-end TLS (azure-362): serve Keycloak over HTTPS on 8443 and set
+# AGIC backend-protocol=https. Requires foundation app_gateway_enable_backend_https
+# and temporal enable_backend_https flipped together (all-or-nothing policy).
+enable_backend_https                 = false
+appgw_backend_trusted_root_cert_name = "backend-e2e-tls"
+appgw_backend_hostname               = "backend.internal"
 
 # --- SMTP (optional) ---------------------------------------------------------
 smtp_host     = ""

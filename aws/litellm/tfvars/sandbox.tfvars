@@ -285,6 +285,13 @@ litellm_model_list = [
     }
   },
   {
+    model_name = "bedrock-claude-sonnet-5"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-sonnet-5"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
     model_name = "bedrock-claude-opus-4-5-us"
     litellm_params = {
       model           = "bedrock/us.anthropic.claude-opus-4-5-20251101-v1:0"
@@ -295,6 +302,13 @@ litellm_model_list = [
     model_name = "bedrock-claude-opus-4-7-us"
     litellm_params = {
       model           = "bedrock/us.anthropic.claude-opus-4-7"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-claude-opus-4-8"
+    litellm_params = {
+      model           = "bedrock/global.anthropic.claude-opus-4-8"
       aws_region_name = "us-east-1"
     }
   },
@@ -323,6 +337,13 @@ litellm_model_list = [
     model_name = "bedrock-amazon-titan-embed-text-v2"
     litellm_params = {
       model           = "bedrock/amazon.titan-embed-text-v2:0"
+      aws_region_name = "us-east-1"
+    }
+  },
+  {
+    model_name = "bedrock-amazon-nova-2-multimodal-embeddings-v1"
+    litellm_params = {
+      model           = "bedrock/amazon.nova-2-multimodal-embeddings-v1:0"
       aws_region_name = "us-east-1"
     }
   },
@@ -408,9 +429,9 @@ litellm_model_list = [
     }
   },
   {
-    model_name = "vertex-gemini-3.1-flash-image-preview"
+    model_name = "vertex-gemini-3.1-flash-image"
     litellm_params = {
-      model       = "vertex_ai/gemini-3.1-flash-image-preview"
+      model       = "vertex_ai/gemini-3.1-flash-image"
       vertex_project     = "os.environ/VERTEX_AI_PROJECT_ID"
       vertex_location    = "global"
       vertex_credentials = {

@@ -707,7 +707,7 @@ def t11_end_to_end_https(
     Enforces TLS 1.2 support as a required baseline and reports TLS 1.3
     support as optional informational context.
     """
-    check_name = f"T11: End-to-end HTTPS TLS support to '{cfg.cname}' (TLS 1.2 / TLS 1.3)"
+    check_name = f"T11: E2E TLS for '{cfg.cname}' (TLS 1.2 / TLS 1.3)"
     tc = test_case or cfg.label
     check = f"{tc} [{check_name}]" if tc else check_name
 

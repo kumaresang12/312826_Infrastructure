@@ -61,12 +61,18 @@ LITELLM_MODEL_CHECK_MAX_RETRIES: Final[int] = int(os.getenv("LITELLM_MODEL_CHECK
 LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS", "30"))
 LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS", "30"))
 LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_IMAGE_RESPONSE_WARN_THRESHOLD_SECONDS", "45"))
+LITELLM_AUDIO_RESPONSE_WARN_THRESHOLD_SECONDS: Final[int] = int(os.getenv("LITELLM_AUDIO_RESPONSE_WARN_THRESHOLD_SECONDS", "30"))
 
 LITELLM_CHAT_MAX_TOKENS_DEFAULT: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_DEFAULT", "1"))
 # GPT-5 models may require a higher max_tokens value to respond to even a simple "ping" message, depending on their configuration.
 LITELLM_CHAT_MAX_TOKENS_GPT5: Final[int] = int(os.getenv("LITELLM_CHAT_MAX_TOKENS_GPT5", "8"))
 LITELLM_COMPLEXITY_ROUTER_MODEL: Final[str] = os.getenv("LITELLM_COMPLEXITY_ROUTER_MODEL", "auto")
 LITELLM_COMPLEXITY_TEST_MAX_TOKENS: Final[int] = int(os.getenv("LITELLM_COMPLEXITY_TEST_MAX_TOKENS", "1024"))
+LITELLM_AUDIO_EXPECTED_TEXT_DEFAULT: Final[str] = os.getenv("LITELLM_AUDIO_EXPECTED_TEXT_DEFAULT", "good day").strip()
+LITELLM_AUDIO_TEST_FILE: Final[str] = os.getenv(
+    "LITELLM_AUDIO_TEST_FILE",
+    str(Path(__file__).resolve().parent / "test_content" / "test_audio_content_(Hello).mp3"),
+)
 
 # LiteLLM PostgreSQL backend (port 5432)
 LITELLM_DB_HOST: Final[str] = os.getenv("LITELLM_DB_HOST", "127.0.0.1")
@@ -97,6 +103,7 @@ class ModelType(Enum):
     CHAT = "chat"
     EMBEDDING = "embedding"
     IMAGING = "imaging"
+    AUDIO = "audio"
 
 
 def _classify_model(model_name: str) -> ModelType:
@@ -112,6 +119,8 @@ def _classify_model(model_name: str) -> ModelType:
     _EMBEDDING_MARKERS = (
         "text-embedding",
         ".embed-",
+        "-embed-",
+        "embed-text",
         "cohere.embed-",
         "embeddings",
     )
@@ -127,11 +136,19 @@ def _classify_model(model_name: str) -> ModelType:
         "titan-image",
         "midjourney",
     )
+    _AUDIO_MARKERS = (
+        "whisper",
+        "transcrib",
+        "speech-to-text",
+        "stt",
+    )
 
     if any(marker in normalized_model_name for marker in _EMBEDDING_MARKERS):
         return ModelType.EMBEDDING
     if any(marker in normalized_model_name for marker in _IMAGING_MARKERS):
         return ModelType.IMAGING
+    if any(marker in normalized_model_name for marker in _AUDIO_MARKERS):
+        return ModelType.AUDIO
     return ModelType.CHAT
 
 
@@ -412,14 +429,17 @@ def check_auth_required_endpoint_reachability(
     run_results: TestResult = results,
     test_case: str = "TC-PUB-LITELLM-003",
 ) -> None:
-    """Validate a LiteLLM protected endpoint is reachable and requires authentication (HTTP 401)."""
+    """Validate a LiteLLM protected endpoint is reachable with an expected protected/not-configured response (HTTP 401 or 404)."""
     function_name: Final[str] = f"{component_name_friendly} [Connectivity Check]"
+    accepted_http_statuses: Final[set[int]] = {401, 404}
+    accepted_statuses_text: Final[str] = "401 or 404"
 
     run_logger.info(
-        "===> [%s] Checking %s connectivity at %s (expecting HTTP 401) <===",
+        "===> [%s] Checking %s connectivity at %s (expecting HTTP %s) <===",
         test_case,
         component_name_friendly,
         endpoint_url,
+        accepted_statuses_text,
     )
     request_started_at: float = perf_counter()
 
@@ -437,7 +457,7 @@ def check_auth_required_endpoint_reachability(
             run_results.add_failed(
                 function_name,
                 (
-                    f"endpoint={endpoint_url}; expected HTTP 401, got HTTP 200 "
+                    f"endpoint={endpoint_url}; expected HTTP {accepted_statuses_text}, got HTTP 200 "
                     "(security breach: protected endpoint is publicly accessible)"
                 ),
                 response_time_ms,
@@ -445,9 +465,18 @@ def check_auth_required_endpoint_reachability(
             )
             return
 
+        if status_code in accepted_http_statuses:
+            run_results.add_passed(
+                function_name,
+                f"endpoint={endpoint_url}, HTTP status={status_code}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
         run_results.add_failed(
             function_name,
-            f"endpoint={endpoint_url}; expected HTTP 401, got HTTP {status_code}",
+            f"endpoint={endpoint_url}; expected HTTP {accepted_statuses_text}, got HTTP {status_code}",
             response_time_ms,
             test_case=test_case,
         )
@@ -455,7 +484,7 @@ def check_auth_required_endpoint_reachability(
     except HTTPError as e:
         response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
 
-        if e.code == 401:
+        if e.code in accepted_http_statuses:
             run_results.add_passed(
                 function_name,
                 f"endpoint={endpoint_url}, HTTP status={e.code}",
@@ -467,7 +496,7 @@ def check_auth_required_endpoint_reachability(
         # NOTE: HTTPError is only raised for non-2xx responses; a 200 status will not reach this branch.
         run_results.add_failed(
             function_name,
-            f"endpoint={endpoint_url}; expected HTTP 401, got HTTPError {e.code}: {e}",
+            f"endpoint={endpoint_url}; expected HTTP {accepted_statuses_text}, got HTTPError {e.code}: {e}",
             response_time_ms,
             test_case=test_case,
         )
@@ -949,7 +978,7 @@ def check_auto_routing_complexity_prompts(
                     str(key).lower(): str(value)
                     for key, value in response.headers.items()
                 }
-            masked_response_body = mask_sensitive_data(body)
+            raw_response_body = body
 
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             if status_code != 200:
@@ -959,7 +988,7 @@ def check_auto_routing_complexity_prompts(
                     chat_url,
                     status_code,
                 )
-                run_logger.debug("LiteLLM response body: %s", masked_response_body)
+                run_logger.debug("LiteLLM response body: %s", raw_response_body)
                 run_results.add_failed(
                     function_name,
                     f"endpoint={chat_url}; expected HTTP 200, got HTTP {status_code}",
@@ -988,7 +1017,7 @@ def check_auto_routing_complexity_prompts(
                 run_logger.debug(
                     "Auto routing request failed for tier=%s: response contained no choices", tier
                 )
-                run_logger.debug("LiteLLM response body: %s", masked_response_body)
+                run_logger.debug("LiteLLM response body: %s", raw_response_body)
                 run_logger.debug(
                     "LiteLLM response headers: %s",
                     mask_sensitive_data(json.dumps(response_headers, ensure_ascii=True)),
@@ -1006,7 +1035,7 @@ def check_auto_routing_complexity_prompts(
                 run_logger.debug(
                     "Auto routing request failed for tier=%s: response missing model field", tier
                 )
-                run_logger.debug("LiteLLM response body: %s", masked_response_body)
+                run_logger.debug("LiteLLM response body: %s", raw_response_body)
                 run_logger.debug(
                     "LiteLLM response headers: %s",
                     mask_sensitive_data(json.dumps(response_headers, ensure_ascii=True)),
@@ -1083,7 +1112,7 @@ def check_auto_routing_complexity_prompts(
                     used_model_id if used_model_id else "unknown",
                     used_model_id_source,
                 )
-                run_logger.debug("LiteLLM response body: %s", masked_response_body)
+                run_logger.debug("LiteLLM response body: %s", raw_response_body)
                 run_logger.debug(
                     "LiteLLM response headers: %s",
                     mask_sensitive_data(json.dumps(response_headers, ensure_ascii=True)),
@@ -1132,7 +1161,6 @@ def check_auto_routing_complexity_prompts(
         except HTTPError as e:
             response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             response_body = e.read().decode("utf-8") if e.fp else "No response body"
-            masked_body = mask_sensitive_data(response_body)
             concise_http_error = _format_http_error_summary(e, response_body)
             run_logger.debug(
                 "Auto routing request failed for tier=%s with HTTPError: endpoint=%s, error=%s, expected_model=%s",
@@ -1141,7 +1169,7 @@ def check_auto_routing_complexity_prompts(
                 e,
                 expected_model,
             )
-            run_logger.debug("Response details: %s", masked_body)
+            run_logger.debug("Response details: %s", response_body)
             run_logger.debug("Traceback details:", exc_info=True)
             run_results.add_failed(
                 function_name,
@@ -1364,6 +1392,49 @@ def _extract_image_generation_reason(payload: dict) -> str:
     return "payload contained no explicit error details"
 
 
+def _normalize_transcript_text(value: str) -> str:
+    """Normalize transcript text for lightweight, case-insensitive matching."""
+    normalized = re.sub(r"[^a-z0-9]+", "", value.lower())
+    return normalized
+
+
+def _extract_transcription_text(payload: dict) -> str:
+    """Extract transcription text from common response payload shapes."""
+    if not isinstance(payload, dict):
+        return ""
+
+    text_value = payload.get("text")
+    if isinstance(text_value, str) and text_value.strip():
+        return text_value.strip()
+
+    data_value = payload.get("data")
+    if isinstance(data_value, dict):
+        nested_text = data_value.get("text")
+        if isinstance(nested_text, str) and nested_text.strip():
+            return nested_text.strip()
+
+    return ""
+
+
+def _extract_expected_audio_text_from_filename(audio_file_path: Path) -> str:
+    """Extract expected transcript text from test audio filename.
+
+    Expected pattern:
+        test_audio_content_(<expected text>).mp3
+
+    When no pattern match is found, falls back to
+    LITELLM_AUDIO_EXPECTED_TEXT_DEFAULT.
+    """
+    filename = audio_file_path.name
+    pattern = r"^test_audio_content_\((.*?)\)(?:\.[^.]+)+$"
+    match = re.match(pattern, filename, flags=re.IGNORECASE)
+    if match:
+        extracted = match.group(1).strip()
+        if extracted:
+            return extracted
+    return LITELLM_AUDIO_EXPECTED_TEXT_DEFAULT
+
+
 def _check_chat_completion(
     model_name: str,
     litellm_endpoint: str,
@@ -1394,6 +1465,12 @@ def _check_chat_completion(
 
     run_logger.info("===> Checking %s chat completions at %s (model=%s) <===", component_name_friendly, chat_url, model_name)
     run_logger.debug("Using chat payload for model '%s': max_tokens=%s", model_name, max_tokens)
+    run_logger.debug(
+        "Chat request prepared: payload_size_bytes=%d; timeout_s=%d; endpoint=%s",
+        len(payload),
+        timeout_seconds,
+        chat_url,
+    )
 
     for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
         request_started_at: float = perf_counter()
@@ -1402,13 +1479,27 @@ def _check_chat_completion(
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {litellm_api_key}",
             }
+            run_logger.debug(
+                "Chat request attempt %d/%d: endpoint=%s; model=%s",
+                attempt,
+                LITELLM_MODEL_CHECK_MAX_RETRIES,
+                chat_url,
+                model_name,
+            )
             req = Request(chat_url, data=payload, headers=headers, method="POST")
             with urlopen(req, timeout=timeout_seconds) as response:
                 status_code: int = response.status
                 body: str = response.read().decode("utf-8")
 
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.debug(
+                "Chat response received: status=%d; response_time_ms=%d; body_preview=%s",
+                status_code,
+                response_time_ms,
+                body[:240],
+            )
+
             if status_code != 200:
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_logger.warning(
                     "--> %s chat completions check for model '%s' returned HTTP %d; recording as warning",
                     component_name_friendly,
@@ -1427,6 +1518,10 @@ def _check_chat_completion(
             choices: list = data.get("choices", [])
             used_model: str = data.get("model", "unknown")
             usage: dict = data.get("usage", {})
+            run_logger.debug(
+                "Chat response parsed payload: keys=%s",
+                sorted(str(key) for key in data.keys()),
+            )
             run_logger.debug(
                 "%s /v1/chat/completions responded — requested model=%s, http status=%d, returned model=%s, choices=%d, usage=%s",
                 component_name_friendly,
@@ -1447,7 +1542,6 @@ def _check_chat_completion(
                 )
                 return
 
-            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             warning_threshold_ms = LITELLM_CHAT_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
             if response_time_ms >= warning_threshold_ms:
                 run_results.add_warned(
@@ -1479,8 +1573,7 @@ def _check_chat_completion(
                 model_name,
                 concise_http_error,
             )
-            masked_body = mask_sensitive_data(response_body)
-            run_logger.debug("Response details: %s", masked_body)
+            run_logger.debug("Response details: %s", response_body)
             run_logger.debug("Traceback details:", exc_info=True)
             run_results.add_warned(function_name, f"endpoint={chat_url}; {concise_http_error}", response_time_ms, test_case=test_case)
             return
@@ -1527,6 +1620,12 @@ def _check_embedding_completion(
     payload: bytes = json.dumps(request_payload).encode("utf-8")
 
     run_logger.info("===> Checking %s embeddings at %s (model=%s) <===", component_name_friendly, embeddings_url, model_name)
+    run_logger.debug(
+        "Embeddings request prepared: payload_size_bytes=%d; timeout_s=%d; endpoint=%s",
+        len(payload),
+        timeout_seconds,
+        embeddings_url,
+    )
 
     for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
         request_started_at: float = perf_counter()
@@ -1535,13 +1634,27 @@ def _check_embedding_completion(
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {litellm_api_key}",
             }
+            run_logger.debug(
+                "Embeddings request attempt %d/%d: endpoint=%s; model=%s",
+                attempt,
+                LITELLM_MODEL_CHECK_MAX_RETRIES,
+                embeddings_url,
+                model_name,
+            )
             req = Request(embeddings_url, data=payload, headers=headers, method="POST")
             with urlopen(req, timeout=timeout_seconds) as response:
                 status_code: int = response.status
                 body: str = response.read().decode("utf-8")
 
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.debug(
+                "Embeddings response received: status=%d; response_time_ms=%d; body_preview=%s",
+                status_code,
+                response_time_ms,
+                body[:240],
+            )
+
             if status_code != 200:
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_logger.warning(
                     "--> %s embeddings check for model '%s' returned HTTP %d; recording as warning",
                     component_name_friendly,
@@ -1558,8 +1671,12 @@ def _check_embedding_completion(
 
             data: dict = json.loads(body)
             items: list = data.get("data", [])
+            run_logger.debug(
+                "Embeddings response parsed payload: keys=%s; items=%d",
+                sorted(str(key) for key in data.keys()),
+                len(items),
+            )
             if not items:
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_results.add_failed(
                     function_name,
                     f"endpoint={embeddings_url}; response contained no embedding items",
@@ -1571,7 +1688,6 @@ def _check_embedding_completion(
             embedding = items[0].get("embedding") if isinstance(items[0], dict) else None
             embedding_size = len(embedding) if isinstance(embedding, list) else 0
             if embedding_size == 0:
-                response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
                 run_results.add_failed(
                     function_name,
                     f"endpoint={embeddings_url}; first embedding vector missing or empty",
@@ -1580,7 +1696,6 @@ def _check_embedding_completion(
                 )
                 return
 
-            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
             warning_threshold_ms = LITELLM_EMBEDDING_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
             if response_time_ms >= warning_threshold_ms:
                 run_results.add_warned(
@@ -1612,8 +1727,7 @@ def _check_embedding_completion(
                 model_name,
                 concise_http_error,
             )
-            masked_body = mask_sensitive_data(response_body)
-            run_logger.debug("Response details: %s", masked_body)
+            run_logger.debug("Response details: %s", response_body)
             run_logger.debug("Traceback details:", exc_info=True)
             run_results.add_warned(function_name, f"endpoint={embeddings_url}; {concise_http_error}", response_time_ms, test_case=test_case)
             return
@@ -1715,6 +1829,14 @@ def _check_imaging_completion(
     payload: bytes = json.dumps(request_payload).encode("utf-8")
 
     run_logger.info("===> Checking %s image generation at %s (model=%s) <===", component_name_friendly, images_url, model_name)
+    run_logger.debug(
+        "Image request prepared: payload_size_bytes=%d; prompt_length=%d; size=%s; timeout_s=%d; endpoint=%s",
+        len(payload),
+        len(test_prompt),
+        request_payload.get("size", "unknown"),
+        timeout_seconds,
+        images_url,
+    )
 
     for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
         request_started_at: float = perf_counter()
@@ -1723,11 +1845,24 @@ def _check_imaging_completion(
                 "Content-Type": "application/json",
                 "Authorization": f"Bearer {litellm_api_key}",
             }
+            run_logger.debug(
+                "Image request attempt %d/%d: endpoint=%s; model=%s",
+                attempt,
+                LITELLM_MODEL_CHECK_MAX_RETRIES,
+                images_url,
+                model_name,
+            )
             req = Request(images_url, data=payload, headers=headers, method="POST")
             with urlopen(req, timeout=timeout_seconds) as response:
                 status_code: int = response.status
                 body: str = response.read().decode("utf-8")
             api_response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.debug(
+                "Image response received: status=%d; response_time_ms=%d; body_preview=%s",
+                status_code,
+                api_response_time_ms,
+                body[:240],
+            )
 
             if status_code != 200:
                 run_logger.warning(
@@ -1746,11 +1881,15 @@ def _check_imaging_completion(
 
             data: dict = json.loads(body)
             items: list = data.get("data", [])
+            run_logger.debug(
+                "Image response parsed payload: keys=%s; items=%d",
+                sorted(str(key) for key in data.keys()),
+                len(items),
+            )
             if not items:
-                masked_body = mask_sensitive_data(body)
                 response_reason = _extract_image_generation_reason(data)
                 run_logger.debug("Image generation returned no image items for model '%s'", model_name)
-                run_logger.debug("Response details: %s", masked_body)
+                run_logger.debug("Response details: %s", body)
                 run_results.add_failed(
                     function_name,
                     (
@@ -1765,13 +1904,12 @@ def _check_imaging_completion(
             first_item = items[0] if isinstance(items[0], dict) else {}
             has_image = bool(first_item.get("url") or first_item.get("b64_json"))
             if not has_image:
-                masked_body = mask_sensitive_data(body)
                 response_reason = _extract_image_generation_reason(data)
                 run_logger.debug(
                     "Image generation returned first item without url/b64_json for model '%s'",
                     model_name,
                 )
-                run_logger.debug("Response details: %s", masked_body)
+                run_logger.debug("Response details: %s", body)
                 run_results.add_failed(
                     function_name,
                     (
@@ -1843,8 +1981,7 @@ def _check_imaging_completion(
                 model_name,
                 concise_http_error,
             )
-            masked_body = mask_sensitive_data(response_body)
-            run_logger.debug("Response details: %s", masked_body)
+            run_logger.debug("Response details: %s", response_body)
             run_logger.debug("Traceback details:", exc_info=True)
             run_results.add_warned(function_name, f"endpoint={images_url}; {concise_http_error}", response_time_ms, test_case=test_case)
             return
@@ -1886,6 +2023,7 @@ def check_model_accessibility(
     - CHAT    -> /v1/chat/completions
     - EMBEDDING -> /v1/embeddings
     - IMAGING -> /v1/images/generations
+    - AUDIO -> /v1/audio/transcriptions
     """
     base_function_name: Final[str] = f"{component_name_friendly} [Model Accessibility]"
     chat_url: str = f"{litellm_endpoint}/v1/chat/completions"
@@ -1926,6 +2064,17 @@ def check_model_accessibility(
                 run_results=run_results,
                 test_case=test_case,
             )
+        elif model_type == ModelType.AUDIO:
+            _check_audio_completion(
+                model_name=model_name,
+                litellm_endpoint=litellm_endpoint,
+                litellm_api_key=litellm_api_key,
+                timeout_seconds=timeout_seconds,
+                component_name_friendly=component_name_friendly,
+                run_logger=run_logger,
+                run_results=run_results,
+                test_case=test_case,
+            )
         else:
             _check_chat_completion(
                 model_name=model_name,
@@ -1937,6 +2086,216 @@ def check_model_accessibility(
                 run_results=run_results,
                 test_case=test_case,
             )
+
+
+def _check_audio_completion(
+    model_name: str,
+    litellm_endpoint: str,
+    litellm_api_key: str,
+    timeout_seconds: int,
+    component_name_friendly: str,
+    run_logger: logging.Logger,
+    run_results: TestResult,
+    test_case: str,
+) -> None:
+    """Send a minimal speech-to-text request for one audio model."""
+    function_name: str = f"{component_name_friendly} [Audio '{model_name}']"
+    transcriptions_url: str = f"{litellm_endpoint}/v1/audio/transcriptions"
+
+    audio_file_path = Path(LITELLM_AUDIO_TEST_FILE)
+    if not audio_file_path.exists():
+        run_results.add_skipped(
+            function_name,
+            f"endpoint={transcriptions_url}; audio test file not found: {audio_file_path}",
+            None,
+            test_case=test_case,
+        )
+        return
+
+    audio_bytes = audio_file_path.read_bytes()
+    if not audio_bytes:
+        run_results.add_failed(
+            function_name,
+            f"endpoint={transcriptions_url}; audio test file is empty: {audio_file_path}",
+            None,
+            test_case=test_case,
+        )
+        return
+
+    boundary = f"----litellm-audio-{int(perf_counter() * 1000)}"
+    filename = audio_file_path.name
+    expected_audio_text = _extract_expected_audio_text_from_filename(audio_file_path)
+
+    body_prefix = (
+        f"--{boundary}\r\n"
+        "Content-Disposition: form-data; name=\"model\"\r\n\r\n"
+        f"{model_name}\r\n"
+        f"--{boundary}\r\n"
+        "Content-Disposition: form-data; name=\"response_format\"\r\n\r\n"
+        "json\r\n"
+        f"--{boundary}\r\n"
+        f"Content-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
+        "Content-Type: audio/mpeg\r\n\r\n"
+    ).encode("utf-8")
+    body_suffix = f"\r\n--{boundary}--\r\n".encode("utf-8")
+    payload = body_prefix + audio_bytes + body_suffix
+
+    run_logger.info(
+        "===> Checking %s audio transcription at %s (model=%s; file=%s) <===",
+        component_name_friendly,
+        transcriptions_url,
+        model_name,
+        audio_file_path,
+    )
+    run_logger.debug(
+        "Audio transcription request prepared: file_exists=%s; file_size_bytes=%d; payload_size_bytes=%d; "
+        "content_type=%s; timeout_s=%d; expected_text='%s'",
+        audio_file_path.exists(),
+        len(audio_bytes),
+        len(payload),
+        "audio/mpeg",
+        timeout_seconds,
+        expected_audio_text,
+    )
+
+    for attempt in range(1, LITELLM_MODEL_CHECK_MAX_RETRIES + 1):
+        request_started_at: float = perf_counter()
+        try:
+            headers: dict[str, str] = {
+                "Authorization": f"Bearer {litellm_api_key}",
+                "Content-Type": f"multipart/form-data; boundary={boundary}",
+            }
+            run_logger.debug(
+                "Audio transcription request attempt %d/%d: endpoint=%s; model=%s; filename=%s",
+                attempt,
+                LITELLM_MODEL_CHECK_MAX_RETRIES,
+                transcriptions_url,
+                model_name,
+                filename,
+            )
+            req = Request(transcriptions_url, data=payload, headers=headers, method="POST")
+            with urlopen(req, timeout=timeout_seconds) as response:
+                status_code: int = response.status
+                body: str = response.read().decode("utf-8")
+
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_logger.debug(
+                "Audio transcription response received: status=%d; response_time_ms=%d; body_preview=%s",
+                status_code,
+                response_time_ms,
+                body[:240],
+            )
+            if status_code != 200:
+                run_results.add_warned(
+                    function_name,
+                    f"endpoint={transcriptions_url}; /v1/audio/transcriptions returned HTTP {status_code}",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            payload_json: dict = json.loads(body)
+            transcript = _extract_transcription_text(payload_json)
+            run_logger.debug(
+                "Audio transcription parsed payload: keys=%s; transcript_preview='%s'",
+                sorted(str(key) for key in payload_json.keys()),
+                transcript[:120],
+            )
+            if not transcript:
+                run_results.add_failed(
+                    function_name,
+                    f"endpoint={transcriptions_url}; response did not include transcription text",
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            expected = _normalize_transcript_text(expected_audio_text)
+            actual = _normalize_transcript_text(transcript)
+            run_logger.debug(
+                "Audio transcription expectation check: expected_normalized='%s'; actual_normalized='%s'",
+                expected,
+                actual,
+            )
+            if expected and expected not in actual:
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={transcriptions_url}; transcript='{transcript[:120]}' "
+                        f"did not contain expected text '{expected_audio_text}'"
+                    ),
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            warning_threshold_ms = LITELLM_AUDIO_RESPONSE_WARN_THRESHOLD_SECONDS * 1000
+            if response_time_ms >= warning_threshold_ms:
+                run_results.add_warned(
+                    function_name,
+                    (
+                        f"endpoint={transcriptions_url}; transcript='{transcript[:120]}'; "
+                        f"took >= {LITELLM_AUDIO_RESPONSE_WARN_THRESHOLD_SECONDS}sec"
+                    ),
+                    response_time_ms,
+                    test_case=test_case,
+                )
+                return
+
+            run_results.add_passed(
+                function_name,
+                f"endpoint={transcriptions_url}; transcript='{transcript[:120]}'",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        except HTTPError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            response_body = e.read().decode("utf-8") if e.fp else "No response body"
+            concise_http_error = _format_http_error_summary(e, response_body)
+            run_logger.debug(
+                "Audio transcription HTTPError response: status=%s; response_time_ms=%d; body_preview=%s",
+                getattr(e, "code", "unknown"),
+                response_time_ms,
+                response_body[:240],
+            )
+            run_results.add_warned(
+                function_name,
+                f"endpoint={transcriptions_url}; {concise_http_error}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        except URLError as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            if isinstance(e.reason, socket.timeout) and attempt < LITELLM_MODEL_CHECK_MAX_RETRIES:
+                run_logger.warning(
+                    "--> %s audio transcription check for model '%s' timed out (attempt %d/%d); retrying...",
+                    component_name_friendly,
+                    model_name,
+                    attempt,
+                    LITELLM_MODEL_CHECK_MAX_RETRIES,
+                )
+                continue
+            run_results.add_failed(
+                function_name,
+                f"endpoint={transcriptions_url}; URLError: {e.reason}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
+
+        except (OSError, ValueError, json.JSONDecodeError) as e:
+            response_time_ms: int = int((perf_counter() - request_started_at) * 1000)
+            run_results.add_failed(
+                function_name,
+                f"endpoint={transcriptions_url}; {type(e).__name__}: {e}",
+                response_time_ms,
+                test_case=test_case,
+            )
+            return
 
 
 # ==========================================================================

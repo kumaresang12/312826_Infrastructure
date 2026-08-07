@@ -50,7 +50,7 @@ resource "helm_release" "milvus" {
   chart      = "milvus"
   version    = var.milvus_chart_version != "" ? var.milvus_chart_version : null
   namespace  = kubernetes_namespace.milvus.metadata[0].name
-  timeout    = 900 # 15 minutes
+  timeout    = 1800 # 30 minutes - sufficient for full cluster upgrades including Pulsar and etcd rolling restarts
 
   # Cluster mode
   set {
@@ -476,6 +476,11 @@ resource "helm_release" "milvus" {
   set {
     name  = "pulsarv3.enabled"
     value = tostring(var.pulsarv3_enabled)
+  }
+
+  set {
+    name  = "pulsarv3.initialize"
+    value = tostring(var.force_pulsar_init)
   }
 
   # =============================================================================

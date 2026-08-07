@@ -99,7 +99,7 @@ def _assert_summary_contract(payload: dict):
         "env",
         "include_namespaces",
         "exclude_namespaces",
-        "fail_on_non_ecr_image",
+        "accept_external_hosted_images",
         "fail_on_mutable_tags",
         "allowed_external_registries",
         "ecr_region",
@@ -178,6 +178,7 @@ def test_output_contract_stable_for_passed_run(tmp_path: Path, monkeypatch):
 def test_output_contract_stable_for_warned_run(tmp_path: Path, monkeypatch):
     module = _load_module()
 
+    monkeypatch.setattr(module, "ACCEPT_EXTERNAL_HOSTED_IMAGES", False)
     monkeypatch.setattr(module, "_kubectl_json", _kubectl_stub_for_workloads(_workloads_payload("ghcr.io/org/app:1.0.0")))
 
     summary_payload, table_payload = _run_and_load_payloads(module, tmp_path, monkeypatch)
