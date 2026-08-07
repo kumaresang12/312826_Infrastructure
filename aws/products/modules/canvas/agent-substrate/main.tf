@@ -1,17 +1,22 @@
 # =============================================================================
 # Canvas Agent Substrate — EKS Namespace + Shared Secret + Fargate Profile
 # =============================================================================
+# This is to support the concept of separate clusters for the canvas agents.
+# The default is to use the primary cluster for the environment.
+#
 # Pre-provisions the runtime substrate for on-demand agent pods deployed via
-# deploy-agent-to-eks.yml.
+# deploy-agent-to-eks.yml. The substrate is environment and tier specific but
+# may target any cluster.
+#
+# The targeted EKS cluster defaults to the '{env}-riai-eks' cluster, but can
+# be any cluster.
 #
 # Creates one namespace + secret + Fargate profile per run, identified by
-# var.agent_tier:
+# var.trust_level:
 #   sandbox    -> {env}-canvas-agents-sandbox
 #   production -> {env}-canvas-agents-production
 #
 # Run once per tier per environment. Re-run to rotate secrets.
-#
-# Gated by var.enable_agent_substrate. Defaults to false.
 #
 # Secret sources:
 #   - LiteLLM API key, Keycloak client secret — read from SSM
@@ -20,38 +25,33 @@
 # =============================================================================
 
 locals {
-  agent_namespace = "${var.environment_name}-canvas-agents-${var.agent_tier}"
+  agent_namespace = "${var.environment_name}-canvas-agents-${var.trust_level}"
 }
 
 # -----------------------------------------------------------------------------
 # SSM inputs — shared infrastructure credentials
 # -----------------------------------------------------------------------------
 data "aws_ssm_parameter" "agent_llm_proxy_api_key" {
-  count = var.enable_agent_substrate ? 1 : 0
-  name  = "${local.ssm_prefix}/litellm/keys/key-canvas-tenant1"
+  name = "${var.ssm_prefix}/litellm/keys/key-canvas-tenant1"
 }
 
 data "aws_ssm_parameter" "agent_llm_proxy_url" {
-  count = var.enable_agent_substrate ? 1 : 0
-  name  = "${local.ssm_prefix}/litellm/external_url"
+  name = "${var.ssm_prefix}/litellm/external_url"
 }
 
 data "aws_ssm_parameter" "agent_keycloak_client_secret" {
-  count = var.enable_agent_substrate ? 1 : 0
-  name  = "${local.ssm_prefix}/canvas/keycloak/backend_client_secret"
+  name = "${var.ssm_prefix}/canvas/keycloak/backend_client_secret"
 }
 
 data "aws_ssm_parameter" "agent_tavily_api_key" {
-  count = var.enable_agent_substrate && var.enable_agent_tavily ? 1 : 0
-  name  = "${local.ssm_prefix}/canvas/web_search/tavily_api_key"
+  count = var.enable_agent_tavily ? 1 : 0
+  name  = "${var.ssm_prefix}/canvas/web_search/tavily_api_key"
 }
 
 # -----------------------------------------------------------------------------
 # Namespace
 # -----------------------------------------------------------------------------
 resource "kubectl_manifest" "agent_namespace" {
-  count = var.enable_agent_substrate ? 1 : 0
-
   yaml_body = <<-YAML
     apiVersion: v1
     kind: Namespace
@@ -62,7 +62,7 @@ resource "kubectl_manifest" "agent_namespace" {
         app: canvas
         component: canvas-agent-substrate
         environment: ${var.environment_name}
-        agent-tier: ${var.agent_tier}
+        trust-level: ${var.trust_level}
   YAML
 }
 
@@ -70,13 +70,11 @@ resource "kubectl_manifest" "agent_namespace" {
 # Shared secret — mounted by every agent pod via envFrom
 # -----------------------------------------------------------------------------
 resource "kubectl_manifest" "agent_secret" {
-  count = var.enable_agent_substrate ? 1 : 0
-
-  yaml_body = templatefile("${path.module}/canvas-config/agent-secrets.yaml", {
+  yaml_body = templatefile("${path.module}/config/agent-secrets.yaml", {
     namespace              = local.agent_namespace
-    llm_proxy_api_key      = base64encode(data.aws_ssm_parameter.agent_llm_proxy_api_key[0].value)
-    llm_proxy_url          = base64encode(data.aws_ssm_parameter.agent_llm_proxy_url[0].value)
-    keycloak_client_secret = base64encode(data.aws_ssm_parameter.agent_keycloak_client_secret[0].value)
+    llm_proxy_api_key      = base64encode(data.aws_ssm_parameter.agent_llm_proxy_api_key.value)
+    llm_proxy_url          = base64encode(data.aws_ssm_parameter.agent_llm_proxy_url.value)
+    keycloak_client_secret = base64encode(data.aws_ssm_parameter.agent_keycloak_client_secret.value)
     tavily_api_key         = base64encode(var.enable_agent_tavily ? data.aws_ssm_parameter.agent_tavily_api_key[0].value : "")
     parallel_api_key       = base64encode(var.agent_parallel_api_key)
   })
@@ -88,9 +86,7 @@ resource "kubectl_manifest" "agent_secret" {
 # Fargate pod execution role
 # -----------------------------------------------------------------------------
 resource "aws_iam_role" "agent_fargate_pod_execution" {
-  count = var.enable_agent_substrate ? 1 : 0
-
-  name = "canvas-agent-fargate-${var.environment_name}-${var.agent_tier}"
+  name = "canvas-agent-fargate-${var.environment_name}-${var.trust_level}"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -104,14 +100,12 @@ resource "aws_iam_role" "agent_fargate_pod_execution" {
   tags = merge(var.tags, {
     Application = "canvas"
     Subsystem   = "canvas-agent-substrate"
-    AgentTier   = var.agent_tier
+    TrustLevel  = var.trust_level
   })
 }
 
 resource "aws_iam_role_policy_attachment" "agent_fargate_pod_execution" {
-  count = var.enable_agent_substrate ? 1 : 0
-
-  role       = aws_iam_role.agent_fargate_pod_execution[0].name
+  role       = aws_iam_role.agent_fargate_pod_execution.name
   policy_arn = "arn:aws:iam::aws:policy/AmazonEKSFargatePodExecutionRolePolicy"
 }
 
@@ -119,11 +113,9 @@ resource "aws_iam_role_policy_attachment" "agent_fargate_pod_execution" {
 # Fargate profile — schedules agent pods onto Fargate in the agent namespace
 # -----------------------------------------------------------------------------
 resource "aws_eks_fargate_profile" "agent" {
-  count = var.enable_agent_substrate ? 1 : 0
-
   cluster_name           = var.agent_cluster_name
-  fargate_profile_name   = "canvas-agents-${var.environment_name}-${var.agent_tier}"
-  pod_execution_role_arn = aws_iam_role.agent_fargate_pod_execution[0].arn
+  fargate_profile_name   = "canvas-agents-${var.environment_name}-${var.trust_level}"
+  pod_execution_role_arn = aws_iam_role.agent_fargate_pod_execution.arn
 
   selector {
     namespace = local.agent_namespace
@@ -132,61 +124,55 @@ resource "aws_eks_fargate_profile" "agent" {
   tags = merge(var.tags, {
     Application = "canvas"
     Subsystem   = "canvas-agent-substrate"
-    AgentTier   = var.agent_tier
+    TrustLevel  = var.trust_level
   })
 
   depends_on = [aws_iam_role_policy_attachment.agent_fargate_pod_execution]
 }
 
 # -----------------------------------------------------------------------------
-# SSM outputs — namespace and cluster name for the deploy pipeline to reference
+# SSM outputs — consumed by deploy-agent-to-eks.yml
 # -----------------------------------------------------------------------------
-resource "aws_ssm_parameter" "agent_namespace" {
-  count = var.enable_agent_substrate ? 1 : 0
+data "aws_caller_identity" "current" {}
 
-  name        = "${local.ssm_prefix}/canvas/agent-substrate/namespace-${var.agent_tier}"
+resource "aws_ssm_parameter" "agent_namespace" {
+  name        = "${var.ssm_prefix}/canvas/agent-substrate/namespace-${var.trust_level}"
   type        = "String"
   value       = local.agent_namespace
-  description = "Kubernetes ${var.agent_tier} namespace for agent pods (deploy-agent-to-eks.yml)"
+  description = "Kubernetes ${var.trust_level} namespace for agent pods (deploy-agent-to-eks.yml)"
   overwrite   = true
 
   tags = merge(var.tags, {
     Application = "canvas"
     Subsystem   = "canvas-agent-substrate"
-    AgentTier   = var.agent_tier
+    TrustLevel  = var.trust_level
   })
 }
 
 resource "aws_ssm_parameter" "agent_cluster_name" {
-  count = var.enable_agent_substrate ? 1 : 0
-
-  name        = "${local.ssm_prefix}/canvas/agent-substrate/${var.agent_tier}/eks/cluster_name"
+  name        = "${var.ssm_prefix}/canvas/agent-substrate/${var.trust_level}/eks/cluster_name"
   type        = "String"
   value       = var.agent_cluster_name
-  description = "EKS cluster hosting the ${var.agent_tier} agent namespace (deploy-agent-to-eks.yml)"
+  description = "EKS cluster hosting the ${var.trust_level} agent namespace (deploy-agent-to-eks.yml)"
   overwrite   = true
 
   tags = merge(var.tags, {
     Application = "canvas"
     Subsystem   = "canvas-agent-substrate"
-    AgentTier   = var.agent_tier
+    TrustLevel  = var.trust_level
   })
 }
 
-data "aws_caller_identity" "current" {}
-
 resource "aws_ssm_parameter" "agent_cluster_account_id" {
-  count = var.enable_agent_substrate ? 1 : 0
-
-  name        = "${local.ssm_prefix}/canvas/agent-substrate/${var.agent_tier}/ecr/account_id"
+  name        = "${var.ssm_prefix}/canvas/agent-substrate/${var.trust_level}/ecr/account_id"
   type        = "String"
   value       = data.aws_caller_identity.current.account_id
-  description = "AWS account ID hosting the ${var.agent_tier} agent cluster ECR (deploy-agent-to-eks.yml)"
+  description = "AWS account ID hosting the ${var.trust_level} agent cluster ECR (deploy-agent-to-eks.yml)"
   overwrite   = true
 
   tags = merge(var.tags, {
     Application = "canvas"
     Subsystem   = "canvas-agent-substrate"
-    AgentTier   = var.agent_tier
+    TrustLevel  = var.trust_level
   })
 }

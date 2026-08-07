@@ -254,14 +254,14 @@ variable "enable_agent_substrate" {
   default     = false
 }
 
-variable "agent_tier" {
+variable "trust_level" {
   description = "Agent tier to provision: 'sandbox' or 'production'. Determines namespace name and SSM output path."
   type        = string
   default     = "sandbox"
 
   validation {
-    condition     = contains(["sandbox", "production"], var.agent_tier)
-    error_message = "agent_tier must be 'sandbox' or 'production'."
+    condition     = contains(["sandbox", "production"], var.trust_level)
+    error_message = "trust_level must be 'sandbox' or 'production'."
   }
 }
 

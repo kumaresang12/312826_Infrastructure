@@ -42,8 +42,8 @@ on:
           - plan
           - apply
         default: 'plan'
-      tier:
-        description: 'Agent tier to provision'
+      trust_level:
+        description: 'Agent trust level to provision (sandbox or production)'
         required: true
         type: choice
         options:
@@ -147,7 +147,7 @@ jobs:
 
           # Agent substrate
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_agent_substrate=true"$'\n'
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_tier=${{ inputs.tier }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}trust_level=${{ inputs.trust_level }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_parallel_api_key=${{ secrets.AGENT_SANDBOX_PARALLEL_API_KEY }}"$'\n'
 
           if [ -n "${{ inputs.agent_cluster_name_override }}" ]; then
@@ -172,19 +172,12 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: >-
-            -target=module.canvas[0].kubectl_manifest.agent_namespace[0]
-            -target=module.canvas[0].kubectl_manifest.agent_secret[0]
-            -target=module.canvas[0].aws_iam_role.agent_fargate_pod_execution[0]
-            -target=module.canvas[0].aws_iam_role_policy_attachment.agent_fargate_pod_execution[0]
-            -target=module.canvas[0].aws_eks_fargate_profile.agent[0]
-            -target=module.canvas[0].aws_ssm_parameter.agent_namespace[0]
-            -target=module.canvas[0].aws_ssm_parameter.agent_cluster_name[0]
-            -target=module.canvas[0].aws_ssm_parameter.agent_cluster_account_id[0]
+            -target=module.canvas[0].module.agent_substrate[0]
 
       - name: Upload Plan Artifact
         uses: actions/upload-artifact@v5
         with:
-          name: tofu-plan-agent-sandbox-${{ github.run_number }}
+          name: tofu-plan-agent-substrate-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
           retention-days: 5
 
@@ -219,7 +212,7 @@ jobs:
       - name: Download Plan Artifact
         uses: actions/download-artifact@v4
         with:
-          name: tofu-plan-agent-sandbox-${{ github.run_number }}
+          name: tofu-plan-agent-substrate-${{ github.run_number }}
           path: ${{ env.WORKING_DIRECTORY }}
 
       - name: Setup OpenTofu
@@ -298,14 +291,7 @@ jobs:
           managed-by: ${{ vars.MANAGED_BY }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
           additional-args: >-
-            -target=module.canvas[0].kubectl_manifest.agent_namespace[0]
-            -target=module.canvas[0].kubectl_manifest.agent_secret[0]
-            -target=module.canvas[0].aws_iam_role.agent_fargate_pod_execution[0]
-            -target=module.canvas[0].aws_iam_role_policy_attachment.agent_fargate_pod_execution[0]
-            -target=module.canvas[0].aws_eks_fargate_profile.agent[0]
-            -target=module.canvas[0].aws_ssm_parameter.agent_namespace[0]
-            -target=module.canvas[0].aws_ssm_parameter.agent_cluster_name[0]
-            -target=module.canvas[0].aws_ssm_parameter.agent_cluster_account_id[0]
+            -target=module.canvas[0].module.agent_substrate[0]
 
       - name: Remove runner IP from EKS whitelist
         if: always()

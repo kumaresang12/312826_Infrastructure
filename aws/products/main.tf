@@ -99,13 +99,6 @@ module "marketplace" {
 # Canvas Module
 # =============================================================================
 
-check "agent_substrate_requires_canvas" {
-  assert {
-    condition     = !var.enable_agent_substrate || var.enable_canvas
-    error_message = "enable_agent_substrate requires enable_canvas = true — the agent substrate is a Canvas dependency and has no purpose without it."
-  }
-}
-
 module "canvas" {
   source = "./modules/canvas"
   count  = var.enable_canvas ? 1 : 0
@@ -143,7 +136,7 @@ module "canvas" {
   # Canvas agent substrate (EKS namespace + secret + Fargate profile)
   agent_cluster_name               = coalesce(var.agent_cluster_name_override, "${var.environment_name}-riai-eks")
   enable_agent_substrate           = var.enable_agent_substrate
-  agent_tier                       = var.agent_tier
+  trust_level                      = var.trust_level
   enable_agent_tavily              = var.enable_agent_tavily
   agent_parallel_api_key           = var.agent_parallel_api_key
   codegen_apps_base_domain = (
