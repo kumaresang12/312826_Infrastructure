@@ -94,9 +94,6 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v6
-        with:
-          repository: Accenture-NEU/312826_Infrastructure
-          ref: main
 
       - name: Setup OpenTofu
         uses: ./.github/actions/setup-opentofu
@@ -206,9 +203,6 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v6
-        with:
-          repository: Accenture-NEU/312826_Infrastructure
-          ref: main
 
       - name: Download Plan Artifact
         uses: actions/download-artifact@v4
