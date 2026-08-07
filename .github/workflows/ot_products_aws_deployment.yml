@@ -102,6 +102,7 @@ jobs:
       enable_construct: ${{ steps.resolve.outputs.enable_construct }}
       enable_secgov: ${{ steps.resolve.outputs.enable_secgov }}
       enable_talent_acquisition: ${{ steps.resolve.outputs.enable_talent_acquisition }}
+      enable_control_plane: ${{ steps.resolve.outputs.enable_control_plane }}
       enabled_products: ${{ steps.resolve.outputs.enabled_products }}
     steps:
       - name: Resolve Products from PRODUCTS_INSTALLED
@@ -143,6 +144,7 @@ jobs:
           CONSTRUCT=false
           SECGOV=false
           TALENT_ACQUISITION=false
+          CONTROL_PLANE=false
           
           ENABLED_PRODUCTS=""
           
@@ -203,10 +205,20 @@ jobs:
                   ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Construct, "
                   echo "  ✅ Construct: ENABLED"
                   ;;
+                secgov)
+                  SECGOV=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}SecGov, "
+                  echo "  ✅ SecGov: ENABLED"
+                  ;;
                 talent_acquisition)
                   TALENT_ACQUISITION=true
                   ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Talent Acquisition, "
                   echo "  ✅ Talent Acquisition: ENABLED"
+                  ;;
+                control_plane)
+                  CONTROL_PLANE=true
+                  ENABLED_PRODUCTS="${ENABLED_PRODUCTS}Control Plane, "
+                  echo "  ✅ Control Plane: ENABLED"
                   ;;
                 full_platform)
                   # Enable all products
@@ -222,7 +234,8 @@ jobs:
                   CONSTRUCT=true
                   SECGOV=true
                   TALENT_ACQUISITION=true
-                  ENABLED_PRODUCTS="Marketplace, Canvas, Canvas IDE, Control Tower, Enterprise Memory, Integration Hub, Tools, Connectors, UMP, Construct, SecGov, Talent Acquisition"
+                  CONTROL_PLANE=true
+                  ENABLED_PRODUCTS="Marketplace, Canvas, Canvas IDE, Control Tower, Enterprise Memory, Integration Hub, Tools, Connectors, UMP, Construct, SecGov, Talent Acquisition, Control Plane"
                   echo "  ✅ Full Platform: ALL PRODUCTS ENABLED"
                   ;;
                 *)
@@ -255,6 +268,7 @@ jobs:
           echo "enable_construct=$CONSTRUCT" >> $GITHUB_OUTPUT
           echo "enable_secgov=$SECGOV" >> $GITHUB_OUTPUT
           echo "enable_talent_acquisition=$TALENT_ACQUISITION" >> $GITHUB_OUTPUT
+          echo "enable_control_plane=$CONTROL_PLANE" >> $GITHUB_OUTPUT
           echo "enabled_products=$ENABLED_PRODUCTS" >> $GITHUB_OUTPUT
           
           # Validate at least one product was selected
@@ -356,11 +370,23 @@ jobs:
           else
             echo "  ❌ Construct: DISABLED"
           fi
-          
+
+          if [ "${{ needs.resolve-products.outputs.enable_secgov }}" == "true" ]; then
+            echo "  ✅ SecGov: ENABLED"
+          else
+            echo "  ❌ SecGov: DISABLED"
+          fi
+
           if [ "${{ needs.resolve-products.outputs.enable_talent_acquisition }}" == "true" ]; then
             echo "  ✅ Talent Acquisition: ENABLED"
           else
             echo "  ❌ Talent Acquisition: DISABLED"
+          fi
+
+          if [ "${{ needs.resolve-products.outputs.enable_control_plane }}" == "true" ]; then
+            echo "  ✅ Control Plane: ENABLED"
+          else
+            echo "  ❌ Control Plane: DISABLED"
           fi
 
   # ============================================
@@ -473,6 +499,7 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_secgov=${{ needs.resolve-products.outputs.enable_secgov }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_talent_acquisition=${{ needs.resolve-products.outputs.enable_talent_acquisition }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_plane=${{ needs.resolve-products.outputs.enable_control_plane }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -647,6 +674,7 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_secgov=${{ needs.resolve-products.outputs.enable_secgov }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_talent_acquisition=${{ needs.resolve-products.outputs.enable_talent_acquisition }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_plane=${{ needs.resolve-products.outputs.enable_control_plane }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -850,6 +878,7 @@ jobs:
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_construct=${{ needs.resolve-products.outputs.enable_construct }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_secgov=${{ needs.resolve-products.outputs.enable_secgov }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_talent_acquisition=${{ needs.resolve-products.outputs.enable_talent_acquisition }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_control_plane=${{ needs.resolve-products.outputs.enable_control_plane }}"$'\n'
           
           # Optional domain name
           if [ -n "${{ vars.DOMAIN_NAME }}" ]; then
@@ -1018,7 +1047,31 @@ jobs:
           else
             echo "| UMP | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
           fi
-          
+
+          if [ "${{ needs.resolve-products.outputs.enable_construct }}" == "true" ]; then
+            echo "| Construct | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Construct | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          if [ "${{ needs.resolve-products.outputs.enable_secgov }}" == "true" ]; then
+            echo "| SecGov | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| SecGov | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          if [ "${{ needs.resolve-products.outputs.enable_talent_acquisition }}" == "true" ]; then
+            echo "| Talent Acquisition | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Talent Acquisition | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          if [ "${{ needs.resolve-products.outputs.enable_control_plane }}" == "true" ]; then
+            echo "| Control Plane | ✅ Enabled |" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "| Control Plane | ❌ Disabled |" >> $GITHUB_STEP_SUMMARY
+          fi
+
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "## Job Status" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
