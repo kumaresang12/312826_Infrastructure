@@ -1,6 +1,7 @@
 """Test result tracking for component sanity scripts."""
 import logging
 from enum import Enum
+from threading import Lock
 from typing import cast
 
 
@@ -14,11 +15,17 @@ class TestStatus(Enum):
 
 
 class TestResult:
+    _ICON_PASSED = "✅"
+    _ICON_WARNED = "⚠️"
+    _ICON_FAILED = "❌"
+    _ICON_SKIPPED = "⏭️"
+
     def __init__(self, component_name: str, component_name_friendly: str, test: str | None = None) -> None:
         self.__component_name: str = component_name
         self.__component_name_friendly: str = component_name_friendly
         self.__test: str | None = test
         self.__results: dict[str, dict[str, TestStatus | str | int | None]] = {}
+        self.__lock = Lock()
         self.__logger = logging.getLogger(self.__component_name)
 
     # --- Public convenience methods -------------------------------------------
@@ -40,36 +47,40 @@ class TestResult:
     # --- Core recording -------------------------------------------------------
 
     def add_result(self, check_name: str, status: TestStatus, details: str | None = None, response_time_ms: int | None = None, test_case: str | None = None) -> None:
-        self.__results[check_name] = {
-            "response_time_ms": response_time_ms,
-            "status": status,
-            "details": details,
-            "test_case": test_case
-        }
+        with self.__lock:
+            self.__results[check_name] = {
+                "response_time_ms": response_time_ms,
+                "status": status,
+                "details": details,
+                "test_case": test_case
+            }
 
-        if details:
-            display = f"{status.value} [{details}]"
-        else:           
-            display = status.value
+            if details:
+                display = f"{status.value} [{details}]"
+            else:
+                display = status.value
 
-        test_case_info = f"--> [{test_case}] :" if test_case else ""
+            test_case_info = f"--> [{test_case}] :" if test_case else ""
 
-        self.__logger.debug("%s Recorded result for check '%s': %s", test_case_info, check_name, display)
+            self.__logger.debug("%s Recorded result for check '%s': %s", test_case_info, check_name, display)
 
     # --- Reporting ------------------------------------------------------------
 
-    def print_results(self) -> None:
+    def print_results(self, sort_by_test_case: bool = False) -> None:
 
         self.__logger.info("%s%s%s", f"{'=' * 20}", f"{self.__component_name_friendly: ^40}", f"{'=' * 20}")
 
         check_column_width = 30  # Default width if no checks recorded
+        rendered_results = list(self.__results.items())
+        if sort_by_test_case:
+            rendered_results = sorted(rendered_results, key=self.__result_sort_key)
         
         # Dynamically adjust column width based on longest rendered check label.
         # If a test_case is set, render as: "<test_case> : <check_name>" to improve readability of results with multiple test cases.
         # Else render as: "<check_name>" for simplicity when test_case is not used.
-        if self.__results:
+        if rendered_results:
             rendered_check_names: list[str] = []
-            for check_name, result in self.__results.items():
+            for check_name, result in rendered_results:
                 test_case = result.get("test_case")
                 test_case_value = str(test_case) if test_case is not None else ""
                 if test_case_value and test_case_value != "None":
@@ -78,19 +89,28 @@ class TestResult:
                     rendered_check_names.append(check_name)
             check_column_width = max(len(check_name) for check_name in rendered_check_names)
 
-        for check, result in self.__results.items():
+        for check, result in rendered_results:
             test_case = result.get("test_case")
             test_case_value = str(test_case) if test_case is not None else ""
             status: TestStatus = result["status"]  # type: ignore[assignment]
             rendered_check = f"{test_case_value} : {check}" if test_case_value and test_case_value != "None" else check
             formatted_check = f"{rendered_check:<{check_column_width}}"
+            rendered_status = self.__render_status(status.value)
             formatted_response_time = f" [{result['response_time_ms']} ms]" if result["response_time_ms"] is not None else ""
-            formatted_details = f" [{result['details']}]" if result["details"] else ""
 
-            self.__logger.info("| %s -> %s%s%s", formatted_check, status.value, formatted_response_time, formatted_details)
+            row = f"| {rendered_status} {formatted_check}"
+            if result["details"]:
+                row += f" -> [{result['details']}]"
+            row += formatted_response_time
+
+            self.__logger.info(row)
 
         overall = self.__derive_overall_status()
-        self.__logger.info("| Overall sanity check for component '%s': %s", self.__component_name_friendly, overall.value)
+        self.__logger.info(
+            "| Overall sanity check for component '%s': %s",
+            self.__component_name_friendly,
+            self.__render_status(overall.value),
+        )
 
         self.__logger.info("=" * 80)
 
@@ -165,3 +185,32 @@ class TestResult:
         if has_passed:
             return TestStatus.PASSED
         return TestStatus.SKIPPED
+
+    def __result_sort_key(self, item: tuple[str, dict[str, TestStatus | str | int | None]]) -> tuple[int, str, str]:
+        """Return a deterministic sort key by test_case asc, then check name asc.
+
+        Entries without a test_case are placed after entries with a test_case.
+        """
+        check_name, result = item
+        raw_test_case = result.get("test_case")
+        test_case = str(raw_test_case).strip() if raw_test_case is not None else ""
+        has_test_case = bool(test_case) and test_case != "None"
+        if has_test_case:
+            return (0, test_case, check_name)
+        return (1, "", check_name)
+
+    def __render_status(self, status_value: str) -> str:
+        """Render status symbols without ANSI escapes for clean logs."""
+
+        # Determine the appropriate icon for the given status value.
+        if status_value == TestStatus.PASSED.value:
+            icon = self._ICON_PASSED
+        elif status_value == TestStatus.WARNED.value:
+            icon = self._ICON_WARNED
+        elif status_value == TestStatus.FAILED.value:
+            icon = self._ICON_FAILED
+        elif status_value == TestStatus.SKIPPED.value:
+            icon = self._ICON_SKIPPED
+        else:
+            return status_value
+        return icon
