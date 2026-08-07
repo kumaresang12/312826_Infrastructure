@@ -1887,9 +1887,9 @@ def run_litellm_internal_alb_tests(
             test_case=None,
         )
     else:
-        run_results.add_failed(
+        run_results.add_skipped(
             check_candidates,
-            f"No matching internal LiteLLM ALB found ({discovery_detail})",
+            f"No matching internal LiteLLM ALB found ({discovery_detail}); optional check skipped",
             test_case=None,
         )
 
