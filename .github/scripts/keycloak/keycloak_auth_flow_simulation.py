@@ -50,7 +50,7 @@ DISCOVERY_URL: Final[str] = f"{REALM_BASE_URL}/.well-known/openid-configuration"
 TOKEN_URL: Final[str] = f"{REALM_BASE_URL}/protocol/openid-connect/token"
 KEYCLOAK_CONNECTION_TIMEOUT: Final[int] = int(os.getenv("KEYCLOAK_CONNECTION_TIMEOUT", "20"))
 
-# Keycloak client credentials and user authentication
+# Keycloak client credentials and user authentication - used for obtaining access tokens
 KEYCLOAK_CLIENT_ID: Final[str] = os.getenv("KEYCLOAK_CLIENT_ID", "canvas-backend-core")
 KEYCLOAK_CLIENT_SECRET: Final[str] = os.getenv("KEYCLOAK_CLIENT_SECRET", "")
 KEYCLOAK_USERNAME: Final[str] = os.getenv("KEYCLOAK_USERNAME", "")
@@ -59,21 +59,20 @@ KEYCLOAK_SCOPE: Final[str] = os.getenv("KEYCLOAK_SCOPE", "openid")
 KEYCLOAK_GRANT_TYPE: Final[str] = os.getenv("KEYCLOAK_GRANT_TYPE", "password")
 KEYCLOAK_EXPECTED_CLIENT_ID: Final[str] = os.getenv("KEYCLOAK_EXPECTED_CLIENT_ID", KEYCLOAK_CLIENT_ID).strip()
 
-# PerfLoad configuration
+# PerfLoad configuration - used for refresh/exchange load testing
 KEYCLOAK_REFRESH_THREAD_COUNTER: Final[int] = int(os.getenv("KEYCLOAK_REFRESH_THREAD_COUNTER", "1"))
 KEYCLOAK_REFRESH_REPETITIONS: Final[int] = int(os.getenv("KEYCLOAK_REFRESH_REPETITIONS", "1"))
 
 KEYCLOAK_EXCHANGE_THREAD_COUNTER: Final[int] = int(os.getenv("KEYCLOAK_EXCHANGE_THREAD_COUNTER", "1"))
 KEYCLOAK_EXCHANGE_REPETITIONS: Final[int] = int(os.getenv("KEYCLOAK_EXCHANGE_REPETITIONS", "1"))
 
-# Log progress every N iterations of the refresh/exchange load loops.
+# PerfLoad configuration - Log progress every N iterations of the refresh/exchange load loops.
 KEYCLOAK_PROGRESS_LOG_EVERY: Final[int] = int(os.getenv("KEYCLOAK_PROGRESS_LOG_EVERY", "100"))
 
 # Seconds before expiry to refresh the exchange subject token for continuity checks.
 KEYCLOAK_EXCHANGE_REFRESH_BEFORE_EXPIRY_SECONDS: Final[int] = int(
     os.getenv("KEYCLOAK_EXCHANGE_REFRESH_BEFORE_EXPIRY_SECONDS", "30")
 )
-
 
 # Comma-separated env override, defaulting to the requested two audiences.
 KEYCLOAK_TOKEN_EXCHANGE_AUDIENCES: Final[list[str]] = [
