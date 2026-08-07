@@ -25,7 +25,7 @@ locals {
   ih_agents_eks_cluster_name  = "${var.environment_name}-${lower(var.client_id)}-ih-agents-eks"
   ih_agents_eks_alb_name_full = "${var.environment_name}-${lower(var.client_id)}-ih-agents-alb"
   # ALB names are limited to 32 characters
-  ih_agents_eks_alb_name = substr(local.ih_agents_eks_alb_name_full, 0, min(32, length(local.ih_agents_eks_alb_name_full)))
+  ih_agents_eks_alb_name = substr(local.ih_agents_eks_alb_name_full, 0, 32)
 
   # OIDC issuer (without scheme) for IRSA trust conditions
   ih_agents_eks_oidc_issuer = var.enable_ih_agents_eks ? replace(aws_eks_cluster.ih_agents_eks[0].identity[0].oidc[0].issuer, "https://", "") : ""
@@ -318,25 +318,31 @@ resource "aws_security_group" "ih_agents_eks_alb" {
   description = "Security group for ih-agents internal ALB (EKS)"
   vpc_id      = local.ih_agents_eks_vpc_id
 
-  ingress {
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = [local.ih_agents_eks_vpc_cidr]
-    description = "HTTP from VPC"
-  }
-
-  egress {
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = [local.ih_agents_eks_vpc_cidr]
-    description = "All traffic within VPC"
-  }
-
   tags = merge(local.ih_agents_eks_tags, {
     Name = "${local.ih_agents_eks_alb_name}-sg"
   })
+}
+
+resource "aws_security_group_rule" "ih_agents_eks_alb_ingress_http" {
+  count             = var.enable_ih_agents_eks ? 1 : 0
+  type              = "ingress"
+  from_port         = 80
+  to_port           = 80
+  protocol          = "tcp"
+  cidr_blocks       = [local.ih_agents_eks_vpc_cidr]
+  security_group_id = aws_security_group.ih_agents_eks_alb[0].id
+  description       = "HTTP from VPC"
+}
+
+resource "aws_security_group_rule" "ih_agents_eks_alb_egress_to_cluster" {
+  count                    = var.enable_ih_agents_eks ? 1 : 0
+  type                     = "egress"
+  from_port                = 0
+  to_port                  = 65535
+  protocol                 = "tcp"
+  source_security_group_id = aws_eks_cluster.ih_agents_eks[0].vpc_config[0].cluster_security_group_id
+  security_group_id        = aws_security_group.ih_agents_eks_alb[0].id
+  description              = "TCP to cluster nodes/pods"
 }
 
 # Allow the ALB to reach the agent pods/nodes. Under Auto Mode the recommended

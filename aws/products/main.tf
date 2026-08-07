@@ -383,6 +383,7 @@ module "integration_hub" {
   client_id                                     = var.client_id
   enable_ih_agents_eks                          = var.enable_ih_agents_eks
   ih_agents_eks_kubernetes_version              = var.ih_agents_eks_kubernetes_version
+  ih_agents_eks_vpn_cidr                        = var.ih_agents_eks_vpn_cidr
   ih_agents_eks_enable_cloudwatch_observability = var.ih_agents_eks_enable_cloudwatch_observability
   ih_agents_eks_addons_versions                 = var.ih_agents_eks_addons_versions
 

@@ -244,14 +244,10 @@ variable "ih_agents_eks_enable_cloudwatch_observability" {
 }
 
 variable "ih_agents_eks_addons_versions" {
-  description = "Pinned add-on versions for the IH-Agents EKS cluster"
+  description = "Pinned add-on versions for the IH-Agents EKS cluster. Only add-ons installed via aws_eks_addon belong here; Auto Mode-managed add-ons (coredns, kube-proxy, vpc-cni, aws-ebs-csi-driver) are excluded."
   type        = map(string)
   default = {
-    "amazon-cloudwatch-observability" = "v4.10.3-eksbuild.1"
-    "coredns"                         = "v1.12.3-eksbuild.1"
-    "kube-proxy"                      = "v1.34.0-eksbuild.2"
-    "vpc-cni"                         = "v1.20.4-eksbuild.2"
-    "aws-ebs-csi-driver"              = "v1.56.0-eksbuild.1"
+    "amazon-cloudwatch-observability" = "v6.4.0-eksbuild.1"
   }
 }
 
