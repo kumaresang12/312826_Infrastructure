@@ -1,41 +1,56 @@
 # =============================================================================
-# Canvas Agent Substrate — Products Subset
+# Canvas Agent Substrate
 # =============================================================================
-# Provisions the EKS namespaces and shared secrets required for on-demand agent
-# pods deployed via deploy-agent-to-eks.yml. Scoped subset of the products
-# pipeline — targets only the Canvas agent substrate resources.
+# Provisions the EKS namespace, secrets, and Fargate profile for
+# on-demand Canvas agent pods on a specific cluster.
+# This pre-provisioning-in Terraform approach simplifies and secures subsequent GitHub agent deploy workflows.
+# For example, no secrets need to be handled in the agent deploy flow itself.
+# 
 #
-# Resources managed (per environment):
-#   * {env}-canvas-agents-sandbox namespace + agent-secrets
-#   * {env}-canvas-agents-production namespace + agent-secrets
-#   * SSM parameters: /{env}/riai/canvas/agent-substrate/namespace-sandbox
-#                     /{env}/riai/canvas/agent-substrate/namespace-production
+# The calling environment (agent_environment) is the agent cluster — it drives
+# OIDC auth, the kubectl provider, and cluster name resolution from SSM.
 #
-# Run once per environment to provision. Re-run to rotate secrets.
+# The canvas_environment identifies the Canvas primary environment/ application cluster whose
+# credentials (LiteLLM key, Keycloak secret, etc.) are read from SSM and
+# whose namespace naming convention is used on the agent cluster.
+#
+# This allows a single agent cluster to host substrates for multiple Canvas
+# environments. Run once per canvas_environment + trust_level combination.
+# Re-run to rotate secrets.
+#
 #
 # Required GitHub Environment secret:
-#   AGENT_SANDBOX_PARALLEL_API_KEY — Parallel AI API key
-#
-# Note: the full products workflow (ot_products_aws_deployment.yml) does not
-# pass any agent substrate variables — enable_agent_substrate defaults to false
-# so the substrate resources are never touched by a routine products run. This
-# is intentional: the substrate is an opt-in, one-time provisioning step and
-# this workflow is the sole intended entry point for it.
+#   AGENT_PARALLEL_API_KEY — Parallel AI API key
+
+# Notes:
+# - Why not implement through the product/canvas workflow (as this is a Canvas dependency)? 
+# => we have to support agent-dedicated clusters (controversial) as an alternative to simply running the agents
+# in the (same) primary cluster. The former scenario means the provisioning must run from agent cluster
+# but that can't work since we could not have products on that cluster as well...
 # =============================================================================
 
-name: OT Products Subset - Canvas Agent Substrate AWS
-run-name: "OT Products Subset - Canvas Agent Substrate [${{ inputs.environment }} / ${{ inputs.stage }}]"
+name: OT Agent Substrate AWS
+run-name: "OT Agent Substrate [${{ inputs.canvas_environment }} / ${{ inputs.trust_level }} / ${{ inputs.stage }}]"
 
 on:
   workflow_dispatch:
     inputs:
-      environment:
-        description: 'Target Environment (e.g., devops19, devops18)'
+      agent_environment:
+        description: 'Agent cluster GitHub Environment (drives OIDC auth and cluster resolution)'
+        required: true
+        type: string
+        default: ''
+      # TODO: consider accepting canvas_environment as a comma-separated list so a single run
+      # can provision substrates for multiple Canvas environments on the same agent cluster.
+      # Would require for_each on module.agent_substrate in aws/agent-substrate/main.tf
+      # and splitting the input string into a list before passing as a Terraform variable.
+      canvas_environment:
+        description: 'Canvas primary environment name (e.g. devops12) — drives SSM credential reads and namespace naming'
         required: true
         type: string
         default: ''
       stage:
-        description: 'Deployment Stage'
+        description: 'Deployment stage'
         required: true
         type: choice
         options:
@@ -50,16 +65,16 @@ on:
           - sandbox
           - production
         default: 'sandbox'
-      agent_cluster_name_override:
-        description: 'EKS cluster name override (default: primary cluster for environment)'
+      enable_agent_tavily:
+        description: 'Include Tavily API key in agent-secrets — set to false if Tavily key not found in canvas_environment'
         required: false
-        type: string
-        default: ''
+        type: boolean
+        default: false
 
 env:
   TOFU_VERSION: '1.10.6'
-  APPLICATION_NAME: 'products'
-  WORKING_DIRECTORY: 'aws/products'
+  APPLICATION_NAME: 'agent-substrate'
+  WORKING_DIRECTORY: 'aws/agent-substrate'
 
 permissions:
   contents: read
@@ -71,9 +86,9 @@ jobs:
   # JOB 1: PLAN
   # ============================================
   plan:
-    name: OpenTofu Plan - ${{ inputs.environment }}
+    name: OpenTofu Plan - ${{ inputs.canvas_environment }} / ${{ inputs.trust_level }}
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
+    environment: ${{ inputs.agent_environment }}
     outputs:
       eks_cluster_name: ${{ steps.eks-access.outputs.eks-cluster-name }}
     steps:
@@ -99,18 +114,17 @@ jobs:
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
-          environment: ${{ inputs.environment }}
+          environment: ${{ inputs.agent_environment }}
 
       - name: Setup EKS Access
         id: eks-access
         uses: Accenture-NEU/312826_ci-cd/.github/actions/setup-eks-access@dev
         with:
-          environment: ${{ inputs.environment }}
+          environment: ${{ inputs.agent_environment }}
           aws-region: ${{ vars.AWS_REGION }}
           whitelist-runner-ip: 'false'
 
       - name: Add runner IP to EKS whitelist
-        id: whitelist-ip
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: add
@@ -128,7 +142,7 @@ jobs:
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           application-name: ${{ env.APPLICATION_NAME }}
-          environment: ${{ inputs.environment }}
+          environment: ${{ inputs.agent_environment }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
           aws-region: ${{ vars.AWS_REGION }}
@@ -137,22 +151,11 @@ jobs:
         id: vars
         run: |
           ADDITIONAL_VARS=""
-
-          # Required secrets
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
-
-          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
-          fi
-
-          # Agent substrate
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_agent_substrate=true"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_environment=${{ inputs.agent_environment }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}canvas_environment=${{ inputs.canvas_environment }}"$'\n'
           ADDITIONAL_VARS="${ADDITIONAL_VARS}trust_level=${{ inputs.trust_level }}"$'\n'
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_parallel_api_key=${{ secrets.AGENT_SANDBOX_PARALLEL_API_KEY }}"$'\n'
-
-          if [ -n "${{ inputs.agent_cluster_name_override }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_cluster_name_override=${{ inputs.agent_cluster_name_override }}"$'\n'
-          fi
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_agent_tavily=${{ inputs.enable_agent_tavily }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_parallel_api_key=${{ secrets.AGENT_PARALLEL_API_KEY }}"$'\n'
 
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -162,7 +165,7 @@ jobs:
         uses: Accenture-NEU/312826_ci-cd/.github/actions/opentofu-plan@dev
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
-          environment: ${{ inputs.environment }}
+          environment: ${{ inputs.agent_environment }}
           environment-type: ${{ vars.ENVIRONMENT_TYPE }}
           aws-region: ${{ vars.AWS_REGION }}
           client-id: ${{ vars.CLIENT_ID }}
@@ -171,8 +174,6 @@ jobs:
           stage: ${{ inputs.stage }}
           managed-by: ${{ vars.MANAGED_BY }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
-          additional-args: >-
-            -target=module.canvas[0].module.agent_substrate[0]
 
       - name: Upload Plan Artifact
         uses: actions/upload-artifact@v5
@@ -193,12 +194,12 @@ jobs:
   # JOB 2: APPLY
   # ============================================
   apply:
-    name: OpenTofu Apply - ${{ inputs.environment }}
+    name: OpenTofu Apply - ${{ inputs.canvas_environment }} / ${{ inputs.trust_level }}
     runs-on: ubuntu-latest
     needs: plan
     if: inputs.stage == 'apply'
     environment:
-      name: ${{ inputs.environment }}
+      name: ${{ inputs.agent_environment }}
     permissions:
       id-token: write
       contents: write
@@ -231,16 +232,15 @@ jobs:
         with:
           aws-account-id: ${{ vars[format('AWS_{0}_ACCOUNT_ID', steps.aws-vars.outputs.account_name_upper)] }}
           aws-region: ${{ vars.AWS_REGION }}
-          environment: ${{ inputs.environment }}
+          environment: ${{ inputs.agent_environment }}
 
-      - name: Update kubeconfig for EKS
+      - name: Update kubeconfig for agent cluster
         run: |
           aws eks update-kubeconfig \
             --name ${{ needs.plan.outputs.eks_cluster_name }} \
             --region ${{ vars.AWS_REGION }}
 
       - name: Add runner IP to EKS whitelist
-        id: whitelist-ip
         uses: Accenture-NEU/312826_ci-cd/.github/actions/eks-ip-whitelist@dev
         with:
           action: add
@@ -256,19 +256,11 @@ jobs:
       - name: Build Variables
         run: |
           ADDITIONAL_VARS=""
-
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}keycloak_admin_password=${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}"$'\n'
-
-          if [ -n "${{ secrets.AURORA_MASTER_PASSWORD }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}postgresql_admin_password=${{ secrets.AURORA_MASTER_PASSWORD }}"$'\n'
-          fi
-
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_agent_substrate=true"$'\n'
-          ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_parallel_api_key=${{ secrets.AGENT_SANDBOX_PARALLEL_API_KEY }}"$'\n'
-
-          if [ -n "${{ inputs.agent_cluster_name_override }}" ]; then
-            ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_cluster_name_override=${{ inputs.agent_cluster_name_override }}"$'\n'
-          fi
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_environment=${{ inputs.agent_environment }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}canvas_environment=${{ inputs.canvas_environment }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}trust_level=${{ inputs.trust_level }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}enable_agent_tavily=${{ inputs.enable_agent_tavily }}"$'\n'
+          ADDITIONAL_VARS="${ADDITIONAL_VARS}agent_parallel_api_key=${{ secrets.AGENT_PARALLEL_API_KEY }}"$'\n'
 
           echo "ADDITIONAL_VARS<<EOF" >> $GITHUB_ENV
           echo "$ADDITIONAL_VARS" >> $GITHUB_ENV
@@ -279,7 +271,7 @@ jobs:
         with:
           working-directory: ${{ env.WORKING_DIRECTORY }}
           application-name: ${{ env.APPLICATION_NAME }}
-          environment: ${{ inputs.environment }}
+          environment: ${{ inputs.agent_environment }}
           environment-type: ${{ vars.ENVIRONMENT_TYPE }}
           backend-bucket: ${{ vars[format('OT_BACKEND_BUCKET_{0}', steps.aws-vars.outputs.account_name_upper)] }}
           backend-region: ${{ vars[format('OT_BACKEND_REGION_{0}', steps.aws-vars.outputs.account_name_upper)] || vars.AWS_REGION }}
@@ -290,8 +282,6 @@ jobs:
           stage: apply
           managed-by: ${{ vars.MANAGED_BY }}
           additional-vars: ${{ env.ADDITIONAL_VARS }}
-          additional-args: >-
-            -target=module.canvas[0].module.agent_substrate[0]
 
       - name: Remove runner IP from EKS whitelist
         if: always()

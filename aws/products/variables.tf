@@ -271,37 +271,6 @@ variable "enable_codegen_apps" {
   default     = true
 }
 
-variable "agent_cluster_name_override" {
-  description = "Explicit EKS cluster name for the agent substrate. Use to point at a shared cross-environment cluster. Leave empty to use the primary cluster."
-  type        = string
-  default     = ""
-}
-
-variable "enable_agent_substrate" {
-  description = "Enable the Canvas agent substrate (namespace + shared secret) on the target EKS cluster. Defaults to false."
-  type        = bool
-  default     = false
-}
-
-variable "trust_level" {
-  description = "Agent tier to provision: 'sandbox' or 'production'. Determines namespace name and SSM output path."
-  type        = string
-  default     = "sandbox"
-}
-
-variable "enable_agent_tavily" {
-  description = "Read Tavily API key from SSM and include it in agent-secrets. Set false for environments where the SSM parameter does not exist."
-  type        = bool
-  default     = false
-}
-
-variable "agent_parallel_api_key" {
-  description = "Parallel AI API key for agent web search. Passed as a secret variable — not stored in SSM."
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
 variable "codegen_apps_base_domain" {
   description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. If empty, automatically constructed as '$${subdomain_name}-codegen-apps.$${domain_name}' (uses subdomain_name from SSM or environment_name as fallback)."
   type        = string

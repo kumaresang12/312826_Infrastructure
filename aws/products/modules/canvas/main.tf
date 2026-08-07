@@ -486,29 +486,3 @@ resource "aws_ssm_parameter" "canvas_builder_agent_artifacts_bucket" {
 # Canvas Agent Substrates
 # =============================================================================
 
-# Canvas agents need to be launchable either in 'untrusted' or 'trusted' mode.
-# This is achieved by a combination of provisioning constraints and (dubiously) cluster assignment.
-# The 'substrate' refers to environment-scoped and trust-level dependent resources 
-# that are required in those clusters to support this - secrets, fargate, profiles, namespaces, network policies, etc.
-# We thus have two substrates (untrusted - aka sandbox, and trusted - aka production) 
-# but only instantiate one at a time here to avoid
-# trying to do kubectl provider swapping in the same run - a possibility as
-# the sandbox and production clusters could be different clusters, rather than the 'environment' cluster.
-# In summary: you have to run the workflow twice to provision both substrates.
-# That said this setup gives us complete flexibility in the cluster config,
-# which is especially important given that here has been no firm decision yet on that...
-
-
-
-module "agent_substrate" {
-  source = "./agent-substrate"
-  count  = var.enable_agent_substrate ? 1 : 0
-
-  environment_name       = var.environment_name
-  trust_level             = var.trust_level
-  agent_cluster_name     = var.agent_cluster_name
-  enable_agent_tavily    = var.enable_agent_tavily
-  agent_parallel_api_key = var.agent_parallel_api_key
-  ssm_prefix             = local.ssm_prefix
-  tags                   = local.module_tags
-}

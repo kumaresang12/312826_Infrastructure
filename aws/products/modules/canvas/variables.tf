@@ -237,47 +237,6 @@ variable "enable_codegen_apps" {
   default     = true
 }
 
-variable "agent_sandbox_cluster_name_override" {
-  description = "Explicit EKS cluster name for the agent sandbox substrate. Use to point at a shared cross-environment cluster. Overrides primary and dedicated defaults. Leave empty to use derived name."
-  type        = string
-  default     = ""
-}
-
-variable "agent_cluster_name" {
-  description = "EKS cluster name to provision the agent substrate on. Defaults to the primary cluster for the environment."
-  type        = string
-}
-
-variable "enable_agent_substrate" {
-  description = "Enable the Canvas agent substrate (namespace + shared secret) on the target EKS cluster. Defaults to false."
-  type        = bool
-  default     = false
-}
-
-variable "trust_level" {
-  description = "Agent tier to provision: 'sandbox' or 'production'. Determines namespace name and SSM output path."
-  type        = string
-  default     = "sandbox"
-
-  validation {
-    condition     = contains(["sandbox", "production"], var.trust_level)
-    error_message = "trust_level must be 'sandbox' or 'production'."
-  }
-}
-
-variable "enable_agent_tavily" {
-  description = "Read Tavily API key from SSM and include it in agent-secrets. Set false for environments where the SSM parameter does not exist."
-  type        = bool
-  default     = false
-}
-
-variable "agent_parallel_api_key" {
-  description = "Parallel AI API key for agent web search. Passed as a secret variable (GitHub Secret source) — not stored in SSM."
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
 variable "codegen_apps_base_domain" {
   description = "Base domain for codegen-app host names. Pipelines compose <app>-<user>.<base-domain>. Passed from parent products module, which constructs it with subdomain_name (e.g., 'dev-codegen-apps.rockwellautomation.com')."
   type        = string
